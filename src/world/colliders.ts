@@ -1,0 +1,81 @@
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
+import { furnitureSolids } from '../layout/house';
+import { treeSpots } from '../layout/trees';
+import type { House, Ramp, Solid } from '../layout/types';
+
+/** The physics ground covers this square, centred on the playable circle. */
+const GROUND_SIZE = 100;
+const GROUND_SAMPLES = 201;
+/** Invisible walls: how far past the waterline, and how high. */
+const SHORE_GUARD = 0.35;
+const GUARD_HEIGHT = 3;
+
+function addSolid(physics: PhysicsWorld, s: Solid): void {
+  if (!s.collide) return;
+  physics.addBox(
+    { x: s.center[0], y: s.center[1], z: s.center[2] },
+    { x: s.size[0] / 2, y: s.size[1] / 2, z: s.size[2] / 2 }, s.rotY, 0,
+    // A piece of furniture is one box around legs, arms and air: it stops the player, not the crosshair.
+    { guard: s.kind === 'furniture' });
+}
+
+function addRamp(physics: PhysicsWorld, r: Ramp): void {
+  const dz = r.zHigh - r.zLow;
+  const dy = r.yHigh - r.yLow;
+  const length = Math.hypot(dz, dy);
+  const half = 0.05;
+  // Rotating +Z about X by `tilt` gives (0, -sin, cos): aim it along the slope.
+  const tilt = Math.atan2(-dy, dz);
+  const n = { y: Math.abs(dz) / length, z: (-dy * Math.sign(dz)) / length };
+  physics.addBox(
+    { x: (r.x[0] + r.x[1]) / 2, y: (r.yLow + r.yHigh) / 2 - n.y * half, z: (r.zLow + r.zHigh) / 2 - n.z * half },
+    { x: (r.x[1] - r.x[0]) / 2, y: half, z: length / 2 }, 0, tilt);
+}
+
+/** Keeps the player out of the water, with a gap for the jetty, and on the jetty once there. */
+function addShoreGuards(physics: PhysicsWorld): void {
+  const steps = 96;
+  const wall = (x0: number, z0: number, x1: number, z1: number, y: number): void => {
+    const length = Math.hypot(x1 - x0, z1 - z0);
+    physics.addBox({ x: (x0 + x1) / 2, y: y + GUARD_HEIGHT / 2, z: (z0 + z1) / 2 },
+      { x: length / 2 + 0.03, y: GUARD_HEIGHT / 2, z: 0.05 }, Math.atan2(-(z1 - z0), x1 - x0), 0, { guard: true });
+  };
+  const y = GROUNDS.lake.waterY - 0.5;
+  for (let i = 0; i < steps; i++) {
+    const a = shorePoint((i / steps) * Math.PI * 2, -SHORE_GUARD);
+    const b = shorePoint(((i + 1) / steps) * Math.PI * 2, -SHORE_GUARD);
+    const north = a[1] < GROUNDS.lake.center[1];
+    const x0 = Math.min(a[0], b[0]);
+    const x1 = Math.max(a[0], b[0]);
+    if (north && x1 > JETTY.x0 && x0 < JETTY.x1) {
+      // Clip the stretch the jetty crosses.
+      const z = (x: number): number => a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+      if (x0 < JETTY.x0) wall(x0, z(x0), JETTY.x0, z(JETTY.x0), y);
+      if (x1 > JETTY.x1) wall(JETTY.x1, z(JETTY.x1), x1, z(x1), y);
+    } else wall(a[0], a[1], b[0], b[1], y);
+  }
+  let shoreZ = JETTY.z0;
+  while (shoreDistance((JETTY.x0 + JETTY.x1) / 2, shoreZ) > 0.6) shoreZ += 0.1;
+  wall(JETTY.x0, shoreZ, JETTY.x0, JETTY.z1, JETTY.y);
+  wall(JETTY.x1, shoreZ, JETTY.x1, JETTY.z1, JETTY.y);
+  wall(JETTY.x0, JETTY.z1, JETTY.x1, JETTY.z1, JETTY.y);
+}
+
+export function buildColliders(physics: PhysicsWorld, house: House): void {
+  const [cx, cz] = GROUNDS.play.center;
+  const heights = new Float32Array(GROUND_SAMPLES * GROUND_SAMPLES);
+  const at = (i: number): number => -GROUND_SIZE / 2 + (i * GROUND_SIZE) / (GROUND_SAMPLES - 1);
+  for (let i = 0; i < GROUND_SAMPLES; i++) {
+    for (let j = 0; j < GROUND_SAMPLES; j++) heights[i * GROUND_SAMPLES + j] = groundHeight(cx + at(i), cz + at(j));
+  }
+  physics.addHeightfield(heights, GROUND_SAMPLES, GROUND_SIZE, cx, cz);
+  for (const s of [...house.solids, ...house.furniture.flatMap(furnitureSolids), ...groundSolids()]) addSolid(physics, s);
+  for (const r of house.ramps) addRamp(physics, r);
+  addShoreGuards(physics);
+  for (const t of treeSpots()) {
+    if (Math.hypot(t.x - cx, t.z - cz) > GROUNDS.play.radius + 1) continue;
+    physics.addCylinder({ x: t.x, y: groundHeight(t.x, t.z) + 1.5, z: t.z }, t.height * 0.025, 2);
+  }
+  physics.addBoundaryWall(GROUNDS.play.radius, 20, 64, { guard: true }, cx, cz);
+}

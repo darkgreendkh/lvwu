@@ -1,0 +1,23 @@
+/** Where the number keys take you, and the fixed camera spots for screenshots (`?view=<id>`). Yaw 0 faces north (-Z), 180 the lake. */
+export interface View { id: string; name: string; feet: [number, number, number]; yaw: number; pitch?: number }
+
+export const VIEWS: View[] = [
+  { id: 'lakeside', name: '湖边', feet: [1.2, 0, 13], yaw: 8, pitch: 6 },
+  { id: 'deck', name: '木平台', feet: [-2.5, 0.3, 5], yaw: 195, pitch: -4 },
+  { id: 'living', name: '客厅', feet: [-0.6, 0.3, -2.6], yaw: 140, pitch: -6 },
+  { id: 'kitchen', name: '餐厨', feet: [-0.8, 0.3, 2.9], yaw: 318, pitch: -8 },
+  { id: 'bedroom', name: '卧室', feet: [-1.3, 3.3, -0.6], yaw: 118, pitch: -8 },
+  { id: 'study', name: '书房', feet: [0.2, 3.3, 1.5], yaw: 238, pitch: -8 },
+  { id: 'bath', name: '卫生间', feet: [1.4, 3.3, -0.95], yaw: 25, pitch: -14 },
+  { id: 'terrace', name: '露台', feet: [3.0, 6.3, -0.2], yaw: 135, pitch: -10 },
+];
+
+/** Extra spots used only by `?view=`. */
+export const STILLS: View[] = [
+  { id: 'across', name: '湖对岸', feet: [-2, 0, 56], yaw: 356, pitch: 3 },
+  { id: 'stairs', name: '楼梯', feet: [5.2, 0.3, 1.6], yaw: 8, pitch: 8 },
+  { id: 'north', name: '入户门', feet: [-7, 0, -12], yaw: 208, pitch: 6 },
+  { id: 'jetty', name: '栈桥', feet: [3, -0.55, 21.5], yaw: 15, pitch: 6 },
+  { id: 'sofa', name: '沙发', feet: [-3.4, -0.17, -1.35], yaw: 180, pitch: -3 },
+  { id: 'bed', name: '床上', feet: [-3.4, 2.75, -2.9], yaw: 180, pitch: -2 },
+];

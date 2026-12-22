@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { InteractionSystem } from '../src/interact/InteractionSystem';
+import { jettySeat } from '../src/layout/grounds';
+import { expandHouse } from '../src/layout/house';
+import { PhysicsWorld, initPhysics } from '../src/physics/PhysicsWorld';
+import { PlayerController } from '../src/player/PlayerController';
+import { World } from '../src/world/World';
+
+async function setup() {
+  await initPhysics();
+  const physics = new PhysicsWorld();
+  const player: { c: PlayerController | null } = { c: null };
+  const world = new World(physics, { sit: (s) => player.c!.sit(s), isSitting: () => player.c!.sitting });
+  const camera = new THREE.PerspectiveCamera(65, 1.6, 0.05, 100);
+  player.c = new PlayerController(camera);
+  player.c.attach(physics, { position: new THREE.Vector3(0, 0.3, 6), yaw: 0 });
+  world.scene.updateMatrixWorld(true);
+  let prompt: string | null = null;
+  const interaction = new InteractionSystem({ setPrompt: (t) => { prompt = t; } });
+  const still = { forward: 0, right: 0, run: false };
+  const tick = (forward = 0): void => player.c!.update(1 / 60, { ...still, forward }, { dx: 0, dy: 0 }, true);
+  /** Stands at `feet` looking at `at`, optionally pressing E; returns the prompt. */
+  const aim = (feet: THREE.Vector3, at: THREE.Vector3, press = false): string | null => {
+    player.c!.teleport(feet, 0);
+    const d = at.clone().sub(camera.position);
+    player.c!.setAngles(Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)));
+    interaction.update(camera, physics, world.interactables, press, true);
+    return prompt;
+  };
+  return { world, player: player.c, aim, tick };
+}
+
+describe('things to use', () => {
+  it('offers every seat from its own stand-up spot, seats the player and lets them up again', async () => {
+    const w = await setup();
+    const missing: string[] = [];
+    for (const s of [...expandHouse().seats, jettySeat()]) {
+      const stand = new THREE.Vector3(...s.stand);
+      if (w.aim(stand, new THREE.Vector3(...s.position), true) !== '坐一会儿') { missing.push(s.id); continue; }
+      expect(w.player.currentSeatId).toBe(s.id);
+      for (let i = 0; i < 60; i++) w.tick();
+      for (let i = 0; i < 60 && w.player.sitting; i++) w.tick(1);
+      expect(w.player.sitting, s.id).toBe(false);
+      expect(w.player.position.distanceTo(stand), s.id).toBeLessThan(0.3);
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('switches every lamp and works every door from both sides', async () => {
+    const w = await setup();
+    const spots: Record<string, [number, number, number]> = {
+      'floor-lamp': [-4.6, 0.3, -2.5], 'dining-pendant': [1.5, 0.3, 1.7], 'bed-lamp': [-1.7, 3.3, -2.6], 'desk-lamp': [3.9, 3.3, 2.4],
+    };
+    for (const f of expandHouse().furniture.filter((q) => q.lamp)) {
+      const at = new THREE.Vector3(f.base[0], f.base[1] + f.size[1] * 0.75, f.base[2]);
+      expect(w.aim(new THREE.Vector3(...spots[f.id]), at), f.id).toBe(`打开${f.lamp}`);
+    }
+    for (const d of w.world.doors) {
+      const [x, y, z] = d.spec.center;
+      const [ux, uz] = d.spec.along;
+      for (const s of [-1, 1]) {
+        const feet = new THREE.Vector3(x + uz * s * 0.5, y, z + ux * s * 0.5);
+        const at = d.isOpen
+          ? new THREE.Vector3(x + ux * d.spec.width * 0.46, y + 1, z + uz * d.spec.width * 0.46 - 0.07) // the inner track
+          : new THREE.Vector3(x, y + 1, z);
+        expect(w.aim(feet, at), `${d.spec.id} ${s}`).toBe(`${d.isOpen ? '关上' : '打开'}${d.spec.name}`);
+      }
+    }
+  });
+
+  it('does not reach through walls', async () => {
+    const w = await setup();
+    // The bedroom door is 1.3 m away from this corner of the study, behind the wall.
+    expect(w.aim(new THREE.Vector3(0.1, 3.3, 1.3), new THREE.Vector3(-0.24, 4.4, 0.06))).toBeNull();
+    // The same door from the corridor, with nothing in between.
+    expect(w.aim(new THREE.Vector3(0.9, 3.3, 0.06), new THREE.Vector3(-0.24, 4.4, 0.06))).toBe('打开卧室门');
+  });
+});

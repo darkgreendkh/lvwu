@@ -1,0 +1,129 @@
+{
+  "outer": { "x": [-6, 6], "z": [-4, 4] },
+  "exteriorThickness": 0.25,
+  "slabThickness": 0.28,
+  "levels": { "f1": 0.3, "f2": 3.3, "f3": 6.3 },
+  "wallHeight": 2.72,
+  "slabs": [
+    { "id": "slab-f1", "level": "f1", "rect": [-6, -4, 6, 4] },
+    { "id": "slab-f2", "level": "f2", "rect": [-6, -4, 6, 4], "hole": [3.55, -3.75, 5.75, -0.51] },
+    { "id": "slab-f3", "level": "f3", "rect": [-6, -4, 6, 4], "hole": [3.55, -3.75, 5.75, -0.51] }
+  ],
+  "stairs": {
+    "risers": 17, "firstFlightRisers": 9, "tread": 0.28, "landingDepth": 1.0, "thickness": 0.16,
+    "zStart": -0.51, "zEnd": -3.75,
+    "up": [4.7, 5.75], "back": [3.55, 4.6], "divider": [4.6, 4.7],
+    "flights": [["f1", "f2"], ["f2", "f3"]]
+  },
+  "walls": [
+    { "id": "f1-south", "level": "f1", "exterior": true, "from": [-6, 3.875], "to": [6, 3.875], "openings": [
+      { "id": "f1-glass-w", "type": "window", "at": 2.65, "width": 4.1, "sill": 0, "height": 2.5, "panes": 3 },
+      { "id": "slider", "type": "slider", "at": 6, "width": 2.6, "sill": 0, "height": 2.5, "name": "推拉门" },
+      { "id": "f1-glass-e", "type": "window", "at": 9.35, "width": 4.1, "sill": 0, "height": 2.5, "panes": 3 } ] },
+    { "id": "f1-north", "level": "f1", "exterior": true, "from": [-6, -3.875], "to": [6, -3.875], "openings": [
+      { "id": "entry", "type": "door", "at": 4.9, "width": 1.0, "sill": 0, "height": 2.15, "hinge": "end", "swing": [0, 1], "name": "入户门" },
+      { "id": "f1-sink-window", "type": "window", "at": 7.5, "width": 1.2, "sill": 1.1, "height": 0.9 } ] },
+    { "id": "f1-west", "level": "f1", "exterior": true, "from": [-5.875, -3.75], "to": [-5.875, 3.75], "openings": [
+      { "id": "f1-west-window", "type": "window", "at": 6.25, "width": 1.6, "sill": 0.5, "height": 2.0 } ] },
+    { "id": "f1-east", "level": "f1", "exterior": true, "from": [5.875, -3.75], "to": [5.875, 3.75], "openings": [
+      { "id": "f1-east-window", "type": "window", "at": 5.75, "width": 1.8, "sill": 0.9, "height": 1.6 } ] },
+    { "id": "f1-stair-w", "level": "f1", "thickness": 0.12, "from": [3.49, -3.75], "to": [3.49, -0.51] },
+    { "id": "f1-closet", "level": "f1", "thickness": 0.12, "from": [3.55, -0.57], "to": [4.6, -0.57] },
+
+    { "id": "f2-south", "level": "f2", "exterior": true, "from": [-6, 3.875], "to": [6, 3.875], "openings": [
+      { "id": "f2-bed-window", "type": "window", "at": 3.0, "width": 4.4, "sill": 0, "height": 2.45, "panes": 3 },
+      { "id": "f2-study-window", "type": "window", "at": 8.8, "width": 5.0, "sill": 0, "height": 2.45, "panes": 3 } ] },
+    { "id": "f2-north", "level": "f2", "exterior": true, "from": [-6, -3.875], "to": [6, -3.875], "openings": [
+      { "id": "f2-bath-window", "type": "window", "at": 7.0, "width": 0.9, "sill": 1.5, "height": 0.7 } ] },
+    { "id": "f2-west", "level": "f2", "exterior": true, "from": [-5.875, -3.75], "to": [-5.875, 3.75], "openings": [
+      { "id": "f2-west-window", "type": "window", "at": 6.15, "width": 1.4, "sill": 0.8, "height": 1.5 } ] },
+    { "id": "f2-east", "level": "f2", "exterior": true, "from": [5.875, -3.75], "to": [5.875, 3.75], "openings": [
+      { "id": "f2-stair-window", "type": "window", "at": 1.55, "width": 0.9, "sill": 1.2, "height": 1.4 },
+      { "id": "f2-east-window", "type": "window", "at": 6.05, "width": 1.4, "sill": 0.8, "height": 1.5 } ] },
+    { "id": "f2-bedroom-e", "level": "f2", "thickness": 0.12, "from": [-0.24, -3.75], "to": [-0.24, 3.75], "openings": [
+      { "id": "bedroom", "type": "door", "at": 3.81, "width": 0.85, "sill": 0, "height": 2.1, "hinge": "start", "swing": [-1, 0], "name": "卧室门" } ] },
+    { "id": "f2-bath-s", "level": "f2", "thickness": 0.12, "from": [-0.18, -0.54], "to": [3.43, -0.54], "openings": [
+      { "id": "bath", "type": "door", "at": 1.58, "width": 0.8, "sill": 0, "height": 2.1, "hinge": "start", "swing": [0, -1], "name": "卫生间门" } ] },
+    { "id": "f2-stair-w", "level": "f2", "thickness": 0.12, "from": [3.49, -3.75], "to": [3.49, -0.48] },
+    { "id": "f2-study-n", "level": "f2", "thickness": 0.12, "from": [-0.18, 0.66], "to": [5.75, 0.66], "openings": [
+      { "id": "study", "type": "door", "at": 0.68, "width": 0.85, "sill": 0, "height": 2.1, "hinge": "start", "swing": [0, 1], "name": "书房门" } ] },
+
+    { "id": "f3-hut-w", "level": "f3", "exterior": true, "thickness": 0.12, "height": 2.4, "from": [3.49, -3.88], "to": [3.49, 0.5], "openings": [
+      { "id": "f3-hut-window-w", "type": "window", "at": 2.2, "width": 2.6, "sill": 0.9, "height": 1.2 } ] },
+    { "id": "f3-hut-e", "level": "f3", "exterior": true, "thickness": 0.12, "height": 2.4, "from": [5.94, -3.88], "to": [5.94, 0.5], "openings": [
+      { "id": "f3-hut-window-e", "type": "window", "at": 2.2, "width": 2.6, "sill": 0.9, "height": 1.2 } ] },
+    { "id": "f3-hut-n", "level": "f3", "exterior": true, "thickness": 0.12, "height": 2.4, "from": [3.43, -3.94], "to": [6, -3.94] },
+    { "id": "f3-hut-s", "level": "f3", "exterior": true, "thickness": 0.12, "height": 2.4, "from": [3.43, 0.56], "to": [6, 0.56], "openings": [
+      { "id": "terrace", "type": "door", "at": 0.87, "width": 0.9, "sill": 0, "height": 2.1, "hinge": "start", "swing": [0, 1], "name": "露台门" },
+      { "id": "f3-hut-window-s", "type": "window", "at": 1.95, "width": 0.8, "sill": 0.3, "height": 1.8 } ] }
+  ],
+  "blocks": [
+    { "id": "hut-roof", "kind": "roof", "min": [3.3, 8.7, -4.12], "max": [6.12, 8.86, 0.8] },
+    { "id": "fireplace", "kind": "stone", "min": [-5.75, 0.3, -0.6], "max": [-5.15, 1.55, 1.2] },
+    { "id": "chimney-f1", "kind": "stone", "min": [-5.75, 1.55, -0.2], "max": [-5.25, 3.02, 0.8] },
+    { "id": "chimney-f2", "kind": "stone", "min": [-5.75, 3.3, -0.2], "max": [-5.25, 6.02, 0.8] },
+    { "id": "chimney-f3", "kind": "stone", "min": [-5.75, 6.3, -0.2], "max": [-5.25, 8.9, 0.8] }
+  ],
+  "rails": [
+    { "id": "rail-s", "level": "f3", "from": [-5.95, 3.93], "to": [5.95, 3.93] },
+    { "id": "rail-w", "level": "f3", "from": [-5.93, -3.95], "to": [-5.93, 3.95] },
+    { "id": "rail-n", "level": "f3", "from": [-5.95, -3.93], "to": [3.43, -3.93] },
+    { "id": "rail-e", "level": "f3", "from": [5.93, 0.62], "to": [5.93, 3.95] },
+    { "id": "rail-stairwell", "level": "f3", "from": [4.65, -0.48], "to": [5.75, -0.48] }
+  ],
+  "railHeight": 1.1,
+  "furniture": [
+    { "id": "rug-living", "type": "rug", "level": "f1", "pos": [-3.3, -0.1], "size": [3.4, 0.02, 2.6], "solid": false },
+    { "id": "sofa", "type": "sofa", "level": "f1", "pos": [-3.4, -1.35], "rot": 180, "size": [2.4, 0.8, 0.95], "seat": { "h": 0.43, "stand": [0, -0.8] } },
+    { "id": "coffee-table", "type": "table", "level": "f1", "pos": [-3.4, 0.15], "size": [1.2, 0.4, 0.7] },
+    { "id": "armchair-living", "type": "armchair", "level": "f1", "pos": [-1.5, 0.5], "rot": 90, "size": [0.8, 0.8, 0.85], "seat": { "h": 0.42, "stand": [0, -0.75] } },
+    { "id": "floor-lamp", "type": "floorlamp", "level": "f1", "pos": [-5.1, -1.6], "size": [0.4, 1.6, 0.4], "lamp": "落地灯" },
+    { "id": "bookshelf-low", "type": "shelf", "level": "f1", "pos": [-4.15, -3.55], "rot": 180, "size": [3.0, 0.9, 0.35] },
+    { "id": "shoe-cabinet", "type": "cabinet", "level": "f1", "pos": [-2.15, -3.56], "rot": 180, "size": [0.8, 0.9, 0.35] },
+    { "id": "counter-n", "type": "counter", "level": "f1", "pos": [1.765, -3.44], "rot": 180, "size": [3.33, 0.9, 0.62] },
+    { "id": "counter-e", "type": "counter", "level": "f1", "pos": [3.12, -2.49], "rot": 90, "size": [1.28, 0.9, 0.62] },
+    { "id": "uppers-e", "type": "cabinet", "level": "f1", "pos": [3.25, -2.49], "rot": 90, "size": [1.28, 0.7, 0.36], "y": 1.5, "solid": false },
+    { "id": "fridge", "type": "cabinet", "level": "f1", "pos": [3.1, -1.5], "rot": 90, "size": [0.7, 1.9, 0.66] },
+    { "id": "island", "type": "counter", "level": "f1", "pos": [1.0, -1.7], "size": [1.8, 0.9, 0.8] },
+    { "id": "stool-1", "type": "stool", "level": "f1", "pos": [0.45, -1.02], "size": [0.38, 0.65, 0.38] },
+    { "id": "stool-2", "type": "stool", "level": "f1", "pos": [1.0, -1.02], "size": [0.38, 0.65, 0.38] },
+    { "id": "stool-3", "type": "stool", "level": "f1", "pos": [1.55, -1.02], "size": [0.38, 0.65, 0.38] },
+    { "id": "dining-table", "type": "table", "level": "f1", "pos": [3.0, 1.7], "size": [2.2, 0.75, 0.95] },
+    { "id": "dining-pendant", "type": "pendant", "level": "f1", "pos": [3.0, 1.7], "size": [0.9, 0.25, 0.25], "y": 1.75, "solid": false, "lamp": "餐桌吊灯" },
+    { "id": "chair-n1", "type": "chair", "level": "f1", "pos": [2.3, 0.95], "rot": 180, "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+    { "id": "chair-n2", "type": "chair", "level": "f1", "pos": [3.0, 0.95], "rot": 180, "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+    { "id": "chair-n3", "type": "chair", "level": "f1", "pos": [3.7, 0.95], "rot": 180, "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+    { "id": "chair-s1", "type": "chair", "level": "f1", "pos": [2.3, 2.45], "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+    { "id": "chair-s2", "type": "chair", "level": "f1", "pos": [3.0, 2.45], "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+    { "id": "chair-s3", "type": "chair", "level": "f1", "pos": [3.7, 2.45], "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
+
+    { "id": "rug-bed", "type": "rug", "level": "f2", "pos": [-3.4, -1.2], "size": [2.8, 0.02, 1.8], "solid": false },
+    { "id": "bed", "type": "bed", "level": "f2", "pos": [-3.4, -2.65], "rot": 180, "size": [1.8, 0.55, 2.15] },
+    { "id": "nightstand-w", "type": "cabinet", "level": "f2", "pos": [-4.6, -3.5], "rot": 180, "size": [0.5, 0.5, 0.4] },
+    { "id": "nightstand-e", "type": "cabinet", "level": "f2", "pos": [-2.2, -3.5], "rot": 180, "size": [0.5, 0.5, 0.4] },
+    { "id": "bed-lamp", "type": "tablelamp", "level": "f2", "pos": [-2.2, -3.5], "size": [0.24, 0.42, 0.24], "y": 0.5, "solid": false, "lamp": "床头灯" },
+    { "id": "bed-bench", "type": "bench", "level": "f2", "pos": [-3.4, -1.3], "rot": 180, "size": [1.4, 0.45, 0.4] },
+    { "id": "wardrobe", "type": "cabinet", "level": "f2", "pos": [-0.62, -2.2], "rot": 90, "size": [2.0, 2.3, 0.6] },
+    { "id": "armchair-bed", "type": "armchair", "level": "f2", "pos": [-4.5, 2.4], "rot": 200, "size": [0.8, 0.8, 0.85], "seat": { "h": 0.42, "stand": [0, -0.75] } },
+    { "id": "side-table-bed", "type": "table", "level": "f2", "pos": [-3.6, 2.2], "size": [0.45, 0.5, 0.45] },
+    { "id": "bathtub", "type": "tub", "level": "f2", "pos": [0.75, -3.33], "rot": 180, "size": [1.7, 0.58, 0.8] },
+    { "id": "shower", "type": "shower", "level": "f2", "pos": [2.94, -3.25], "rot": 180, "size": [0.95, 2.0, 0.95] },
+    { "id": "vanity", "type": "vanity", "level": "f2", "pos": [3.17, -1.7], "rot": 90, "size": [1.2, 0.85, 0.5] },
+    { "id": "toilet", "type": "toilet", "level": "f2", "pos": [0.18, -1.9], "rot": 270, "size": [0.4, 0.75, 0.68] },
+    { "id": "desk", "type": "table", "level": "f2", "pos": [2.6, 3.3], "size": [1.8, 0.74, 0.75] },
+    { "id": "desk-lamp", "type": "tablelamp", "level": "f2", "pos": [3.3, 3.4], "size": [0.2, 0.45, 0.2], "y": 0.74, "solid": false, "lamp": "台灯" },
+    { "id": "desk-chair", "type": "chair", "level": "f2", "pos": [2.6, 2.55], "rot": 180, "size": [0.55, 0.95, 0.55], "seat": { "h": 0.47, "stand": [0, 0.65] } },
+    { "id": "book-wall", "type": "shelf", "level": "f2", "pos": [3.6, 0.91], "rot": 180, "size": [4.2, 2.4, 0.34] },
+    { "id": "armchair-study", "type": "armchair", "level": "f2", "pos": [4.85, 2.6], "rot": 160, "size": [0.8, 0.85, 0.85], "seat": { "h": 0.42, "stand": [0.75, 0] } },
+
+    { "id": "pergola", "type": "pergola", "level": "f3", "pos": [-4.0, -2.1], "size": [3.2, 2.4, 2.8], "solid": "posts" },
+    { "id": "rattan-sofa", "type": "sofa", "level": "f3", "pos": [-4.0, -2.9], "rot": 180, "size": [1.5, 0.8, 0.8], "seat": { "h": 0.43, "stand": [0, -0.75] } },
+    { "id": "rattan-table", "type": "table", "level": "f3", "pos": [-2.9, -2.9], "size": [0.5, 0.5, 0.5] },
+    { "id": "lounger-w", "type": "lounger", "level": "f3", "pos": [-1.0, 2.0], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [0.7, 0], "eye": 0.62 } },
+    { "id": "lounger-e", "type": "lounger", "level": "f3", "pos": [1.0, 2.0], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [-0.7, 0], "eye": 0.62 } },
+    { "id": "lounger-table", "type": "table", "level": "f3", "pos": [0, 1.6], "size": [0.45, 0.45, 0.45] },
+    { "id": "planter-w", "type": "planter", "level": "f3", "pos": [-5.6, 2.3], "rot": 90, "size": [2.6, 0.5, 0.45] },
+    { "id": "planter-n", "type": "planter", "level": "f3", "pos": [0.6, -3.6], "size": [4.6, 0.5, 0.45] },
+    { "id": "planter-hut", "type": "planter", "level": "f3", "pos": [3.2, -1.6], "rot": 90, "size": [2.0, 0.5, 0.45] }
+  ]
+}

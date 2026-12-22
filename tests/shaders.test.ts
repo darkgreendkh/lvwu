@@ -64,9 +64,10 @@ describe('changes to three\'s shaders', () => {
     const outside = compiled('ceramic', { map });
     expect(outside.fragmentShader).toContain('lightMapIrradiance *= clothShade(vProbeWorld)');
     expect(outside.uniforms.awningState).toBe(AWNING.state);
-    const snow = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' };
+    const snow = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader };
     underCloth(snow as unknown as THREE.WebGLProgramParametersWithUniforms);
     expect(snow.vertexShader).toContain('transformed.y -=');
+    expect(snow.fragmentShader).toContain('if (vMelted > 0.7) discard;');
   });
 
   it('lights milk glass by its circuit only', () => {

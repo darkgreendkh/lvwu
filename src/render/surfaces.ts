@@ -129,15 +129,18 @@ export class Surfaces {
   }
 }
 
-/** Snow under the terrace cloth melts away: it sinks into what it lies on, unevenly. */
+/** Snow under the terrace cloth melts away: it sinks into what it lies on, unevenly, and is gone before it could come out below. */
 export function underCloth(s: THREE.WebGLProgramParametersWithUniforms): void {
   s.uniforms.awningArea = AWNING.area;
   s.uniforms.awningState = AWNING.state;
-  s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${AWNING_GLSL}`)
+  s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${AWNING_GLSL}\nvarying float vMelted;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 lies = (modelMatrix * vec4(transformed, 1.0)).xyz;
       float patchy = 0.5 + 0.25 * sin(lies.x * 5.3 + sin(lies.z * 3.1) * 2.0) + 0.25 * sin(lies.z * 6.7 + sin(lies.x * 4.1) * 2.0);
-      transformed.y -= 0.16 * smoothstep(patchy * 0.55, patchy * 0.55 + 0.45, clothDry(lies));`);
+      vMelted = smoothstep(patchy * 0.55, patchy * 0.55 + 0.45, clothDry(lies));
+      transformed.y -= 0.16 * vMelted;`);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMelted;')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vMelted > 0.7) discard;');
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
@@ -146,12 +149,12 @@ function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, tra
   const { probe, fire, lamps } = light ?? {};
   const outdoors = baked && !probe;
   m.onBeforeCompile = (s) => {
+    if (sparkles) underCloth(s);
     s.uniforms.shadowCentre = SHADOW_CENTRE;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;')
       .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld'));
-    if (sparkles) underCloth(s);
     if (baked) {
       f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
         .replace('irradiance += lightMapIrradiance;', `

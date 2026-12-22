@@ -97,7 +97,7 @@ async function start(): Promise<void> {
   const rugs = [
     ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
     // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
-    { x: 3.1, y: 3.3, z: 2.45, w: 2.3, d: 1.5 }, { x: 2.6, y: 3.3, z: 0.06, w: 3.4, d: 0.72 },
+    { x: 3.7, y: 3.3, z: 2.35, w: 2.9, d: 1.7 }, { x: 2.8, y: 3.3, z: -0.16, w: 4.4, d: 0.8 },
   ];
   const steps = new Footsteps((weight) => { const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position)); sound.step(surface, soft, weight); });
   input.onLockChange((on) => {
@@ -124,9 +124,9 @@ async function start(): Promise<void> {
   if (plan) {
     const cut = [0.3, 3.3, 6.3][Number(plan[1]) - 1] + 2.05;
     const top = new THREE.OrthographicCamera(-8, 8, 5, -5, 0.1, 60);
-    top.position.set(0, 40, 0.8);
+    top.position.set(0.75, 40, 0.3);
     top.up.set(0, 0, -1);
-    top.lookAt(0, 0, 0.8);
+    top.lookAt(0.75, 0, 0.3);
     renderer.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), cut)];
     world.surroundings.visible = false;
     world.addSection(cut);
@@ -165,7 +165,7 @@ async function start(): Promise<void> {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     if (shot instanceof THREE.OrthographicCamera) {
-      const half = Math.max(8, (5.6 * w) / h);
+      const half = Math.max(8.8, (6.2 * w) / h);
       shot.left = -half; shot.right = half;
       shot.top = (half * h) / w; shot.bottom = -shot.top;
       shot.updateProjectionMatrix();

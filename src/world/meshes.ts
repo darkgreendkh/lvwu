@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { PlacedItem, Solid } from '../layout/types';
+import type { Handrail, PlacedItem, Solid } from '../layout/types';
 import { material, type Tone } from './palette';
 
 function boxGeometry(size: readonly number[], x: number, y: number, z: number, rotY = 0): THREE.BufferGeometry {
@@ -9,20 +9,22 @@ function boxGeometry(size: readonly number[], x: number, y: number, z: number, r
   return g.translate(x, y, z);
 }
 
+/** Height of a stair rail above the step edges (HANDRAIL in blender/house.py). */
+const HANDRAIL = 0.92;
+
 /** One merged mesh per tone, so the whole shell costs a handful of draw calls. */
-export function buildSolids(solids: Solid[]): THREE.Group {
+export function buildSolids(solids: Solid[], handrails: Handrail[] = []): THREE.Group {
   const byTone = new Map<Tone, THREE.BufferGeometry[]>();
   const put = (tone: Tone, g: THREE.BufferGeometry): void => { byTone.set(tone, [...(byTone.get(tone) ?? []), g]); };
   for (const s of solids) {
-    if (s.kind === 'slats') {
-      // Upright timber slats instead of a solid screen (the collider stays one box).
-      const n = Math.round(s.size[2] / 0.12);
-      for (let i = 0; i < n; i++) {
-        put('slats', boxGeometry([0.04, s.size[1], 0.05], s.center[0], s.center[1], s.center[2] - s.size[2] / 2 + ((i + 0.5) * s.size[2]) / n));
-      }
-      continue;
-    }
+    if (s.kind === 'handrail') continue;
     put(s.kind as Tone, boxGeometry(s.size, s.center[0], s.center[1], s.center[2], s.rotY));
+  }
+  for (const r of handrails) for (let i = 1; i < r.points.length; i++) {
+    const [[y0, z0], [y1, z1]] = [r.points[i - 1], r.points[i]];
+    const g = new THREE.BoxGeometry(0.05, 0.05, Math.hypot(y1 - y0, z1 - z0)).rotateX(-Math.atan2(y1 - y0, z1 - z0));
+    put('handrail', g.translate(r.x, (y0 + y1) / 2 + HANDRAIL, (z0 + z1) / 2));
+    for (const [y, z] of [r.points[i - 1], r.points[i]]) put('handrail', boxGeometry([0.05, HANDRAIL, 0.05], r.x, y + HANDRAIL / 2, z));
   }
   const group = new THREE.Group();
   for (const [tone, list] of byTone) {
@@ -76,6 +78,11 @@ function parts(type: string, [w, h, d]: readonly number[]): Part[] {
     case 'toilet': return [['ceramic', w, 0.42, d * 0.68, 0, 0.21, -d * 0.16], ['ceramic', w, h, d * 0.3, 0, h / 2, d * 0.35]];
     case 'lounger': return [...legs('dark', 0.05, 0.26), ['furniture', w, 0.06, d, 0, 0.29, 0], ['soft', w - 0.06, 0.08, d - 0.05, 0, 0.36, 0]];
     case 'planter': return [['dark', w, h - 0.05, d, 0, (h - 0.05) / 2, 0], ['plant', w - 0.06, 0.32, d - 0.06, 0, h + 0.1, 0]];
+    case 'awning': {
+      const out: Part[] = legs('dark', 0.07, h - 0.1);
+      for (const s of [-1, 1]) out.push(['dark', 0.07, 0.1, d, s * (w / 2 - 0.07), h - 0.1, 0], ['dark', w, 0.1, 0.07, 0, h - 0.1, s * (d / 2 - 0.07)]);
+      return out;
+    }
     case 'pergola': {
       const out: Part[] = legs('dark', 0.1, h);
       for (const s of [-1, 1]) out.push(['dark', w + 0.3, 0.14, 0.08, 0, h - 0.07, s * (d / 2 - 0.1)]);

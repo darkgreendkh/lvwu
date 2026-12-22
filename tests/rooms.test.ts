@@ -23,14 +23,14 @@ describe('rooms', () => {
   it('tell indoors from outdoors on every storey', () => {
     for (const id of ['living', 'kitchen', 'bedroom', 'study', 'bath']) expect(insideness(spot(id)), id).toBeGreaterThan(0.9);
     for (const id of ['lakeside', 'terrace']) expect(insideness(spot(id)), id).toBeCloseTo(0, 1);
-    expect(insideness(at(4.7, 6.3, -1.5))).toBeGreaterThan(0.7);
+    expect(insideness(at(5.1, 6.3, -0.3))).toBeGreaterThan(0.7);
     expect(insideness(at(0, 6.3, 0))).toBe(0);
   });
 
   it('never jump in brightness on the way up the stairs', () => {
-    let last = exposureAt(at(5.2, 0.3, -0.5), -1);
+    let last = exposureAt(at(6.5, 0.3, -0.5), -1);
     // Eyes adapt over 0.7 s, so one change of room is fine; it must stay within the two rooms' values.
-    for (let y = 0.3; y < 6.3; y += 0.1) { const e = exposureAt(at(4.1, y, -1), -1); expect(e / last).toBeLessThan(2.2); expect(e / last).toBeGreaterThan(0.5); last = e; }
+    for (let y = 0.3; y < 6.3; y += 0.1) { const e = exposureAt(at(5, y, -1.5), -1); expect(e / last).toBeLessThan(2.2); expect(e / last).toBeGreaterThan(0.5); last = e; }
   });
 
   it('keep every storey that can be seen', () => {
@@ -39,8 +39,8 @@ describe('rooms', () => {
     expect(storeysInSight(spot('bedroom'))).toMatchObject({ ground: false, first: true });
     expect(storeysInSight(spot('terrace'))).toMatchObject({ first: false, roof: true });
     // Half way up a flight, both ends.
-    expect(storeysInSight(at(4.1, 2.3, -3))).toMatchObject({ ground: true, first: true });
-    expect(storeysInSight(at(4.1, 5.3, -3))).toMatchObject({ first: true, roof: true });
+    expect(storeysInSight(at(5, 2.3, -3))).toMatchObject({ ground: true, first: true });
+    expect(storeysInSight(at(5, 5.3, -3))).toMatchObject({ first: true, roof: true });
   });
 
   it('reckons what of the ground shows through the windows', () => {
@@ -59,24 +59,27 @@ describe('rooms', () => {
     expect(gapsSee(bath, 1.5, -1.5, 1, 12, 0.5)).toBe(false);
     expect(gapsInSight(at(2, 3.3, 2), shut)).toHaveLength(2);
     const hall = gapsInSight(at(0, 0.3, 0), shut)!;
-    expect(hall).toHaveLength(7);
+    expect(hall).toHaveLength(8);
     expect(gapsSee(hall, 0, 0, 0, 12, 0.5)).toBe(true);
     expect(gapsSee(hall, 0, 0, 14, -12, 0.5)).toBe(false);
   });
 
   it('hides the grass behind the house, but not what shows through its windows', () => {
-    const north = at(-3.5, 0, -8);
+    const north = at(-3.5, 0, -9);
     expect(behindHouse(north, -3.5, 10, 0.5)).toBe(true);
-    expect(behindHouse(north, -3.5, -5, 0.5)).toBe(false);
+    expect(behindHouse(north, -3.5, -6, 0.5)).toBe(false);
     expect(behindHouse(north, -14, 10, 0.5)).toBe(false);
     // Through the kitchen window and out at the lake side.
-    expect(behindHouse(at(1.5, 0, -8), 1.5, 10, 0.5)).toBe(false);
+    expect(behindHouse(at(1.9, 0, -9), 1.9, 10, 0.5)).toBe(false);
     expect(behindHouse(at(0, 6.3, 0), 0, 10, 0.5)).toBe(false);
+    // The east wall stands farther out than the west one.
+    expect(behindHouse(at(10, 0, -0.3), -12, -0.3, 0.5)).toBe(true);
+    expect(behindHouse(at(6.8, 0, 8), 6.8, 6, 0.5)).toBe(false);
   });
 
   it('opens the eyes before the shaded front door only', () => {
-    expect(facingShade(at(-1.1, 0, -6.6), 1)).toBeGreaterThan(0.9);
-    expect(facingShade(at(-1.1, 0, -6.6), -1)).toBe(0);
+    expect(facingShade(at(-1.1, 0, -7.6), 1)).toBeGreaterThan(0.9);
+    expect(facingShade(at(-1.1, 0, -7.6), -1)).toBe(0);
     expect(facingShade(at(0, 0, 12), 1)).toBe(0);
   });
 });

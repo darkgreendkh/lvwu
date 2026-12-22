@@ -1,5 +1,5 @@
 import data from '../../layout/house.json';
-import type { DoorSpec, House, LevelId, PlacedItem, Ramp, SeatPlace, Solid, Vec3 } from './types';
+import type { DoorSpec, Handrail, House, LevelId, PlacedItem, Ramp, SeatPlace, Solid, Vec3 } from './types';
 
 interface Opening {
   id: string; type: string; at: number; width: number; sill: number; height: number;
@@ -13,6 +13,23 @@ interface Item {
   id: string; type: string; level: string; pos: number[]; size: number[]; rot?: number; y?: number;
   solid?: boolean | string; lamp?: string; seat?: { h: number; stand: number[]; eye?: number };
 }
+
+export interface Rect { x0: number; z0: number; x1: number; z1: number }
+const rect = (r: { x: number[]; z: number[] }, inset = 0): Rect => ({ x0: r.x[0] + inset, z0: r.z[0] + inset, x1: r.x[1] - inset, z1: r.z[1] - inset });
+/** Outer and inner faces of the exterior walls, and the outside of the stair hut on the roof. Everything that asks "is this indoors" reads these. */
+export const OUTER = rect(data.outer);
+export const INNER = rect(data.outer, data.exteriorThickness);
+export const HUT = rect(data.hut);
+
+export type FixtureType = 'drum' | 'dome' | 'opal' | 'disc' | 'sconce' | 'bulb' | 'arm';
+/** `at` on the plan and `y` above the floor of `level`; `face`: which way it looks from its wall. */
+export interface Fixture { type: FixtureType; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
+export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; face: [number, number] }
+/** Lamps that go on and off together. `channel`: where their light sits in the baked picture of each of `rooms`. */
+export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
+export const LIGHTS = data.lights as unknown as LightGroup[];
+/** Every wall switch, with the name its model carries. */
+export const SWITCHES = LIGHTS.flatMap((g) => g.switches.map((s, i) => ({ ...s, id: `switch-${g.id}-${i}`, group: g.id })));
 
 const levels = data.levels as Record<LevelId, number>;
 const GLASS = 0.03;
@@ -94,7 +111,7 @@ function expandWall(w: Wall, solids: Solid[], doors: DoorSpec[]): void {
   part(`${w.id}@${cursor.toFixed(2)}`, kind, cursor, length, y0, top, t);
 }
 
-function expandStairs(solids: Solid[], ramps: Ramp[]): void {
+function expandStairs(solids: Solid[], ramps: Ramp[], handrails: Handrail[]): void {
   const s = data.stairs;
   for (const [lower, upper] of s.flights as [LevelId, LevelId][]) {
     const y0 = levels[lower];
@@ -106,7 +123,8 @@ function expandStairs(solids: Solid[], ramps: Ramp[]): void {
     for (let i = 1; i < n; i++) {
       const z = s.zStart - (i - 1) * s.tread;
       const y = y0 + i * rise;
-      solids.push(box(`${id}-a${i}`, 'tread', [s.up[0], Math.max(y0, y - rise - 0.1), z - s.tread], [s.up[1], y, z], false));
+      // Downstairs one looks at the flight's side from the corner below the other flight: solid down to the floor.
+      solids.push(box(`${id}-a${i}`, 'tread', [s.up[0], lower === 'f1' ? y0 : Math.max(y0, y - rise - 0.1), z - s.tread], [s.up[1], y, z], false));
     }
     solids.push(box(`${id}-landing`, 'landing', [s.back[0], landingY - s.thickness, s.zEnd], [s.up[1], landingY, zLanding]));
     const back = s.risers - n;
@@ -116,19 +134,26 @@ function expandStairs(solids: Solid[], ramps: Ramp[]): void {
       // The last one is level with the floor and closes the gap to it.
       solids.push(box(`${id}-b${i}`, i === back ? 'landing' : 'tread',
         [s.back[0], y - rise - 0.1, z], [s.back[1], y, i === back ? s.zStart : z + s.tread], i === back));
+      // Behind the seat under the stairs the space is boxed in.
+      if (lower === 'f1' && z < s.nook - EPS) solids.push(box(`f1-under-${i}`, 'wall', [s.divider[0], y0, z], [s.divider[1], y - rise - 0.1, z + s.tread], false));
     }
     ramps.push({ id: `${id}-ramp-a`, x: [s.up[0], s.up[1]], zLow: s.zStart + s.tread, yLow: y0, zHigh: zLanding, yHigh: landingY });
     ramps.push({
       id: `${id}-ramp-b`, x: [s.back[0], s.back[1]], zLow: zLanding - s.tread, yLow: landingY,
       zHigh: zLanding + (back - 1) * s.tread, yHigh: levels[upper],
     });
-    solids.push(box(`${id}-slats`, 'slats', [s.divider[0], y0, zLanding], [s.divider[1], levels[upper] + (upper === 'f3' ? 1 : 0), s.zStart]));
+    const top = zLanding + (back - 1) * s.tread;
+    handrails.push({ x: s.up[0] - 0.02, points: [[y0 + rise, s.zStart], [landingY, zLanding]] },
+      { x: s.back[1] + 0.02, points: [[landingY + rise, zLanding], [levels[upper], top], [levels[upper], s.zStart]] });
+    // Drawn as two sloping rails; to the player it is one wall between the flights.
+    solids.push(box(`${id}-rail`, 'handrail', [s.divider[0], y0, zLanding], [s.divider[1], levels[upper] + (upper === 'f3' ? 1 : 0), s.zStart]));
   }
 }
 
 export function expandHouse(): House {
   const solids: Solid[] = [];
   const ramps: Ramp[] = [];
+  const handrails: Handrail[] = [];
   const doors: DoorSpec[] = [];
   const furniture: PlacedItem[] = [];
   const seats: SeatPlace[] = [];
@@ -139,7 +164,7 @@ export function expandHouse(): House {
       solids.push(box(`${s.id}-${i}`, 'slab', [r[0], y - data.slabThickness, r[1]], [r[2], y, r[3]])));
   }
   for (const w of data.walls as Wall[]) expandWall(w, solids, doors);
-  expandStairs(solids, ramps);
+  expandStairs(solids, ramps, handrails);
   for (const b of data.blocks) solids.push(box(b.id, b.kind as Solid['kind'], b.min as Vec3, b.max as Vec3));
   for (const r of data.rails) {
     const y = levels[r.level as LevelId];
@@ -160,7 +185,7 @@ export function expandHouse(): House {
       });
     }
   }
-  return { solids, ramps, doors, furniture, seats, levels };
+  return { solids, ramps, handrails, doors, furniture, seats, levels };
 }
 
 /** The boxes an item blocks the player with. */

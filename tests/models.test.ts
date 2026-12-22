@@ -1,7 +1,7 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { expandHouse } from '../src/layout/house';
+import { OUTER, expandHouse } from '../src/layout/house';
 import { SCENES } from '../src/scenes';
 
 const DIR = 'public/assets/house';
@@ -85,7 +85,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
         const at = start + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (v.byteStride ?? 12);
         const [x, y, z] = [0, 4, 8].map((o) => b.readFloatLE(at + o) as number).map((c, k) => c + (node.translation?.[k] ?? 0));
         n++;
-        if (Math.abs(x) < 5.8 && Math.abs(z) < 3.8 && y > 0 && y < 5.9) inside.push(`${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
+        if (x > OUTER.x0 + 0.2 && x < OUTER.x1 - 0.2 && z > OUTER.z0 + 0.2 && z < OUTER.z1 - 0.2 && y > 0 && y < 5.9) inside.push(`${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
       }
     }
     expect(n).toBeGreaterThan(10000);

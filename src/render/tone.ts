@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { HUT, OUTER, type Rect } from '../layout/house';
+
+/** Metres outside a rectangle on the plan, negative inside it. */
+const beside = (r: Rect): string => `max(abs(p.x - ${((r.x0 + r.x1) / 2).toFixed(3)}) - ${((r.x1 - r.x0) / 2).toFixed(3)}, abs(p.z - ${((r.z0 + r.z1) / 2).toFixed(3)}) - ${((r.z1 - r.z0) / 2).toFixed(3)})`;
 
 /** Blender's AgX with its "Medium High Contrast" look, fitted to pictures Blender wrote itself (rms error 1.3%),
  *  so renders from both sides can be compared directly. */
@@ -35,9 +39,9 @@ float exposureHere() {
     vec2 at = gl_FragCoord.xy / toneMappingExposure.zw * 2.0 - 1.0;
     vec3 ray = vec3((at + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
     vec3 p = ray / gl_FragCoord.w * mat3(viewMatrix) + cameraPosition;
-    float out_ = max(abs(p.x) - 6.0, abs(p.z) - 4.0);
+    float out_ = ${beside(OUTER)};
     // On the roof only the stair hut is indoors.
-    if (p.y > 6.2) out_ = max(max(3.45 - p.x, p.x - 6.0), max(-4.0 - p.z, p.z - 0.6));
+    if (p.y > 6.2) out_ = ${beside(HUT)};
     beyond = smoothstep(0.05, 0.25, out_);
   }
   return toneMappingExposure.x * mix(1.0, toneMappingExposure.y, beyond);

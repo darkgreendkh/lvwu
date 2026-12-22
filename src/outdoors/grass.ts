@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GROUNDS, groundHeight, houseDistance, shoreDistance, smoothstep } from '../layout/grounds';
+import { GROUNDS, groundHeight, houseDistance, rectDistance, shoreDistance, smoothstep } from '../layout/grounds';
+import { OUTER } from '../layout/house';
 import type { Surfaces } from '../render/surfaces';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
 import { WEATHER } from '../weather/state';
@@ -14,6 +15,9 @@ const LEVELS = [
   { size: 8, blades: 5400, steps: 1, from: 14.5, to: 44, width: 3.5 },
 ];
 const MAP = 512;
+/** No grass under the house, the deck and the porch. */
+const HOUSE = [OUTER.x0, OUTER.z0, OUTER.x1, OUTER.z1];
+const PLATFORMS = GROUNDS.platforms.filter((p) => p.id !== GROUNDS.jetty).map((p) => [p.min[0], p.min[2], p.max[0], p.max[2]]);
 /** Seen from upstairs even the nearest blades are far off. Turns the height of the feet into that extra distance. */
 const RISE = 1.5;
 
@@ -24,7 +28,7 @@ function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; gro
   for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
     const x = FIELD.x0 + ((i + 0.5) / MAP) * FIELD.size; const z = FIELD.z0 + ((j + 0.5) / MAP) * FIELD.size;
     const [woods, path, shore] = groundCover(x, z);
-    const inHouse = (x > -6.1 && x < 6.1 && z > -4.1 && z < 7.95) || (x > -2.2 && x < 0 && z > -5.7 && z < -3);
+    const inHouse = rectDistance(HOUSE, x, z) < 0.1 || PLATFORMS.some((p) => rectDistance(p, x, z) < 0.1);
     const onJetty = x > 2 && x < 4 && z > 13.3;
     let thick = (1 - smoothstep(0.1, 0.6, path)) * (1 - smoothstep(0.15, 0.7, shore)) * (1 - 0.8 * woods);
     if (inHouse || onJetty || shoreDistance(x, z) < 0.3) thick = 0;

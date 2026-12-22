@@ -29,10 +29,12 @@ export function shorePoint(angle: number, offset: number): [number, number] {
   return [data.lake.center[0] + Math.cos(angle) * r, data.lake.center[1] + Math.sin(angle) * r];
 }
 
-export function houseDistance(x: number, z: number): number {
-  const [x0, z0, x1, z1] = data.housePad;
+/** Metres from a rectangle [x0, z0, x1, z1]; 0 inside it. */
+export function rectDistance([x0, z0, x1, z1]: number[], x: number, z: number): number {
   return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
 }
+
+export const houseDistance = (x: number, z: number): number => rectDistance(data.housePad, x, z);
 
 /** 1 on a gravel path, fading to 0 at its edges. */
 export function pathMask(x: number, z: number): number {

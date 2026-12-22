@@ -29,7 +29,7 @@ import { Rain } from '../weather/Rain';
 import { isOpen, mapShelter } from '../weather/shelter';
 import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
-import { ROOMS, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
+import { ROOMS, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
 
 const HORIZON = 0xdfe9ee;
 const SHADOW_HALF = 26;
@@ -94,7 +94,7 @@ export class World {
     cam.far = 120;
     this.scene.add(this.sun, this.sun.target, this.ambient);
 
-    this.whitebox.add(buildSolids([...house.solids, ...groundSolids()]));
+    this.whitebox.add(buildSolids([...house.solids, ...groundSolids()], house.handrails));
     this.whitebox.add(buildGround(), buildLake());
     this.scene.add(this.whitebox);
     this.surroundings.add(buildTrees(treeSpots()), buildMountains());
@@ -170,7 +170,7 @@ export class World {
     const disc = models.suite.getObjectByName('vanity_mirror');
     if (disc) {
       disc.removeFromParent();
-      const near = (): boolean => this.feet.y > 3 && this.feet.y < 4 && this.feet.x > -0.3 && this.feet.x < 3.5 && this.feet.z < 0.7;
+      const near = (): boolean => this.feet.y > 3 && this.feet.y < 4 && this.feet.x > ROOMS.bath.min.x - 0.1 && this.feet.x < ROOMS.bath.max.x + 0.1 && this.feet.z < 0.7;
       const mirror = buildMirror(disc, near, () => [this.outdoors!.grass.group, this.outdoors!.water, ...this.falling()]);
       this.mirror = mirror;
       this.scene.add(mirror);
@@ -273,7 +273,7 @@ export class World {
 
   /** From the corridor and the bathroom the lake shows only through the doors to the south rooms. Drawing it costs a second view. */
   private lakeHidden(feet: THREE.Vector3): boolean {
-    if (Math.abs(feet.x) > 5.75 || Math.abs(feet.z) > 3.75 || feet.y < 3.2 || feet.y > 4.6) return false;
+    if (!between(feet) || feet.y < 3.2 || feet.y > 4.6) return false;
     const room = roomAt(feet.x, feet.y, feet.z);
     return room === 'bath' && this.doorShut('bath') || (room === 'bath' || room === 'landing') && this.doorShut('study') && this.doorShut('bedroom');
   }

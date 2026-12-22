@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { expandHouse, furnitureSolids, rotate } from '../src/layout/house';
 import { JETTY, groundHeight, jettySeat, shoreDistance, shorePoint } from '../src/layout/grounds';
 import type { Solid } from '../src/layout/types';
+import { ROOMS } from '../src/world/rooms';
 
 const house = expandHouse();
 const items = house.furniture.flatMap(furnitureSolids);
@@ -38,8 +39,23 @@ describe('house', () => {
   it('has the storeys and footprint of the spec', () => {
     expect(house.levels).toEqual({ f1: 0.3, f2: 3.3, f3: 6.3 });
     const s = house.solids.find((q) => q.id === 'slab-f1-0')!;
-    expect(s.size[0]).toBeCloseTo(12);
-    expect(s.size[2]).toBeCloseTo(8);
+    expect(s.size[0]).toBeCloseTo(13.5);
+    expect(s.size[2]).toBeCloseTo(9);
+  });
+
+  it('has stairs two people can pass on, with a rail at the waist and nothing above it', () => {
+    for (const lower of ['f1', 'f2']) {
+      const landing = house.solids.find((s) => s.id === `stairs-${lower}-landing`)!;
+      expect(landing.size[2]).toBeCloseTo(1.4);
+      for (const s of house.solids.filter((q) => new RegExp(`^stairs-${lower}-[ab]\\d`).test(q.id))) expect(s.size[0], s.id).toBeCloseTo(1.4);
+    }
+    expect(house.solids.filter((s) => s.kind === 'handrail').map((s) => s.id)).toEqual(['stairs-f1-rail', 'stairs-f2-rail']);
+  });
+
+  it('has a bathroom of 16 square metres and a corridor to turn round in', () => {
+    const { bath, landing } = ROOMS;
+    expect((bath.max.x - bath.min.x) * (bath.max.z - bath.min.z)).toBeGreaterThan(16);
+    expect(landing.max.z - landing.min.z).toBeCloseTo(1.52);
   });
 
   it('has doors wide enough to walk through', () => {
@@ -60,7 +76,6 @@ describe('house', () => {
     for (const d of house.doors) {
       const n: [number, number] = [d.along[1], d.along[0]];
       for (const side of [-1, 1]) for (const out of [0.45, 0.8]) {
-        if (d.id === 'bath' && side === 1 && out > 0.5) continue; // the corridor is 1.08 m wide
         expect(blockers(column(d.center[0] + n[0] * side * out, d.center[1], d.center[2] + n[1] * side * out, 0.25)), `${d.id} ${side} ${out}`).toEqual([]);
       }
       if (d.type !== 'door') continue;
@@ -74,14 +89,14 @@ describe('house', () => {
   });
 
   it('stands the player up on free floor from every seat', () => {
-    expect(house.seats.length).toBeGreaterThanOrEqual(13);
+    expect(house.seats.length).toBeGreaterThanOrEqual(14);
     for (const s of house.seats) expect(blockers(column(s.stand[0], s.stand[1], s.stand[2], 0.25)), s.id).toEqual([]);
   });
 });
 
 describe('grounds', () => {
   it('is level round the house and lower at the lake', () => {
-    for (const [x, z] of [[-6, -4], [6, -4], [0, 7], [-1, -6]]) expect(Math.abs(groundHeight(x, z))).toBeLessThan(0.06);
+    for (const [x, z] of [[-6, -5], [7.5, -5], [0, 7], [-1, -7]]) expect(Math.abs(groundHeight(x, z))).toBeLessThan(0.06);
     const [x, z] = shorePoint(-Math.PI / 2, 0.01);
     expect(groundHeight(x, z)).toBeGreaterThan(-1);
     expect(groundHeight(0, 34)).toBeLessThan(-3);

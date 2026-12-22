@@ -1,4 +1,4 @@
-import { GROUNDS, houseDistance, pathMask, shoreDistance } from './grounds';
+import { GROUNDS, houseDistance, pathMask, rectDistance, shoreDistance } from './grounds';
 
 const [PX, PZ] = GROUNDS.play.center;
 
@@ -33,7 +33,7 @@ export function treeSpots(): TreeSpot[] {
   const rng = random(GROUNDS.seed);
   const out: TreeSpot[] = [];
   const blocked = (x: number, z: number, r: number): boolean =>
-    houseDistance(x, z) < 6.5 || shoreDistance(x, z) < 5.2 || pathMask(x, z) > 0 || (Math.abs(x) < 13 && z > 0 && z < 17)
+    rectDistance(GROUNDS.clearing, x, z) < 6.5 || shoreDistance(x, z) < 5.2 || pathMask(x, z) > 0 || (Math.abs(x) < 13 && z > 0 && z < 17)
     || out.some((t) => Math.hypot(t.x - x, t.z - z) < (r < 45 ? 2.8 : 3.6));
   for (let i = 0; i < 9000 && out.length < 1100; i++) {
     const r = 12 + 118 * Math.pow(rng(), 0.7);
@@ -45,7 +45,8 @@ export function treeSpots(): TreeSpot[] {
     const conifer = rng() < 0.35;
     out.push({ x, z, conifer, height: (conifer ? 9 : 7) + rng() * 5, ...speciesAt(x, z, conifer) });
   }
-  return out;
+  // The wood grew round the clearing; the house reaches a little farther now, and the trees in its way are gone.
+  return out.filter((t) => houseDistance(t.x, t.z) > 5.4);
 }
 
 /** The few wild cherries: broadleaf trees near the house or the shore, well apart. White in spring, like the others for the rest of the year. */

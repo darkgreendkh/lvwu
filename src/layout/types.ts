@@ -4,7 +4,7 @@ export type LevelId = 'f1' | 'f2' | 'f3';
 /** An upright box, turned `rotY` radians about Y. */
 export interface Solid {
   id: string;
-  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'slats' | 'furniture' | 'deck';
+  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'handrail' | 'furniture' | 'deck';
   center: Vec3;
   size: Vec3;
   rotY: number;
@@ -14,6 +14,9 @@ export interface Solid {
 
 /** A sloped walking surface along Z: its top runs from (zLow, yLow) up to (zHigh, yHigh). */
 export interface Ramp { id: string; x: [number, number]; zLow: number; yLow: number; zHigh: number; yHigh: number }
+
+/** The rail beside one flight: its foot line along the step edges, as [y, z] points. */
+export interface Handrail { x: number; points: [number, number][] }
 
 export interface DoorSpec {
   id: string;
@@ -54,6 +57,7 @@ export interface SeatPlace {
 export interface House {
   solids: Solid[];
   ramps: Ramp[];
+  handrails: Handrail[];
   doors: DoorSpec[];
   furniture: PlacedItem[];
   seats: SeatPlace[];

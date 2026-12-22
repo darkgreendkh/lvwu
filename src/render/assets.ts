@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OUTER } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
@@ -14,7 +15,7 @@ export type Group = (typeof GROUPS)[number];
 export type ModelName = Group | (typeof PLAIN)[number];
 /** Light on the two outside doors, indoors and out, matched by eye to the baked walls beside them. */
 const LEAF: Record<string, LeafLight> = {
-  entry: { z: -3.87, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
+  entry: { z: OUTER.z0 + 0.13, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
   terrace: { z: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
 };
 /** Which room's reflections a door shows. */

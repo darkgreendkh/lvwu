@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OUTER } from '../layout/house';
 
 /** Shadow edges with 12 fixed samples in place of three's 5 dithered ones, whose dots show along sunlit floor edges. */
 export function installSoftShadows(): void {
@@ -20,7 +21,7 @@ export const SHADOW_CENTRE = { value: new THREE.Vector3() };
 export function withDarkRooms(at: string): string {
   return THREE.ShaderChunk.lights_fragment_begin.replace(
     /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*) : 1\.0;/,
-    `vec3 inHouse = step(abs(${at} - vec3(0.0, 4.4, 0.0)), vec3(5.8, 4.4, 3.8));
+    `vec3 inHouse = step(abs(${at} - vec3(${((OUTER.x0 + OUTER.x1) / 2).toFixed(3)}, 4.4, ${((OUTER.z0 + OUTER.z1) / 2).toFixed(3)})), vec3(${((OUTER.x1 - OUTER.x0) / 2 - 0.2).toFixed(3)}, 4.4, ${((OUTER.z1 - OUTER.z0) / 2 - 0.2).toFixed(3)}));
      float beyond = smoothstep(17.0, 21.0, distance(${at}.xz, shadowCentre.xz)) * inHouse.x * inHouse.y * inHouse.z;
      directLight.color *= $1 * (1.0 - beyond);`);
 }

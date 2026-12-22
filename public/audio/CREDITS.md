@@ -44,3 +44,7 @@
 | `sfx/cloth-1.m4a` | 拨晾晒衣物 | 0.90s | 8.3 KB | [foley cloth rustle.wav](https://freesound.org/people/martian/sounds/19291/) by martian |
 | `sfx/cloth-2.m4a` | 拨晾晒衣物 | 0.90s | 8.4 KB | [Clothes Rustling 1](https://freesound.org/people/WasabiWielder/sounds/334219/) by WasabiWielder |
 | `sfx/glass-door.m4a` | 推/关温室门 | 1.15s | 10.4 KB | [R29-49-Rattling Door Open and Close.wav](https://freesound.org/people/craigsmith/sounds/483230/) by craigsmith |
+| `ambience/fireplace.m4a` | 城堡壁炉温暖火声 | 26.00s | 207.5 KB | [Fire Burning Loop](https://freesound.org/people/midimagician/sounds/249418/) by midimagician + [Fire -massive no cracking.wav](https://freesound.org/people/Aegersum/sounds/387924/) by Aegersum |
+| `ambience/rain-open.m4a` | 雨中花园树林落雨 | 24.00s | 288.0 KB | [Rain Fall Through Trees](https://freesound.org/people/acollier123/sounds/242956/) by acollier123 + [raindrops falling on leaves.mp3](https://freesound.org/people/J_Bond/sounds/201811/) by J_Bond |
+| `ambience/rain-greenhouse.m4a` | 温室隔玻璃听雨 | 26.00s | 310.8 KB | [Rain On roof window](https://freesound.org/people/Salom%C3%A9_Lubczanski/sounds/733844/) by Salomé_Lubczanski |
+| `sfx/light-2.m4a` | 点亮灯笼/园灯/提灯 | 0.98s | 9.1 KB | [Match strike](https://freesound.org/people/Bertsz/sounds/524306/) by Bertsz |

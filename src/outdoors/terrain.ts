@@ -60,20 +60,24 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         leaf = mix(leaf * 0.8, lawn * 0.8, 0.35 + 0.5 * smoothstep(0.3, 0.7, texture2D(patches, turned / 7.3).b));
         vec3 path = texture2D(stonesC, at / 0.9).rgb * vec3(1.25, 1.18, 1.05);
         vec3 beach = texture2D(stonesC, turned / 1.7).rgb;
-        float wet = 1.0 - smoothstep(${(GROUNDS.lake.waterY + 0.02).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y);
-        beach *= mix(vec3(1.1, 1.03, 0.92), vec3(0.42, 0.44, 0.38), wet);
+        float damp = 1.0 - smoothstep(${(GROUNDS.lake.waterY + 0.02).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y);
+        beach *= mix(vec3(1.1, 1.03, 0.92), vec3(0.42, 0.44, 0.38), damp);
+        // Rain: everything darker, and shallow water standing on the path.
+        float weathered = wet;
+        float pool = weathered * blend4.z * 0.85 * smoothstep(0.54, 0.68, texture2D(patches, at / 2.7).b * 0.6 + fine * 0.4) * inField(vAt);
         diffuseColor.rgb = lawn * blend4.x + leaf * blend4.y + path * blend4.z + beach * blend4.w;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.63, 0.60) * (1.0 - 0.22 * blend4.z), weathered);
         // The far slopes are roofed over by trees.
         diffuseColor.rgb *= mix(vec3(0.17, 0.25, 0.12), vec3(1.0), inField(vAt));`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, wet * blend4.w);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, damp * blend4.w);\nroughnessFactor = mix(mix(roughnessFactor, 0.55, weathered * (blend4.z + blend4.w)), 0.06, pool);')
       .replace('#include <normal_fragment_maps>', `
         vec3 nt = (texture2D(grassN, at / 2.0).rgb * blend4.x + texture2D(woodsN, at / 3.0).rgb * blend4.y
           + texture2D(stonesN, at / 0.9).rgb * blend4.z + texture2D(stonesN, turned / 1.7).rgb * blend4.w) * 2.0 - 1.0;
-        normal = normalize(normal + (viewMatrix * vec4(nt.x, 0.0, -nt.y, 0.0)).xyz * 0.9);`)
+        normal = normalize(normal + (viewMatrix * vec4(nt.x, 0.0, -nt.y, 0.0)).xyz * 0.9 * (1.0 - pool));`)
       .replace('#include <lights_fragment_begin>', withFarSun('vAt'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'iblIrradiance += getIBLIrradiance( geometryNormal );',
-        'iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.2, bakedSky(vAt), inField(vAt));').replace('radiance += iblRadiance;', 'radiance += iblRadiance * 0.35;'));
+        'iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.2, bakedSky(vAt), inField(vAt));').replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.35, 0.7, pool);'));
   };
   const group = new THREE.Group();
   const near = new THREE.Mesh(drape(new THREE.PlaneGeometry(100, 100, 300, 300).rotateX(-Math.PI / 2).translate(PX, 0, PZ)), m);

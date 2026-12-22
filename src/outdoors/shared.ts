@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GROUNDS } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
+import { WEATHER } from '../weather/state';
 
 /** The square covered by the baked ground light: same as the physics ground. */
 export const FIELD = { size: 100, x0: GROUNDS.play.center[0] - 50, z0: GROUNDS.play.center[1] - 50 };
@@ -21,6 +22,7 @@ export const GROUND_LIGHT_GLSL = /* glsl */`
 uniform sampler2D groundLight;
 uniform sampler2D groundSun;
 uniform vec3 shadowCentre;
+uniform float wet;
 vec2 fieldUv(vec3 p) { return (p.xz - vec2(${FIELD.x0.toFixed(1)}, ${FIELD.z0.toFixed(1)})) / ${FIELD.size.toFixed(1)}; }
 vec3 bakedSky(vec3 p) { return texture2D(groundLight, fieldUv(p)).rgb * PI; }
 float inField(vec3 p) { vec2 d = abs(fieldUv(p) - 0.5); return 1.0 - smoothstep(0.44, 0.49, max(d.x, d.y)); }
@@ -43,6 +45,7 @@ export function bindGround(s: THREE.WebGLProgramParametersWithUniforms, u: Outdo
   s.uniforms.groundLight = u.groundLight;
   s.uniforms.groundSun = u.groundSun;
   s.uniforms.shadowCentre = u.shadowCentre;
+  s.uniforms.wet = WEATHER.wet;
 }
 
 /** Tileable value noise, for ripples and patches. */
@@ -140,6 +143,9 @@ export interface LeafySpec {
 
 type PlantTextures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
 
+/** Leaves under rain clouds: darker and less yellow, without the sun shining through. */
+export const WET_LEAVES = 'vec3(0.58, 0.68, 0.74)';
+
 /** Bark or leaf cards that sway in the wind, let the sun through, and hand over between detail levels by dithering. */
 export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, surfaces: Surfaces): THREE.MeshStandardMaterial {
   const { to, fade = 1 } = spec;
@@ -150,7 +156,7 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
   m.onBeforeCompile = (s) => {
     s.uniforms.time = u.time;
     s.uniforms.eye = u.eye;
-    if (spec.low) bindGround(s, u);
+    if (spec.low) bindGround(s, u); else s.uniforms.wet = WEATHER.wet;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 stem = instanceMatrix[3].xyz;
@@ -163,14 +169,15 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
         ${leaf ? `transformed.y += gust * ${spec.low ? '0.004' : '0.012'} * sin(time * 4.3 + position.x * 5.0 + position.z * 7.0 + stem.x);` : ''}
         vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;`);
     let f = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem;\n${DITHER}\n${spec.low ? GROUND_LIGHT_GLSL : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem;\n${DITHER}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
       // vColor: sway, hue (leaves) or kind of bark (0 reddish pine, 0.5 plain, 1 white birch), how deep inside the crown.
       .replace('#include <color_fragment>', leaf
         ? (spec.plain ? 'diffuseColor.rgb *= (0.8 + 0.35 * vColor.g) * mix(0.55, 1.0, vColor.b);'
-          : `diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g) * mix(${spec.low ? '0.8, 1.35' : '0.42, 1.0'}, vColor.b);`)
+          : `diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g) * mix(${spec.low ? '0.8, 1.35' : '0.42, 1.0'}, vColor.b) * mix(vec3(1.0), ${WET_LEAVES}, wet);`)
         : `diffuseColor.rgb *= (0.8 + 0.3 * smoothstep(0.0, 1.2, vPlant.y))
-            * (vColor.g < 0.5 ? mix(vec3(1.7, 1.05, 0.7), vec3(1.0), vColor.g * 2.0) : mix(vec3(1.0), vec3(4.5, 4.8, 5.2), (vColor.g - 0.5) * 2.0));`);
+            * (vColor.g < 0.5 ? mix(vec3(1.7, 1.05, 0.7), vec3(1.0), vColor.g * 2.0) : mix(vec3(1.0), vec3(4.5, 4.8, 5.2), (vColor.g - 0.5) * 2.0));
+          diffuseColor.rgb *= 1.0 - 0.45 * wet;`);
     if (leaf) {
       f = f.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
         .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(

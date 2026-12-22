@@ -28,12 +28,20 @@ export interface Levels {
   high: number;
   water: number;
   birds: number;
+  /** Rain in the open, and the same rain on roof and panes heard from indoors. */
+  rain: number;
+  rainIndoors: number;
+  fire: number;
 }
+
+/** What the scene adds: `rain` and `fire` 0..1. */
+export interface Airs { rain: number; fire: number }
+const HEARTH = { x: -5.2, y: 1, z: 0.3 };
 
 /** What passes through shut windows and walls. */
 const THROUGH = 0.1;
 
-export function levelsAt(p: Vector3, doors: readonly Opening[]): Levels {
+export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { rain: 0, fire: 0 }): Levels {
   const inside = insideness(p);
   let through = THROUGH;
   for (const d of doors) {
@@ -43,11 +51,17 @@ export function levelsAt(p: Vector3, doors: readonly Opening[]): Levels {
   }
   const outside = 1 - inside + inside * Math.min(0.8, through);
   const up = smoothstep(4.6, 6.3, p.y);
+  const hearth = Math.hypot(p.x - HEARTH.x, (p.y - HEARTH.y) * 2.2, p.z - HEARTH.z);
   return {
     outside,
     wind: outside * (1 - 0.6 * up),
     high: outside * up,
     water: outside * (1 - smoothstep(0.5, 16, Math.abs(shoreDistance(p.x, p.z)))) * (1 - 0.7 * up),
-    birds: outside,
+    // Birds keep quiet in the rain.
+    birds: outside * (1 - 0.92 * airs.rain),
+    rain: outside * airs.rain,
+    // Loudest right under the roof.
+    rainIndoors: inside * airs.rain * (0.7 + 0.3 * smoothstep(2.5, 3.3, p.y)),
+    fire: airs.fire * (0.12 + 0.88 * inside) / (1 + (hearth / 2.4) ** 2),
   };
 }

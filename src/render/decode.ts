@@ -1,0 +1,52 @@
+import * as THREE from 'three';
+import type { Job, Reply } from './decode.worker';
+
+/** Light maps and skies take half a second each to unpack: several at a time, off the main thread. */
+const WORKERS = 4;
+interface Worker_ { worker: Worker; busy: number }
+const pool: Worker_[] = [];
+const waiting = new Map<number, { resolve: (r: Exclude<Reply, { error: string }>) => void; reject: (e: Error) => void }>();
+let last = 0;
+
+function next(): Worker_ {
+  if (pool.length < WORKERS) {
+    const w: Worker_ = { worker: new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' }), busy: 0 };
+    w.worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+      w.busy--;
+      const job = waiting.get(data.id);
+      waiting.delete(data.id);
+      if ('error' in data) job?.reject(new Error(data.error)); else job?.resolve(data);
+    };
+    // The worker itself did not start: nothing it was given will come back.
+    w.worker.onerror = () => { for (const job of waiting.values()) job.reject(new Error('解码线程没能启动')); waiting.clear(); };
+    pool.push(w);
+    return w;
+  }
+  return pool.reduce((a, b) => (b.busy < a.busy ? b : a));
+}
+
+/** An .exr or .hdr picture as a half-float texture, set up as three's own loaders do. */
+export async function loadLight(url: string, manager?: THREE.LoadingManager): Promise<THREE.DataTexture> {
+  manager?.itemStart(url);
+  try {
+    const id = ++last;
+    const p = await new Promise<Exclude<Reply, { error: string }>>((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      const w = next();
+      w.busy++;
+      w.worker.postMessage({ id, url } satisfies Job);
+    });
+    const t = new THREE.DataTexture(p.data, p.width, p.height, p.format as THREE.PixelFormat, p.type as THREE.TextureDataType);
+    t.colorSpace = THREE.LinearSRGBColorSpace;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.flipY = url.includes('.hdr');
+    t.needsUpdate = true;
+    return t;
+  } catch (err) {
+    manager?.itemError(url);
+    throw err;
+  } finally {
+    manager?.itemEnd(url);
+  }
+}

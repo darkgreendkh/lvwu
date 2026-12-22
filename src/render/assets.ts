@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import type { OutdoorAssets } from '../outdoors/Outdoors';
+import { SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
 import { mergeStatic } from './merge';
-import { Surfaces, type BakedLight, type LeafLight } from './surfaces';
+import { loadLight } from './decode';
+import { DECK, Surfaces, type BakedLight, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
 const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
 const PLAIN = ['glass', 'doors', 'green'] as const;
-type Group = (typeof GROUPS)[number];
+export type Group = (typeof GROUPS)[number];
 export type ModelName = Group | (typeof PLAIN)[number];
 /** Light on the two outside doors, indoors and out, matched by eye to the baked walls beside them. */
 const LEAF: Record<string, LeafLight> = {
-  entry: { z: -3.87, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44] },
+  entry: { z: -3.87, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
   terrace: { z: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
 };
 /** Which room's reflections a door shows. */
@@ -22,16 +22,81 @@ const DOOR_ROOM: Record<string, RoomId> = { bedroom: 'bed', bath: 'bath', study:
 
 export interface Assets {
   surfaces: Surfaces;
-  sky: THREE.DataTexture;
   models: Record<ModelName, THREE.Group>;
   /** Materials that reflect a room, to be given its picture by captureRooms. */
   reflecting: Record<RoomId, THREE.MeshStandardMaterial[]>;
+  /** Stands in for a room's reflections until they have been taken. */
+  blank: THREE.Texture;
+  /** Materials lit by each group's baked light, which changes with the scene. */
+  lit: Record<Group, THREE.MeshStandardMaterial[]>;
   outdoors: OutdoorAssets;
+  /** Which build of the models this is; every scene's light must belong to the same one. */
+  stamps: Record<string, number>;
+}
+
+/** What belongs to one season and weather. */
+export interface SceneAssets {
+  id: SceneId;
+  spec: SceneSpec;
+  sky: THREE.DataTexture;
+  light: Record<Group, THREE.Texture>;
+  groundLight: THREE.Texture;
+  groundSun: THREE.Texture;
+  dispose(): void;
+}
+
+async function readJson(url: string): Promise<Record<string, number>> {
+  const reply = await fetch(url, { cache: 'no-cache' });
+  if (!reply.ok || !(reply.headers.get('content-type') ?? '').includes('json')) throw new Error(`缺少 ${url}，请先运行 npm run assets`);
+  return await reply.json() as Record<string, number>;
+}
+
+/** Baked light: same layout for every scene, on the models' second set of texture coordinates. */
+function asLight(t: THREE.Texture): THREE.Texture {
+  // EXR rows run bottom-up, glTF texture coordinates top-down.
+  t.repeat.y = -1;
+  t.offset.y = 1;
+  t.channel = 1;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Downloads one scene's sky and light. Rejects when something is missing or was baked for other models. */
+export async function loadScene(id: SceneId, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<SceneAssets> {
+  const spec = SCENES[id];
+  if (!spec) throw new Error(`${id} 还没有做好`);
+  const base = `/assets/scenes/${id}`;
+  const made = await readJson(`${base}/manifest.json`);
+  // Models and light must come from the same bake, or the light lands on the wrong surfaces.
+  for (const g of GROUPS) if (made[g] !== stamps[g]) throw new Error(`${id} 的 ${g} 光照和模型不是同一次生成的，请重新运行 npm run assets bake`);
+  const shines = spec.sun.intensity > 0;
+  const wanted = [
+    loadLight(`/assets/sky/${spec.sky}.hdr`, manager), loadLight(`${base}/ground.exr?${made.made}`, manager),
+    shines ? new THREE.TextureLoader(manager).loadAsync(`${base}/ground_sun.png?${made.made}`) : Promise.resolve(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)),
+    ...GROUPS.map((n) => loadLight(`${base}/${n}.exr?${made.made}`, manager)),
+  ];
+  const got = await Promise.allSettled(wanted);
+  const failed = got.find((r) => r.status === 'rejected');
+  const textures = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value as THREE.Texture] : []));
+  if (failed) { for (const t of textures) t.dispose(); throw failed.reason as Error; }
+  const [sky, groundLight, groundSun, ...maps] = textures;
+  sky.mapping = THREE.EquirectangularReflectionMapping;
+  groundLight.minFilter = groundLight.magFilter = THREE.LinearFilter;
+  groundLight.generateMipmaps = false;
+  groundSun.anisotropy = 4;
+  groundSun.needsUpdate = true;
+  return {
+    id, spec, sky: sky as THREE.DataTexture, groundLight, groundSun,
+    light: Object.fromEntries(GROUPS.map((g, i) => [g, asLight(maps[i])])) as Record<Group, THREE.Texture>,
+    dispose: () => { for (const t of textures) t.dispose(); },
+  };
 }
 
 /** Downloads everything the finished rooms need. Rejects with a readable reason when something is missing.
  *  `apart`: items that stay objects of their own because the player can use them. */
-export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlySet<string>, onProgress: (done: number, total: number) => void): Promise<Assets> {
+export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlySet<string>, id: SceneId, onProgress: (done: number, total: number) => void): Promise<{ assets: Assets; scene: SceneAssets }> {
   const manager = new THREE.LoadingManager();
   const missing: string[] = [];
   manager.onProgress = (_u, done, total) => onProgress(done, total);
@@ -40,11 +105,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   // Held open until the materials have asked for their photos too.
   manager.itemStart('setup');
 
-  const manifestReply = await fetch('/assets/house/manifest.json');
-  if (!manifestReply.ok || !(manifestReply.headers.get('content-type') ?? '').includes('json')) throw new Error('缺少 public/assets/house，请先运行 npm run assets');
-  const manifest = await manifestReply.json() as Record<string, number>;
+  const manifest = await readJson('/assets/house/manifest.json');
   const gltf = new GLTFLoader(manager);
-  const exr = new EXRLoader(manager);
   const names = [...GROUPS, ...PLAIN] as const;
   const textures = new THREE.TextureLoader(manager);
   const picture = async (url: string, color: boolean): Promise<THREE.Texture> => {
@@ -53,48 +115,37 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     t.anisotropy = 4;
     return t;
   };
-  const [plants, groundLight, groundSun, farColor, farNormal, cardsColor, cardsNormal, sky, models, maps] = await Promise.all([
-    gltf.loadAsync('/assets/plants/plants.glb'), exr.loadAsync(`/assets/house/ground.exr?${manifest.ground}`), picture(`/assets/house/ground_sun.png?${manifest.ground}`, false),
+  const [plants, farColor, farNormal, cardsColor, cardsNormal, models, scene, fireShell, fireRoom] = await Promise.all([
+    gltf.loadAsync('/assets/plants/plants.glb'),
     picture('/assets/plants/far_color.webp', true), picture('/assets/plants/far_normal.webp', false), picture('/assets/plants/cards_color.webp', true), picture('/assets/plants/cards_normal.webp', false),
-    new HDRLoader(manager).loadAsync('/assets/sky/sky.hdr'),
     Promise.all(names.map((n) => gltf.loadAsync(`/assets/house/${n}.glb?${manifest[n] ?? 0}`))),
-    Promise.all(GROUPS.map((n) => exr.loadAsync(`/assets/house/${n}.exr?${manifest[n]}`))),
+    loadScene(id, manifest, manager),
+    loadLight(`/assets/house/fire-shell.exr?${manifest['fire-shell']}`, manager), loadLight(`/assets/house/fire-room.exr?${manifest['fire-room']}`, manager),
   ]);
-  sky.mapping = THREE.EquirectangularReflectionMapping;
-
-  groundLight.minFilter = groundLight.magFilter = THREE.LinearFilter;
-  groundLight.generateMipmaps = false;
   // The models' texture coordinates run top-down.
   for (const t of [cardsColor, cardsNormal]) { t.repeat.y = -1; t.offset.y = 1; }
-  const lights = {} as Record<Group, THREE.Texture>;
   GROUPS.forEach((g, i) => {
-    // Models and light must come from the same bake, or the light lands on the wrong surfaces.
     models[i].scene.traverse((o) => {
       const b = o.userData.build as number | undefined;
-      if (b !== undefined && b !== manifest[g]) throw new Error(`${g} 的模型和光照不是同一次生成的，请重新运行 npm run assets`);
+      if (b !== undefined && b !== manifest[g]) throw new Error(`${g} 的模型和清单不是同一次生成的，请重新运行 npm run assets`);
     });
-    const map = maps[i];
-    // EXR rows run bottom-up, glTF texture coordinates top-down.
-    map.repeat.y = -1;
-    map.offset.y = 1;
-    map.channel = 1;
-    map.minFilter = map.magFilter = THREE.LinearFilter;
-    map.generateMipmaps = false;
-    map.needsUpdate = true;
-    lights[g] = map;
   });
+  const fire: Partial<Record<ModelName, THREE.Texture>> = {};
+  if (manifest['fire-shell'] === manifest.shell) fire.shell = asLight(fireShell);
+  if (manifest['fire-room'] === manifest.room) fire.room = asLight(fireRoom);
 
   const surfaces = new Surfaces(manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const blank = new THREE.WebGLCubeRenderTarget(16).texture;
   const result: Assets = {
-    surfaces, sky, outdoors: { plants: plants.scene, groundLight, groundSun, tex: { cardsColor, cardsNormal, farColor, farNormal } },
+    surfaces, blank, stamps: manifest, outdoors: { plants: plants.scene, tex: { cardsColor, cardsNormal, farColor, farNormal } },
     models: Object.fromEntries(names.map((n, i) => [n, models[i].scene])) as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] },
   };
   for (const n of names) {
     const cache = new Map<string, THREE.MeshStandardMaterial>();
     const root = result.models[n];
-    const baked = (GROUPS as readonly string[]).includes(n) ? lights[n as Group] : null;
+    const baked = (GROUPS as readonly string[]).includes(n) ? scene.light[n as Group] : null;
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -106,8 +157,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const key = `${item}/${room}/${name}`;
       let m = cache.get(key);
       if (!m) {
-        const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined } : undefined;
+        const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n] } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
+        if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.
         if (room && !(n === 'doors' && name === 'glass')) result.reflecting[room].push(m);
       }
@@ -119,10 +171,13 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     });
     if (n !== 'doors') mergeStatic(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror']));
   }
+  // The ground's photos too, though Outdoors asks for them later: it would be black at first, also in the rooms' reflections.
+  for (const n of ['grass', 'meadow', 'forest-floor', 'pebbles']) for (const kind of ['color', 'normal'] as const) if (n !== 'meadow' || kind === 'color') surfaces.texture(n, kind, false);
+  for (const kind of ['color', 'normal'] as const) surfaces.texture('bark', kind);
   manager.itemEnd('setup');
   await settled;
   if (missing.length) throw new Error(`这些素材没能加载：${missing.slice(0, 3).join('、')}`);
-  return result;
+  return { assets: result, scene };
 }
 
 function topNode(o: THREE.Object3D, root: THREE.Object3D): THREE.Object3D {
@@ -131,23 +186,50 @@ function topNode(o: THREE.Object3D, root: THREE.Object3D): THREE.Object3D {
   return node;
 }
 
-/** Photographs every finished room from its middle and hands the picture to the surfaces in it as reflections. */
-export function captureRooms(renderer: THREE.WebGLRenderer, scene: THREE.Scene, assets: Assets): Record<RoomId, THREE.Texture> {
-  const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
-  const cube = new THREE.CubeCamera(0.05, 900, target);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const tone = renderer.toneMapping;
-  renderer.toneMapping = THREE.NoToneMapping;
-  const out = {} as Record<RoomId, THREE.Texture>;
-  for (const r of Object.values(ROOMS)) {
-    cube.position.copy(r.min).add(r.max).multiplyScalar(0.5);
-    cube.update(renderer, scene);
-    out[r.id] = pmrem.fromCubemap(target.texture).texture;
+/** Reflections of every finished room, and of the wet deck. */
+export class Reflections {
+  readonly rooms = {} as Record<RoomId, THREE.Texture>;
+  private readonly kept = new Map<RoomId | 'deck', THREE.WebGLRenderTarget>();
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly assets: Assets) {}
+
+  /** Photographs rooms from their middle and hands each picture to the surfaces in it; `deck` also does the deck. */
+  take(ids: RoomId[], deck: boolean): void {
+    const { renderer, assets } = this;
+    const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+    const cube = new THREE.CubeCamera(0.05, 900, target);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const tone = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
+    const planks = assets.lit.outside.filter((m) => m.name === 'deck');
+    // So no room is photographed with a picture already in its surfaces. Doors have no baked light: the sky stands in for it.
+    for (const id of ids) for (const m of assets.reflecting[id]) { m.envMap = m.lightMap ? assets.blank : null; m.needsUpdate = true; }
+    if (deck) for (const m of planks) { m.envMap = null; m.needsUpdate = true; }
+    const take = (id: RoomId | 'deck', at: THREE.Vector3): THREE.Texture => {
+      cube.position.copy(at);
+      cube.update(renderer, this.scene);
+      const made = pmrem.fromCubemap(target.texture);
+      this.kept.get(id)?.dispose();
+      this.kept.set(id, made);
+      return made.texture;
+    };
+    for (const id of ids) this.rooms[id] = take(id, ROOMS[id].min.clone().add(ROOMS[id].max).multiplyScalar(0.5));
+    const front = deck ? take('deck', DECK.at) : null;
+    for (const id of ids) for (const m of assets.reflecting[id]) { m.envMap = this.rooms[id]; m.needsUpdate = true; }
+    if (front) {
+      for (const m of planks) { m.envMap = front; m.needsUpdate = true; }
+      DECK.min.value.set(-26, -1, 4);
+      DECK.max.value.set(26, 22, 40);
+    }
+    pmrem.dispose();
+    target.dispose();
+    renderer.toneMapping = tone;
   }
-  // Only now, so no room is photographed with another one already in its surfaces.
-  for (const id of Object.keys(out) as RoomId[]) for (const m of assets.reflecting[id]) { m.envMap = out[id]; m.needsUpdate = true; }
-  pmrem.dispose();
-  target.dispose();
-  renderer.toneMapping = tone;
-  return out;
+
+  /** Dry boards are dull: the sky alone will do, from however far. */
+  dryDeck(): void {
+    for (const m of this.assets.lit.outside) if (m.name === 'deck') { m.envMap = null; m.needsUpdate = true; }
+    DECK.min.value.setScalar(-1e6);
+    DECK.max.value.setScalar(1e6);
+  }
 }

@@ -35,6 +35,19 @@ describe('what one hears', () => {
     expect(levelsAt(at(3, -0.55, 18), []).water).toBeGreaterThan(levelsAt(onGround(-35, 25), []).water + 0.2);
   });
 
+  it('hears rain in the open, muffled on the roof indoors, and the fire only near it', () => {
+    const airs = { rain: 1, fire: 1 };
+    const out = levelsAt(at(0, 0.3, 6), [], airs); const sofa = levelsAt(at(-3.3, 0.3, 0.3), [], airs); const bed = levelsAt(at(-3.4, 3.3, -2), [], airs);
+    expect(out.rain).toBe(1);
+    expect(out.rainIndoors).toBeLessThan(0.05);
+    expect(sofa.rain).toBeLessThan(0.2);
+    expect(sofa.rainIndoors).toBeGreaterThan(0.5);
+    expect(sofa.fire).toBeGreaterThan(bed.fire * 2);
+    expect(out.birds).toBeLessThan(0.1);
+    const dry = levelsAt(at(0, 0.3, 6), []);
+    expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
+  });
+
   it('steps in time with walking, and not when standing, sliding through a jump or sitting', () => {
     let n = 0;
     const steps = new Footsteps(() => n++);
@@ -72,7 +85,7 @@ describe('what one hears', () => {
     const src = readFileSync('src/audio/Sound.ts', 'utf8') as string;
     const credits = readFileSync('public/audio/CREDITS.md', 'utf8') as string;
     const names = [...src.matchAll(/'((?:steps|sfx|birds|ambience)\/[\w-]+)'/g)].map((m) => m[1]);
-    expect(names.length).toBe(40);
+    expect(names.length).toBe(44);
     for (const n of names) { expect(existsSync(`public/audio/${n}.m4a`), n).toBe(true); expect(credits).toContain(`${n}.m4a`); }
   });
 });
@@ -81,14 +94,15 @@ describe('settings', () => {
   it('are remembered, and survive nonsense or forbidden storage', () => {
     const kept = new Map<string, string>();
     const store = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } });
-    saveSettings({ quality: 'medium', volume: 0.25 }, store);
-    expect(loadSettings(store)).toEqual({ quality: 'medium', volume: 0.25 });
-    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7}']) {
+    const picked = { quality: 'medium', volume: 0.25, season: 'summer', weather: 'wet' } as const;
+    saveSettings(picked, store);
+    expect(loadSettings(store)).toEqual(picked);
+    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7}', '{"season":"monsoon","weather":"wet"}', '{"season":"toString","weather":"clear"}', '{"weather":"wet"}']) {
       kept.set('lvwu.settings', bad);
-      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8 });
+      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8, season: 'summer', weather: 'clear' });
     }
     const forbidden = () => { throw new Error('SecurityError'); };
     expect(loadSettings(forbidden).quality).toBe('high');
-    expect(() => saveSettings({ quality: 'high', volume: 1 }, forbidden)).not.toThrow();
+    expect(() => saveSettings({ quality: 'high', volume: 1, season: 'summer', weather: 'clear' }, forbidden)).not.toThrow();
   });
 });

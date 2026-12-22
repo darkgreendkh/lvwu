@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
+import { WEATHER } from '../weather/state';
+import { bindWet, wetSurface } from '../weather/wet';
 import { SHADOW_CENTRE, withDarkRooms } from './shadows';
 
 interface SurfaceDef {
@@ -13,10 +15,15 @@ interface TextureDef { size: number | number[]; res?: number }
 export interface BakedLight {
   map: THREE.Texture;
   probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
+  /** The hearth's glow in the same layout, in the hall only. */
+  fire?: THREE.Texture;
 }
 
+/** The deck's own reflections when it is wet: the house front, trees and sky seen from the middle of it, fitted to the front wall. */
+export const DECK = { at: new THREE.Vector3(0, 1.7, 6.4), min: { value: new THREE.Vector3() }, max: { value: new THREE.Vector3() } };
+
 /** Doors have no baked light, only their room's. For those to the outside also what falls on the two faces, told apart by which side of the wall (`z`) they are. */
-export interface LeafLight { z: number; out: 1 | -1; inner: number[]; outer: number[] }
+export interface LeafLight { z: number; out: 1 | -1; inner: number[]; outer: number[]; /** From the hearth, on the inner face. */ fire?: number[] }
 
 const DEFS = materials as Record<string, SurfaceDef>;
 const TEX = textures as unknown as Record<string, TextureDef>;
@@ -98,14 +105,16 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light?.probe, d.translucent ?? 0, name === 'deck', leaf);
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf);
     return m;
   }
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number, boards: boolean, leaf?: LeafLight | 'indoors'): void {
-  const baked = m.lightMap !== null;
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors'): void {
+  const baked = light !== undefined;
+  const { probe, fire } = light ?? {};
+  const outdoors = baked && !probe;
   m.onBeforeCompile = (s) => {
     s.uniforms.shadowCentre = SHADOW_CENTRE;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
@@ -120,6 +129,10 @@ ${probe ? `
           float grey = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
           float blue = smoothstep(-0.25, 0.25, (lightMapIrradiance.b - lightMapIrradiance.r) / max(grey, 1e-5));
           lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));` : ''}
+${fire ? `
+          // Right by the flames it would burn out: ease off there.
+          vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
+          lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
           float relief = dot(geometryNormal, toWindow) - dot(nonPerturbedNormal, toWindow);
           irradiance += lightMapIrradiance * clamp(1.0 + 0.8 * relief, 0.3, 1.8);`)
@@ -128,17 +141,23 @@ ${probe ? `
           float around = dot(lightMapTexel.rgb, vec3(0.3, 0.6, 0.1));
           radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around));`));
     }
-    if (probe) {
-      s.uniforms.probeMin = { value: probe.min };
-      s.uniforms.probeMax = { value: probe.max };
-      f = f.replace('#include <common>', '#include <common>\nuniform vec3 probeMin;\nuniform vec3 probeMax;')
+    if (fire) {
+      s.uniforms.fireMap = { value: fire };
+      s.uniforms.fireLight = WEATHER.fire;
+      f = f.replace('#include <common>', '#include <common>\nuniform sampler2D fireMap;\nuniform float fireLight;');
+    }
+    if (probe || outdoors && boards) {
+      s.uniforms.probeMin = probe ? { value: probe.min } : DECK.min;
+      s.uniforms.probeMax = probe ? { value: probe.max } : DECK.max;
+      s.uniforms.probeAt = { value: probe ? probe.min.clone().add(probe.max).multiplyScalar(0.5) : DECK.at };
+      f = f.replace('#include <common>', '#include <common>\nuniform vec3 probeMin;\nuniform vec3 probeMax;\nuniform vec3 probeAt;')
         .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
           'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', `
           // Where this ray meets the walls, seen from the middle of the room.
           vec3 inv = 1.0 / (reflectVec + step(abs(reflectVec), vec3(1e-5)) * 1e-5);
           vec3 far3 = max((probeMax - vProbeWorld) * inv, (probeMin - vProbeWorld) * inv);
-          vec3 inRoom = vProbeWorld + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - (probeMin + probeMax) * 0.5;
-          vec4 envMapColor = textureLod( envMap, envMapRotation * normalize(inRoom), roughnessToMip( roughness ) );`));
+          vec3 inRoom = vProbeWorld + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - probeAt;
+          vec4 envMapColor = textureLod( envMap, envMapRotation * ${probe ? 'normalize(inRoom)' : '(probeMax.x > 1e4 || vProbeWorld.y > 3.0 ? reflectVec : normalize(inRoom))'}, roughnessToMip( roughness ) );`));
     }
     if (leaf) {
       // Same as with the baked light: the forest's green in the window counts for less.
@@ -148,10 +167,13 @@ ${probe ? `
       s.uniforms.leafSide = { value: new THREE.Vector2(leaf.z, leaf.out) };
       s.uniforms.leafInner = { value: new THREE.Vector3(...leaf.inner) };
       s.uniforms.leafOuter = { value: new THREE.Vector3(...leaf.outer) };
+      s.uniforms.doorLight = WEATHER.doors;
+      s.uniforms.leafFire = { value: new THREE.Vector3(...leaf.fire ?? [0, 0, 0]) };
+      s.uniforms.fireLight = WEATHER.fire;
       // The leaf is thinner than the shadow map can tell: keep the sun off its inner face by hand.
-      f = f.replace('#include <common>', '#include <common>\nuniform vec2 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;')
+      f = f.replace('#include <common>', '#include <common>\nuniform vec2 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;\nuniform float doorLight;\nuniform vec3 leafFire;\nuniform float fireLight;')
         .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);')
-        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance += mix(leafInner, leafOuter, step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y));');
+        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer);');
     }
     if (translucent) {
       f = f.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
@@ -163,7 +185,8 @@ ${probe ? `
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
+    if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
     s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}`;
 }

@@ -91,6 +91,7 @@ function rockMaterial(u: OutdoorUniforms, noise: THREE.Texture): THREE.MeshStand
         float dry = smoothstep(${(GROUNDS.lake.waterY + 0.05).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.16).toFixed(2)}, vAt.y);
         float moss = smoothstep(0.45, 0.75, vUpward.y * 0.6 + coarse.b * 0.55) * smoothstep(-0.7, 0.2, vAt.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.12, 0.03) * (0.6 + 0.9 * fine.b), moss * 0.85);
+        dry *= 1.0 - 0.75 * wet;
         diffuseColor.rgb *= mix(0.38, 1.0, dry);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.35, roughness, dry);')
       .replace('#include <normal_fragment_maps>', `

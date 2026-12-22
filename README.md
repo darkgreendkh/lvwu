@@ -4,6 +4,8 @@
 
 目前**全部房间和户外都已精装**：客厅餐厨、卧室、书房、卫生间、露台，以及木屋外墙、湖、栈桥、草地、树林和远山。全部模型由 Blender 脚本生成，配 CC0 照片纹理、CC0 录音和预先算好的光照。
 
+季节和天气可以选，每种组合单独做一整套。八套里已完成两套：**夏天的晴天**（默认）和**夏天的雨**；其余在暂停页显示为灰色。
+
 ## 运行
 
 需要 Node.js 22.12 或更高版本，用 Chrome 或 Edge 打开。
@@ -21,9 +23,9 @@ npm run build    # 类型检查并打包到 dist/
 | --- | --- |
 | WASD / 鼠标 | 走动 / 转视角（点击画面进入） |
 | Shift | 小跑 |
-| E 或左键 | 开关门、坐下、开关灯；走动即起身 |
+| E 或左键 | 开关门、坐下、开关灯、点燃或熄灭壁炉；走动即起身 |
 | 1–8 | 直达湖边、木平台、客厅、餐厨、卧室、书房、卫生间、露台 |
-| Esc | 暂停；暂停页可选画质（高 / 中）、调音量，会记住 |
+| Esc | 暂停；暂停页可选季节、天气、画质（高 / 中）、调音量，会记住 |
 
 ## 重新生成素材
 
@@ -31,7 +33,7 @@ npm run build    # 类型检查并打包到 dist/
 
 ```bash
 npm run assets               # 全部步骤：fetch layout textures sky plants bake
-npm run assets layout bake   # 只重算房屋和光照（约 10 分钟）
+npm run assets layout bake   # 只重算房屋和每套天气的光照（约 20 分钟）
 ```
 
 需要 Python 3（numpy、opencv-python、Pillow、scipy）和 Blender 5.2（放在 `tools/blender`，或用环境变量 `BLENDER` 指定路径）。算光需要 NVIDIA 显卡。
@@ -40,24 +42,27 @@ npm run assets layout bake   # 只重算房屋和光照（约 10 分钟）
 
 - `?view=<id>`：固定机位，适合截图。`plan1`、`plan2`、`plan3` 是三层的俯视剖面，其余机位见 `src/views.ts`
 - `?white=1`：只看白模
+- `?season=summer&weather=wet`：指定季节（`spring` `summer` `autumn` `winter`）和天气（`clear` `wet`），只管这一次
 - `?quality=medium`：指定画质（`high` 或 `medium`）
 - `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()` 测帧时间、`__lvwu.look('deck')` 换机位
 
 ## 目录
 
 ```
-layout/      房屋和场地的尺寸，模型与碰撞的唯一数据来源
+layout/      房屋和场地的尺寸，模型与碰撞的唯一数据来源；scenes.json 是每套季节天气的参数
 src/layout/  把尺寸展开成墙体、洞口、楼梯和地形
-src/world/   白模网格、碰撞、门、灯、房间范围和曝光
+src/world/   白模网格、碰撞、门、灯、壁炉、房间范围和曝光
+src/weather/ 雨、湿润的表面、玻璃上的水珠、哪里有屋顶遮着
+src/scenes.ts 季节与天气的组合
 src/player/  第一人称行走与坐下
-src/audio/   风声、水声、鸟鸣、脚步和门的声音
-src/settings.ts 画质与音量
+src/audio/   风声、水声、雨声、炉火、鸟鸣、脚步和门的声音
+src/settings.ts 季节、天气、画质与音量
 src/render/  精装素材加载、材质、色调
 src/outdoors/ 地面、草地、树林、林下植物、湖水、远山
 blender/     生成房屋、家具、植物并计算光照的脚本
 scripts/     下载和处理纹理、一键生成素材
 assets/      素材来源清单与致谢（原图不入库）
-public/assets/ 网页直接使用的成品素材
+public/assets/ 网页直接使用的成品素材；scenes/ 里每套天气一个文件夹
 public/audio/  录音，来源见其中的 CREDITS.md
 tests/       布局、行走、门和互动测试
 docs/        设计文档与实施计划

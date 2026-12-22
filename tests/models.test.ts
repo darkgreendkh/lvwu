@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { expandHouse } from '../src/layout/house';
+import { SCENES } from '../src/scenes';
 
 const DIR = 'public/assets/house';
 interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
@@ -58,8 +59,15 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
     for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) {
       for (const n of readModel(name).nodes) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest[name]);
-      expect(existsSync(`${DIR}/${name}.exr`)).toBe(true);
     }
-    expect(manifest.ground).toBeGreaterThan(0);
+    for (const name of ['shell', 'room']) { expect(manifest[`fire-${name}`]).toBe(manifest[name]); expect(existsSync(`${DIR}/fire-${name}.exr`)).toBe(true); }
+    for (const [id, spec] of Object.entries(SCENES)) {
+      const dir = `public/assets/scenes/${id}`;
+      const lit = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as Record<string, number>;
+      for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) { expect(lit[name], `${id} ${name}`).toBe(manifest[name]); expect(existsSync(`${dir}/${name}.exr`)).toBe(true); }
+      expect(existsSync(`${dir}/ground.exr`)).toBe(true);
+      expect(existsSync(`${dir}/ground_sun.png`)).toBe(spec.sun.intensity > 0);
+      expect(existsSync(`public/assets/sky/${spec.sky}.hdr`)).toBe(true);
+    }
   });
 });

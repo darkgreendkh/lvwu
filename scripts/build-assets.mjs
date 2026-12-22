@@ -1,7 +1,7 @@
 // Regenerates public/assets from the scripts and photo textures: `npm run assets [step ...]`.
 // Needs Python 3 (numpy, opencv-python, Pillow, scipy) and Blender 5.2 at tools/blender, or its path in BLENDER.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const blender = process.env.BLENDER ?? 'tools/blender/blender.exe';
 const blend = (script, ...args) => [blender, '-b', '--factory-startup', '--python-exit-code', '1', '-P', `blender/${script}.py`, '--', ...args];
@@ -11,7 +11,8 @@ const STEPS = {
   textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py']],
   sky: [['python', 'scripts/prepare_sky.py']],
   plants: [blend('plants', 'cards'), ['python', 'scripts/pack_plants.py', 'cards'], blend('plants', 'models'), blend('plants', 'far'), ['python', 'scripts/pack_plants.py', 'far']],
-  bake: [blend('bake', '256')],
+  // The first scene makes the models, so it has to come before the others.
+  bake: [...Object.keys(JSON.parse(readFileSync('layout/scenes.json', 'utf8'))).map((s) => blend('bake', s, '256')), blend('bake', 'fire', '256')],
 };
 
 const wanted = process.argv.slice(2);

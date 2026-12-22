@@ -144,7 +144,7 @@ export class Grass {
             vec3 lawn = mix(textureLod(lawnMap, vRoot.xz / 2.0, 5.0).rgb, textureLod(meadowMap, turned / 5.3, 5.0).rgb, smoothstep(0.35, 0.7, texture2D(patches, vRoot.xz / 37.0).b));
             vec3 tip = mix(lawn * vec3(1.2, 1.45, 0.85), vec3(0.27, 0.25, 0.09), smoothstep(0.45, 0.95, vDry * 0.5 + fract(vSeed * 13.7) * 0.6) * 0.45);
             if (fract(vSeed * 91.7) > 0.96) tip = vec3(0.38, 0.32, 0.16);
-            diffuseColor.rgb = mix(lawn * 0.78, tip * 1.15, vUp) * (0.85 + 0.4 * fract(vSeed * 7.9));`)
+            diffuseColor.rgb = mix(lawn * 0.78, tip * 1.15, vUp) * (0.85 + 0.4 * fract(vSeed * 7.9)) * (1.0 - 0.30 * wet);`)
           .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
           .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
             'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
@@ -153,7 +153,7 @@ export class Grass {
             reflectedLight.directDiffuse += through * vUp * directLight.color * BRDF_Lambert(material.diffuseContribution * vec3(1.15, 1.3, 0.45));`))
           .replace('#include <lights_fragment_begin>', withFarSun('vRoot'))
           .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
-            .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', 'iblIrradiance += bakedSky(vRoot);').replace('radiance += iblRadiance;', 'radiance += iblRadiance * 0.25 * vUp;'));
+            .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', 'iblIrradiance += bakedSky(vRoot);').replace('radiance += iblRadiance;', 'radiance += iblRadiance * (0.25 + 0.5 * wet) * vUp;'));
       };
       m.customProgramCacheKey = () => `grass-${i}`;
       const mesh = new THREE.Mesh(g, m);

@@ -7,13 +7,12 @@ import { buildWater } from './lake';
 import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { buildRidges, buildTerrain } from './terrain';
 import { Undergrowth } from './undergrowth';
+import { WEATHER } from '../weather/state';
 import type { Gap } from '../world/rooms';
 
 export interface OutdoorAssets {
   plants: THREE.Group;
   tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>;
-  groundLight: THREE.Texture;
-  groundSun: THREE.Texture;
 }
 
 /** Everything outside the house: ground, grass, woods, lake, ridges. */
@@ -25,13 +24,14 @@ export class Outdoors {
   readonly water: THREE.Mesh;
   readonly uniforms: OutdoorUniforms;
 
-  constructor(a: OutdoorAssets, surfaces: Surfaces, toSun: THREE.Vector3, sun: THREE.Color, shadowCentre: THREE.Vector3, hideInWater: THREE.Object3D[]) {
-    this.uniforms = { time: { value: 0 }, eye: { value: new THREE.Vector3() }, groundLight: { value: a.groundLight }, groundSun: { value: a.groundSun }, shadowCentre: { value: shadowCentre } };
+  constructor(a: OutdoorAssets, ground: { light: THREE.Texture; sun: THREE.Texture }, surfaces: Surfaces, toSun: THREE.Vector3, sun: THREE.Color, shadowCentre: THREE.Vector3, hideInWater: () => THREE.Object3D[]) {
+    this.uniforms = { time: WEATHER.clock, eye: { value: new THREE.Vector3() }, groundLight: { value: ground.light }, groundSun: { value: ground.sun }, shadowCentre: { value: shadowCentre } };
     const noise = noiseTexture(512, 5, 4242);
+    WEATHER.patches.value = noise;
     this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms);
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
-    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, ...hideInWater]);
+    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, ...hideInWater()]);
     this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.water);
   }
 

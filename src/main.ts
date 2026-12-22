@@ -7,14 +7,15 @@ import { PlayerController } from './player/PlayerController';
 import { Hud } from './ui/Hud';
 import { STILLS, VIEWS, type View } from './views';
 import { World } from './world/World';
-import { loadAssets } from './render/assets';
-import { installToneMapping } from './render/tone';
+import { loadAssets, loadScene, type Assets } from './render/assets';
+import { installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
+import { isMade, isSeason, isWeather, sceneId, sceneName, type Season, type Weather } from './scenes';
 import { Lamp } from './world/Lamp';
 
 const rad = THREE.MathUtils.degToRad;
@@ -33,6 +34,10 @@ async function start(): Promise<void> {
   const settings = loadSettings();
   const asked = params.get('quality');
   if (asked === 'high' || asked === 'medium') settings.quality = asked;
+  // The address can name a scene for this visit; it is not remembered.
+  const now = { season: settings.season, weather: settings.weather };
+  const [season, weather] = [params.get('season') ?? now.season, params.get('weather') ?? now.weather];
+  if (isSeason(season) && isWeather(weather) && isMade(season, weather)) Object.assign(now, { season, weather });
   const sharpness = (): number => Math.min(devicePixelRatio, QUALITY[settings.quality].pixelRatio);
   renderer.setPixelRatio(sharpness());
 
@@ -42,11 +47,41 @@ async function start(): Promise<void> {
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
   const input = new Input(canvas);
   const sound = new Sound(settings.volume);
-  const hud = new Hud(() => { sound.unlock(); input.requestLock(); }, settings, (what) => {
+  const hud = new Hud(() => { sound.unlock(); input.requestLock(); }, settings, now, (what) => {
     if (what === 'volume') sound.setVolume(settings.volume);
+    else if (what === 'season') { void change(); return; }
     else { renderer.setPixelRatio(sharpness()); world.setQuality(settings.quality); }
     saveSettings(settings);
   });
+  let assets: Assets | null = null;
+  let order = 0;
+  /** Brings in the season and weather picked on the pause page. The last pick wins; a failure leaves everything as it was. */
+  const change = async (): Promise<void> => {
+    const mine = ++order;
+    if (!assets) return;
+    const wish = { ...now };
+    const showing = { season: settings.season, weather: settings.weather };
+    hud.setLoading(`正在换成${sceneName(wish.season, wish.weather)}…`);
+    try {
+      const next = await loadScene(sceneId(wish.season, wish.weather), assets.stamps);
+      if (mine !== order) { next.dispose(); return; }
+      // Let the message show before the picture stands still for a moment.
+      await new Promise((r) => setTimeout(r, 30));
+      if (mine !== order) { next.dispose(); return; }
+      world.enter(next, renderer);
+      Object.assign(settings, wish);
+      saveSettings(settings);
+      hud.setHint(null);
+    } catch (err) {
+      if (mine !== order) return;
+      console.error(err);
+      Object.assign(now, showing);
+      hud.showScene();
+      hud.setHint(`${sceneName(wish.season, wish.weather)}没能加载，先留在原来的天气`);
+    }
+    hud.setLoading(null);
+  };
+  world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
   const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
   for (const d of world.doors) {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
@@ -105,10 +140,12 @@ async function start(): Promise<void> {
     // Downloads still running after a failure must not bring the message back.
     let loading = true;
     try {
-      const assets = await loadAssets(renderer, world.usable(), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
+      const got = await loadAssets(renderer, world.usable(), sceneId(now.season, now.weather), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
       installToneMapping(renderer);
+      installSkyFog();
       installSoftShadows();
-      world.dress(assets, renderer);
+      world.dress(got.assets, got.scene, renderer);
+      assets = got.assets;
       world.setQuality(settings.quality);
       renderer.shadowMap.autoUpdate = false;
     } catch (err) {
@@ -117,6 +154,8 @@ async function start(): Promise<void> {
     }
     loading = false;
     hud.setLoading(null);
+    // Another scene may have been picked while the first one came in.
+    if (assets && world.sceneId !== sceneId(now.season, now.weather)) void change();
   }
 
   const resize = (): void => {
@@ -154,7 +193,7 @@ async function start(): Promise<void> {
       world.update(dt, player.position, camera);
       physics.step(dt);
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness }))), camera);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera);
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
@@ -181,7 +220,10 @@ async function start(): Promise<void> {
     const pixel = new Uint8Array(4);
     Object.assign(window, {
       __lvwu: {
-        player, world, camera, sound, go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
+        player, world, camera, sound, renderer,
+        /** Same as picking it on the pause page. */
+        pick(season: Season, weather: Weather): Promise<void> { Object.assign(now, { season, weather }); hud.showScene(); return change(); },
+        go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
         /** Moves the fixed camera of a `?view=` page without reloading. */
         look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
         /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
@@ -200,6 +242,24 @@ async function start(): Promise<void> {
           return ms;
         },
         info: () => ({ ...renderer.info.render }),
+        /** A repeatable picture from a named spot: same size, wind and rain at a fixed moment. */
+        shot(id: string | View, time = 0, width = 1280): string {
+          renderer.setPixelRatio(1);
+          renderer.setSize(width, Math.round((width * 9) / 16), false);
+          camera.aspect = 16 / 9;
+          camera.updateProjectionMatrix();
+          still = typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id;
+          world.clock = time;
+          for (let i = 0; i < 2; i++) { first = true; frame(0); }
+          // Leaf edges leave the canvas half transparent; over black, as on the page, that does not show.
+          const flat = document.createElement('canvas');
+          flat.width = canvas.width; flat.height = canvas.height;
+          flat.getContext('2d', { alpha: false })!.drawImage(canvas, 0, 0);
+          const picture = flat.toDataURL('image/png');
+          renderer.setPixelRatio(sharpness());
+          resize();
+          return picture;
+        },
       },
     });
   }

@@ -1,6 +1,8 @@
 """Models + baked light for the web page.
-blender -b -P blender/bake.py -- [samples] [group,...]   -> public/assets/house/<group>.glb, <group>.exr, manifest.json
+blender -b -P blender/bake.py -- <scene> [samples] [group,...]   -> public/assets/scenes/<scene>/<group>.exr, manifest.json
 
+The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
+light the same layout, kept in build/uv. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
 Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
@@ -10,12 +12,17 @@ from mathutils import kdtree
 import scene
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-SAMPLES = int(args[0]) if args else 192
+BASE = 'summer-clear'
+SCENE = args[0] if args else BASE
+FIRE = SCENE == 'fire'
+if not FIRE: scene.NOW['scene'] = SCENE; scene.weather()
+SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
-only = args[1].split(',') if len(args) > 1 else [*SIZE, 'ground']
+only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else [*SIZE, 'ground']
 OUT = path('public/assets/house')
-os.makedirs(OUT, exist_ok=True)
+LIT = OUT if FIRE else path('public/assets/scenes', SCENE)
+for d in (OUT, LIT, path('build/uv')): os.makedirs(d, exist_ok=True)
 clock = time.time()
 def say(*a): print(f'[{time.time() - clock:5.1f}s]', *a, flush=True)
 
@@ -38,6 +45,25 @@ def unwrap(obs, size):
     bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 4) / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def keep_layout(group, obs):
+    data = {}
+    for o in obs:
+        t = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers['Lightmap'].data.foreach_get('uv', t); data[o.name] = t
+    np.savez(path('build/uv', f'{group}.npz'), build=stamp[group], **data)
+
+
+def use_layout(group, obs):
+    file = path('build/uv', f'{group}.npz')
+    if not os.path.exists(file): raise SystemExit(f'{file} is missing: bake {BASE} first')
+    data = np.load(file)
+    if int(data['build']) != stamp.get(group): raise SystemExit(f'{group}: the kept layout belongs to other models; bake {BASE} again')
+    for o in obs:
+        t = data[o.name]
+        if len(t) != len(o.data.loops) * 2: raise SystemExit(f'{o.name} has changed since {BASE} was baked; bake that again')
+        uv = o.data.uv_layers.get('Lightmap') or o.data.uv_layers.new(name='Lightmap')
+        uv.data.foreach_set('uv', t); o.data.uv_layers.active = uv
 
 
 def spread(a, r):
@@ -127,12 +153,13 @@ def bake(group, obs):
     s.cycles.diffuse_bounces = 7; s.cycles.max_bounces = 9; s.cycles.transparent_max_bounces = 24
     s.cycles.sample_clamp_indirect = 6; s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     total = np.zeros(size * size * 4, np.float32)
-    for sky, sun, passes in ((True, False, {'DIRECT', 'INDIRECT'}), (False, True, {'INDIRECT'})):
-        scene.light(sky, sun)
+    both = {'DIRECT', 'INDIRECT'}
+    for sky, sun, passes in ((False, False, both),) if FIRE else ((True, False, both), (False, True, {'INDIRECT'})):
+        if sun and not scene.weather()['sun']['intensity']: continue
+        if not FIRE: scene.light(sky, sun)
         select([whole])
         bpy.ops.object.bake(type='DIFFUSE', pass_filter=passes, margin=0, use_clear=True)
         a = np.empty_like(total); img.pixels.foreach_get(a); total += a
-    scene.light()
     def look(kind, **more):
         s.cycles.samples = 1
         select([whole]); bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **more)
@@ -143,11 +170,11 @@ def bake(group, obs):
     lit = total[..., :3].sum(2) > 0
     total[..., :3] = tidy(total[..., :3], pos, nor)
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
-    moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit)
+    moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit) if SCENE == BASE else 0
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
     for o in obs: o.hide_render = False
-    denoise(img, path(OUT, f'{group}.exr'))
+    denoise(img, path(LIT, f"{'fire-' if FIRE else ''}{group}.exr"))
     lum = total.reshape(-1, 4)[:, 1]
     say(group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'tiny faces moved', moved)
 
@@ -193,11 +220,14 @@ def bake_ground(ground, water):
         a = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(a)
         return img, a
 
-    _, sky = pass_(1024, True, False, {'DIRECT', 'INDIRECT'}, 48)
+    shines = scene.weather()['sun']['intensity'] > 0
+    img, sky = pass_(1024, True, False, {'DIRECT', 'INDIRECT'}, 48)
     say('ground sky')
-    img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
-    img.pixels.foreach_set(sky + bounce); img.update()
-    denoise(img, path(OUT, 'ground.exr'))
+    if shines:
+        img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
+        img.pixels.foreach_set(sky + bounce); img.update()
+    denoise(img, path(LIT, 'ground.exr'))
+    if not shines: water.hide_render = False; return
     _, sun = pass_(2048, False, True, {'DIRECT'}, 16)
     water.hide_render = False
     scene.light()
@@ -205,7 +235,7 @@ def bake_ground(ground, water):
     lit = sun.reshape(-1, 4)[:, 1]; full = np.percentile(lit, 98)
     mask = np.ones(len(sun), np.float32); mask.reshape(-1, 4)[:, :3] = np.clip(lit / full, 0, 1)[:, None]
     m = bpy.data.images.new('sunmask', 2048, 2048); m.colorspace_settings.name = 'Non-Color'; m.pixels.foreach_set(mask); m.update()
-    m.filepath_raw = path(OUT, 'ground_sun.png'); m.file_format = 'PNG'; m.save()
+    m.filepath_raw = path(LIT, 'ground_sun.png'); m.file_format = 'PNG'; m.save()
     say('ground baked, sunlit share', round(float(np.clip(lit / full, 0, 1).mean()), 2))
 
 
@@ -225,27 +255,44 @@ reset()
 made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'])
 groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace']}
 say('built')
-file = path(OUT, 'manifest.json')
-stamp = json.load(open(file)) if os.path.exists(file) else {}
+file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
+read = lambda f: json.load(open(f)) if os.path.exists(f) else {}
+# stamp: which build of the models. lit: which build this scene's light belongs to, and when it was made.
+stamp = read(file)
+lit = {} if FIRE else read(lit_file)
 bpy.ops.object.select_all(action='DESELECT')
 light_ground = 'ground' in only
 only = [g for g in only if g != 'ground']
 for g in only:
-    unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
+    if SCENE == BASE: unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
+    else: use_layout(g, groups[g])
 # Bump maps are finer than the light texels: bake on the plain surface.
 for m in bpy.data.materials:
     if m.node_tree and (b := m.node_tree.nodes.get('Principled BSDF')):
         for l in list(b.inputs['Normal'].links): m.node_tree.links.remove(l)
-for g in only:
-    stamp[g] = int(time.time())
-    for o in groups[g]: o['build'] = stamp[g]
-    bake(g, groups[g]); export(g, groups[g])
+if FIRE: scene.firelight()
+
+
+def note():
     json.dump(stamp, open(file, 'w'))
-if 'room' in only:
-    import doors
-    export('glass', made['glass']); export('doors', doors.build())
-    stamp['glass'] = stamp['doors'] = stamp['room']
-if 'terrace' in only: export('green', made['green']); stamp['green'] = stamp['terrace']
-if light_ground: bake_ground(*made['ground']); stamp['ground'] = int(time.time())
-json.dump(stamp, open(file, 'w'))
+    if not FIRE: json.dump({**lit, 'made': int(time.time())}, open(lit_file, 'w'))
+
+
+for g in only:
+    if SCENE == BASE:
+        stamp[g] = int(time.time())
+        for o in groups[g]: o['build'] = stamp[g]
+    bake(g, groups[g])
+    if SCENE == BASE: export(g, groups[g]); keep_layout(g, groups[g])
+    if FIRE: stamp[f'fire-{g}'] = stamp[g]
+    else: lit[g] = stamp[g]
+    note()
+if SCENE == BASE:
+    if 'room' in only:
+        import doors
+        export('glass', made['glass']); export('doors', doors.build())
+        stamp['glass'] = stamp['doors'] = stamp['room']
+    if 'terrace' in only: export('green', made['green']); stamp['green'] = stamp['terrace']
+if light_ground: bake_ground(*made['ground'])
+note()
 say('done')

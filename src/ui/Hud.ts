@@ -1,3 +1,4 @@
+import { SEASONS, isMade, weatherName, type Season, type Weather } from '../scenes';
 import type { Quality, Settings } from '../settings';
 import { VIEWS } from '../views';
 
@@ -12,6 +13,8 @@ const CSS = `
 #hud .set { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 34px; padding: 10px 24px; cursor: default; }
 #hud .set > div { display: flex; align-items: center; gap: 10px; }
 #hud .set button { padding: 3px 14px; border: 1px solid #fff6; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
+#hud .set button:disabled { opacity: .38; cursor: default; }
+#hud .set.scene { padding-bottom: 0; pointer-events: auto; }
 #hud .set button[aria-pressed=true] { background: #f3e6cf; border-color: #f3e6cf; color: #2b2a27; }
 #hud .set :focus-visible { outline: 2px solid #ffc070; outline-offset: 2px; }
 #hud .set input { width: 130px; accent-color: #f3e6cf; cursor: pointer; }
@@ -27,8 +30,8 @@ export class Hud {
   private readonly hint = document.createElement('div');
   private readonly stats = document.createElement('div');
 
-  /** `settings` is changed in place, then `onChange` told. */
-  constructor(onEnter: () => void, settings: Settings, onChange: (what: keyof Settings) => void) {
+  /** `settings` and `scene` (what is asked for right now) are changed in place, then `onChange` told; 'season' stands for both season and weather. */
+  constructor(onEnter: () => void, settings: Settings, private readonly scene: { season: Season; weather: Weather }, onChange: (what: 'quality' | 'volume' | 'season') => void) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.append(style);
@@ -43,15 +46,48 @@ export class Hud {
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
     this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p>
       <p>WASD 走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>
-      <div class="set"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div><div><label for="volume">音量</label><input id="volume" type="range" min="0" max="100" step="5"></div></div>`;
+      <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div></div>
+      <div class="set play"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div><div><label for="volume">音量</label><input id="volume" type="range" min="0" max="100" step="5"></div></div>`;
+    this.wireScene(onChange);
     this.wireSettings(settings, onChange);
     this.veil.addEventListener('click', onEnter);
     root.append(this.dot, this.prompt, this.hint, this.stats, this.veil);
     document.body.append(root);
   }
 
-  private wireSettings(settings: Settings, onChange: (what: keyof Settings) => void): void {
-    const set = this.veil.querySelector<HTMLElement>('.set')!;
+  /** Marks the season and weather asked for, and greys out what has not been made yet. */
+  showScene(): void {
+    const { scene } = this;
+    for (const b of this.veil.querySelectorAll<HTMLButtonElement>('.scene button')) {
+      const season = (b.dataset.season ?? scene.season) as Season; const weather = (b.dataset.weather ?? scene.weather) as Weather;
+      if (b.dataset.weather) b.textContent = weatherName(season, weather);
+      // A season counts as made with either weather: picking it takes the one there is.
+      const made = b.dataset.season ? isMade(season, 'clear') || isMade(season, 'wet') : isMade(season, weather);
+      b.disabled = !made;
+      b.title = made ? '' : '还没做好';
+      b.setAttribute('aria-pressed', String(b.dataset.season ? season === scene.season : weather === scene.weather));
+    }
+  }
+
+  private wireScene(onChange: (what: 'season') => void): void {
+    const row = this.veil.querySelector<HTMLElement>('.scene')!;
+    row.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b || b.disabled || b.getAttribute('aria-pressed') === 'true') return;
+      const { scene } = this;
+      if (b.dataset.season) {
+        scene.season = b.dataset.season as Season;
+        if (!isMade(scene.season, scene.weather)) scene.weather = scene.weather === 'clear' ? 'wet' : 'clear';
+      } else scene.weather = b.dataset.weather as Weather;
+      this.showScene();
+      onChange('season');
+    });
+    this.showScene();
+  }
+
+  private wireSettings(settings: Settings, onChange: (what: 'quality' | 'volume') => void): void {
+    const set = this.veil.querySelector<HTMLElement>('.play')!;
     // The rest of the page enters the scene on a click; this row does not.
     set.addEventListener('click', (e) => e.stopPropagation());
     const buttons = [...set.querySelectorAll('button')];

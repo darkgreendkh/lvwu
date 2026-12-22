@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
-import { installToneMapping } from '../src/render/tone';
+import { installSkyFog, installToneMapping } from '../src/render/tone';
+import { wetSurface } from '../src/weather/wet';
 
 // The materials rewrite pieces of three's shaders by text; an upgrade that renames something must fail here, not silently on screen.
 describe('changes to three\'s shaders', () => {
@@ -15,6 +16,17 @@ describe('changes to three\'s shaders', () => {
     expect(withDarkRooms('vAt')).toContain('(1.0 - beyond)');
     installSoftShadows();
     expect(THREE.ShaderChunk.shadowmap_pars_fragment).toContain('vogelDiskSample(i, 12, 0.4)');
+  });
+
+  it('still finds the fog and where wetness goes in', () => {
+    installSkyFog();
+    expect(THREE.ShaderChunk.fog_fragment).toContain('fogDensity < 0.0');
+    expect(THREE.ShaderChunk.colorspace_pars_fragment).toContain('vec4 sRGBTransferEOTF(');
+    const wet = wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt');
+    expect(wet).toContain('openSky(vAt');
+    // Roughness and colour must still be open to change there.
+    expect(wet.indexOf('soaked = wet')).toBeLessThan(wet.indexOf('#include <lights_physical_fragment>'));
+    expect(wet.indexOf('#include <roughnessmap_fragment>')).toBeLessThan(wet.indexOf('soaked = wet'));
   });
 
   it('still finds the tone curve', () => {

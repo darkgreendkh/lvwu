@@ -6,7 +6,6 @@ const vite = await createServer({ server: { middlewareMode: true, ws: false, wat
 const { expandHouse } = await vite.ssrLoadModule('/src/layout/house.ts');
 const g = await vite.ssrLoadModule('/src/layout/grounds.ts');
 const { treeSpots } = await vite.ssrLoadModule('/src/layout/trees.ts');
-const { SUN } = await vite.ssrLoadModule('/src/config.ts');
 
 const [cx, cz] = g.GROUNDS.play.center;
 const n = 201;
@@ -17,7 +16,7 @@ for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
 }
 await mkdir('build', { recursive: true });
 await writeFile('build/layout.json', JSON.stringify({
-  house: expandHouse(), decks: g.groundSolids(), sun: SUN, waterY: g.WATER_Y,
+  house: expandHouse(), decks: g.groundSolids(), waterY: g.WATER_Y,
   ground: { center: [cx, cz], size, samples: n, heights }, trees: treeSpots(),
 }));
 await vite.close();

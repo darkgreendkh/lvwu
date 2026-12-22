@@ -5,6 +5,7 @@ import { jettySeat } from '../src/layout/grounds';
 import { expandHouse } from '../src/layout/house';
 import { PhysicsWorld, initPhysics } from '../src/physics/PhysicsWorld';
 import { PlayerController } from '../src/player/PlayerController';
+import { WEATHER } from '../src/weather/state';
 import { World } from '../src/world/World';
 
 async function setup() {
@@ -32,6 +33,26 @@ async function setup() {
 }
 
 describe('things to use', () => {
+  it('lights the hearth and puts it out from the rug, and warms the room bit by bit', async () => {
+    const w = await setup();
+    w.world.interactables.push(w.world.fire);
+    w.world.scene.add(w.world.fire.object);
+    w.world.scene.updateMatrixWorld(true);
+    const rug = new THREE.Vector3(-3.9, 0.3, 0.3); const box = new THREE.Vector3(-5.2, 0.85, 0.3);
+    expect(w.aim(rug, box, true)).toBe('点燃壁炉');
+    expect(w.world.fire.burning).toBe(true);
+    w.world.fire.update(0.5);
+    const early = WEATHER.fire.value;
+    // Says once when it has caught, so the floor's reflection can be renewed.
+    const caught = Array.from({ length: 80 }, () => w.world.fire.update(0.05)).filter(Boolean);
+    expect(caught.length).toBe(1);
+    expect(WEATHER.fire.value).toBeGreaterThan(early * 3);
+    expect(w.aim(rug, box, true)).toBe('熄灭壁炉');
+    for (let i = 0; i < 40; i++) w.world.fire.update(0.05);
+    expect(WEATHER.fire.value).toBe(0);
+    expect(w.world.fire.flames.visible).toBe(false);
+  });
+
   it('offers every seat from its own stand-up spot, seats the player and lets them up again', async () => {
     const w = await setup();
     const missing: string[] = [];

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
-import { DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
+import { WEATHER } from '../weather/state';
+import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
 
 /** Species in the order of the picture sheet's rows, with the height of their models (blender/plants.py). */
 const HEIGHT: Record<Species, number> = { oak: 10, beech: 11, birch: 11, spruce: 12, pine: 13 };
@@ -104,6 +105,7 @@ export class Forest {
     });
     g.setAttribute('tile', new THREE.InstancedBufferAttribute(tile, 4));
     m.onBeforeCompile = (s) => {
+      s.uniforms.wet = WEATHER.wet;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tile; varying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint;')
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvec2 cell = (uv * vec2(1.0, ${CROP}) + tile.xy) / vec2(6.0, ${SPECIES.length}.0);\nvMapUv = cell; vNormalMapUv = cell; vTint = tile.z;`)
         .replace('#include <begin_vertex>', `
@@ -114,9 +116,9 @@ export class Forest {
           vRight = right; vToEye = toEye;
           vShare = tile.w;
           if (vShare <= 10.0) transformed *= 0.0;`);
-      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint;\n${DITHER}`)
+      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; uniform float wet;\n${DITHER}`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
-        .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint);')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint) * mix(vec3(1.0), ' + WET_LEAVES + ', wet);')
         .replace('#include <normal_fragment_maps>', `
           vec3 np = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
           normal = normalize((viewMatrix * vec4(vRight * np.x + vec3(0.0, np.y, 0.0) + vToEye * np.z, 0.0)).xyz);`)

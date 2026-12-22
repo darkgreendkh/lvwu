@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { GROUNDS, WATER_Y, groundHeight, shoreRadius } from '../layout/grounds';
+import { WEATHER } from '../weather/state';
+import { RINGS_GLSL } from '../weather/wet';
 import type { OutdoorUniforms } from './shared';
 
 /** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
@@ -42,10 +44,11 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor;
+      uniform sampler2D tDiffuse; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist;
       varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
       #include <common>
       #include <fog_pars_fragment>
+      ${RINGS_GLSL}
       vec2 slope(vec2 p, float t) {
         return (texture2D(ripples, p / 5.1 + t * vec2(0.012, 0.007)).rg + texture2D(ripples, p.yx / 2.3 - t * vec2(0.016, 0.011)).rg
           + texture2D(ripples, p / 0.9 + t * vec2(-0.03, 0.026)).rg * 0.6) - 1.3;
@@ -55,6 +58,12 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         // Patches of breeze between smooth water.
         float breeze = smoothstep(0.3, 0.75, texture2D(ripples, vAt.xz / 41.0 + time * 0.0016).b);
         vec2 s = slope(vAt.xz, time) * (0.025 + 0.085 * breeze) * smoothstep(-0.05, 0.5, vDepth);
+        if (rainfall > 0.0) {
+          // Rings close by; farther off the struck water just turns rough.
+          float near = 1.0 - smoothstep(6.0, 22.0, far);
+          if (near > 0.0) s += rings(vAt.xz, time) * 0.32 * near * rainfall;
+          s += slope(vAt.xz * 3.7, time * 2.0) * 0.05 * (1.0 - near) * rainfall;
+        }
         vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
         float f = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec2 uv = vMirror.xy / vMirror.w;
@@ -64,7 +73,9 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         vec3 body = vec3(0.016, 0.040, 0.030) * (0.35 * sunColor.g + 0.9);
         float glint = pow(max(dot(reflect(-v, n), toSun), 0.0), 900.0) * 60.0;
         float alpha = 1.0 - (1.0 - f) * clear * step(0.0, vDepth);
+        float veil = 1.0 - exp(-mist * far);
         vec3 c = f * (mirror + sunColor * glint) + (1.0 - f) * (1.0 - clear) * body;
+        c = mix(c, haze, veil); alpha = mix(alpha, 1.0, veil);
         gl_FragColor = vec4(c / max(alpha, 1e-3), alpha * smoothstep(-0.02, 0.05, vDepth));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -73,7 +84,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   };
   const water = new Reflector(g, { textureWidth: 960, textureHeight: 540, clipBias: 0.02, multisample: 0, shader });
   const mat = water.material as THREE.ShaderMaterial;
-  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun } });
+  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);

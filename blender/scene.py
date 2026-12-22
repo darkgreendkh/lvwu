@@ -2,8 +2,10 @@
 import re
 from lib import *
 
-SUN_STRENGTH, SUN_COLOR = 8.0, (1.0, 0.93, 0.82)
-to_sun = lambda: (lambda a, e: V(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))(math.radians(LAYOUT['sun']['azimuthDeg']), math.radians(LAYOUT['sun']['elevationDeg']))
+SCENES = json.load(open(path('layout/scenes.json')))
+NOW = {'scene': 'summer-clear'}       # the season and weather being lit
+weather = lambda: SCENES[NOW['scene']]
+to_sun = lambda: (lambda a, e: V(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))(math.radians(weather()['sun']['azimuthDeg']), math.radians(weather()['sun']['elevationDeg']))
 
 
 def light(sky=True, sun=True):
@@ -12,18 +14,26 @@ def light(sky=True, sun=True):
     if not w:
         w = bpy.data.worlds.new('Sky'); w.use_nodes = True
         n, l = w.node_tree.nodes, w.node_tree.links
-        t = n.new('ShaderNodeTexEnvironment'); t.image = image(path('public/assets/sky/sky.hdr'))
+        t = n.new('ShaderNodeTexEnvironment'); t.image = image(path('public/assets/sky', weather()['sky'] + '.hdr'))
         l.new(t.outputs[0], n['Background'].inputs[0])
         w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 2048
-        d = bpy.data.lights.new('Sun', 'SUN'); d.color = SUN_COLOR; d.angle = math.radians(0.6)
+        d = bpy.data.lights.new('Sun', 'SUN'); d.color = weather()['sun']['color']; d.angle = math.radians(0.6)
         o = bpy.data.objects.new('Sun', d); s.collection.objects.link(o)
         o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = to_sun().to_track_quat('Z', 'Y')
     s.world = w
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
-    bpy.data.lights['Sun'].energy = SUN_STRENGTH if sun else 0.0
+    bpy.data.lights['Sun'].energy = weather()['sun']['intensity'] if sun else 0.0
     # Lamps count once: with the sky.
     for m in bpy.data.materials:
         if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
+
+
+def firelight():
+    """The hearth alone: three small glowing balls where the flames stand. Nothing else shines."""
+    light(False, False)
+    for i, (y, z, radius, power) in enumerate(((0.88, 0.30, 0.09, 26), (0.82, 0.17, 0.07, 15), (0.82, 0.44, 0.07, 13))):
+        d = bpy.data.lights.new(f'Flame{i}', 'POINT'); d.shadow_soft_size = radius; d.energy = power; d.color = (1.0, 0.40, 0.115)
+        o = bpy.data.objects.new(f'Flame{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(-5.33, y, z)
 
 
 def terrain():

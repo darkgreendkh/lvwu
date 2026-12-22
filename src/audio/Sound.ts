@@ -15,17 +15,20 @@ const POOLS = {
   chair: ['sfx/chair'],
   cloth: ['sfx/cloth-1', 'sfx/cloth-2'],
   cushion: ['sfx/pillow'],
+  match: ['sfx/light-2'],
   woodBird: ['birds/bird-1', 'birds/bird-2', 'birds/bird-3', 'birds/bird-4'],
   sparrow: ['birds/sparrow-1', 'birds/sparrow-2', 'birds/sparrow-3'],
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
-const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', water: 'ambience/seaside-waves' } as const;
+const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', water: 'ambience/seaside-waves', rain: 'ambience/rain-open', rainIndoors: 'ambience/rain-greenhouse', fire: 'ambience/fireplace' } as const;
+/** Heard inside the house itself, not through its walls. */
+const INDOORS: ReadonlySet<keyof typeof LOOPS> = new Set(['rainIndoors', 'fire']);
 /** Every file is brought to the same loudness first, then to these. */
-const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, water: 0.42 };
+const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, water: 0.42, rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3,
-  doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, woodBird: 0.3, sparrow: 0.2,
+  doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2,
 };
 const LOOP_RMS = 0.1;
 const CUE_PEAK = 0.8;
@@ -78,7 +81,7 @@ export class Sound {
     this.outside.connect(this.master);
     for (const key of Object.keys(LOOPS) as (keyof typeof LOOPS)[]) {
       const gain = new GainNode(ctx, { gain: 0 });
-      gain.connect(this.outside);
+      gain.connect(INDOORS.has(key) ? this.master : this.outside);
       this.loops.set(key, gain);
     }
     this.nextCall = ctx.currentTime + 3;

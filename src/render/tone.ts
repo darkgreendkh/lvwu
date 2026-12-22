@@ -13,3 +13,18 @@ export function installToneMapping(renderer: THREE.WebGLRenderer): void {
   if (agx.includes(plain)) THREE.ShaderChunk.tonemapping_pars_fragment = agx.replace(plain, `${body}\n}`);
   renderer.toneMapping = THREE.CustomToneMapping;
 }
+
+/** three mixes fog in after the tone curve, at one brightness for every exposure. That suits blue haze on a sunny day; rain and
+ *  snow are lit by the sky, so there (marked by a negative density) the colour is light and goes through the curve like the rest. */
+export function installSkyFog(): void {
+  const line = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
+  THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(line, `vec3 haze = fogColor;
+    #if defined( TONE_MAPPING ) && defined( FOG_EXP2 )
+      if (fogDensity < 0.0) haze = linearToOutputTexel(vec4(toneMapping(sRGBTransferEOTF(vec4(fogColor, 1.0)).rgb), 1.0)).rgb;
+    #endif
+    #ifdef FOG_EXP2
+      // Falling water thickens evenly with distance, sooner than haze does.
+      if (fogDensity < 0.0) fogFactor = 1.0 - exp(fogDensity * vFogDepth);
+    #endif
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);`);
+}

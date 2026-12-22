@@ -270,6 +270,7 @@ def export(name, obs):
         if 'Color' in o.data.color_attributes: o.data.color_attributes.active_color = o.data.color_attributes['Color']
     bpy.ops.export_scene.gltf(filepath=path(OUT, f'{name}.glb'), use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE',
                               export_normals=True, export_tangents=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=False, export_apply=False, export_animations=False, export_yup=True, export_extras=True)
+    slim(path(OUT, f'{name}.glb'))
     tris = sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons)
     say(name, 'exported', len(obs), 'objects', f'{tris / 1000:.0f}k tris', round(os.path.getsize(path(OUT, f'{name}.glb')) / 1e6, 1), 'MB')
 

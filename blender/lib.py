@@ -1,6 +1,6 @@
 """Modelling helpers. Everything is described in layout coordinates (metres, x east, y up, z south);
 item-local shapes have their front toward -z. `V()` turns a layout point into a Blender one."""
-import json, math, os, random
+import json, math, os, random, sys
 import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
@@ -20,6 +20,12 @@ wall_line = lambda id: next(w for w in RAW['walls'] if w['id'] == id)['from']
 BED_E, STAIR_W, BATH_S, STUDY_N = wall_line('f2-bedroom-e')[0], wall_line('f2-stair-w')[0], wall_line('f2-bath-s')[1], wall_line('f2-study-n')[1]
 rng = random.Random(7)
 GLOW = 2.2       # the light strips that are always on; src/render/surfaces.ts shows the same strength
+
+
+def slim(file, colours=True):
+    """Packs an exported model tighter: scripts/slim_glb.py."""
+    sys.path.insert(0, path('scripts')); import slim_glb; sys.path.pop(0)
+    slim_glb.slim(file, colours)
 
 
 def V(x, y, z):

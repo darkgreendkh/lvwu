@@ -1,5 +1,5 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { OUTER, SWITCHES, expandHouse } from '../src/layout/house';
 import { SCENES } from '../src/scenes';
@@ -61,6 +61,19 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     for (const s of SWITCHES) {
       const at = nodes.find((n) => n.name === s.id)?.translation ?? [];
       [s.at[0], levels[s.level] + s.y, s.at[1]].forEach((v, i) => expect(at[i], `${s.id} axis ${i}`).toBeCloseTo(v, 2));
+    }
+  });
+
+  it('take at most 150 MB to download with any one scene', () => {
+    const weigh = (dir: string, wanted: (file: string) => boolean = () => true): number =>
+      (readdirSync(dir) as string[]).filter((f) => !statSync(`${dir}/${f}`).isDirectory() && wanted(f)).reduce((sum, f) => sum + (statSync(`${dir}/${f}`).size as number), 0);
+    const steps = weigh('public/audio') + (readdirSync('public/audio') as string[]).filter((d) => statSync(`public/audio/${d}`).isDirectory()).reduce((sum, d) => sum + weigh(`public/audio/${d}`), 0);
+    // Made along with the rest, asked for by no surface.
+    const UNUSED = new Set(['forest-floor_arm.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
+    for (const [id, spec] of Object.entries(SCENES)) {
+      const bytes = steps + weigh(DIR, (f) => !!spec.snow || f !== 'snow.glb') + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
+        + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdr`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
+      expect(bytes / 1e6, id).toBeLessThan(150);
     }
   });
 

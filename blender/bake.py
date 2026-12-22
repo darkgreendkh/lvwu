@@ -309,10 +309,12 @@ for g in only:
     if makes(g):
         stamp[g] = int(time.time())
         for o in groups[g]: o['build'] = stamp[g]
+        # Kept as unwrapped, before `rescue` moves the smallest faces: in every later bake they must still cover the texels others now borrow from them.
+        keep_layout(g, groups[g])
     for part, circuits in fixtures.PASSES[g] if LAMPS else (('', None),):
         if LAMPS: fixtures.shine(circuits)
         bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else None)
-    if makes(g): export(g, groups[g]); keep_layout(g, groups[g])
+    if makes(g): export(g, groups[g])
     if SHARED: stamp[f'{SCENE}-{g}'] = stamp[g]
     else: lit[g] = stamp[g]
     note()

@@ -312,7 +312,7 @@ def bare_boards():
     whole = made['snow'][0]; part = whole.copy(); part.data = whole.data.copy(); bpy.context.scene.collection.objects.link(part); whole.hide_render = True
     bm = bmesh.new(); bm.from_mesh(part.data)
     under = [f for f in bm.faces if abs((c := f.calc_center_median()).x - x) < w / 2 - 0.1 and abs(c.y - y) < d / 2 - 0.09 and z - 0.1 < c.z < z + 1.9]
-    say('terrace: left out', len(under), 'of', len(bm.faces), 'pieces of snow'); assert under
+    say('left out', len(under), 'of', len(bm.faces), 'pieces of snow'); assert under
     bmesh.ops.delete(bm, geom=under, context='FACES'); bm.to_mesh(part.data); bm.free()
     return whole, part
 
@@ -325,7 +325,7 @@ for g in only:
         keep_layout(g, groups[g])
     for part, circuits in fixtures.PASSES[g] if LAMPS else (('', None),):
         if LAMPS: fixtures.shine(circuits)
-        snow = bare_boards() if g == 'terrace' and made.get('snow') else None
+        snow = bare_boards() if g in ('terrace', 'outside') and made.get('snow') else None
         bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else None)
         if snow: bpy.data.objects.remove(snow[1], do_unlink=True); snow[0].hide_render = False
     if makes(g): export(g, groups[g])

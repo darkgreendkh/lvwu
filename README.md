@@ -37,7 +37,7 @@ npm run build    # 类型检查并打包到 dist/
 
 ```bash
 npm run assets               # 全部步骤：fetch layout textures sky plants bake
-npm run assets layout bake   # 只重算房屋和每套天气的光照（八套约一个半小时）
+npm run assets layout bake   # 只重算房屋和每套天气的光照（八套，加上炉火和灯，约一小时）
 ```
 
 只重算某一套的光照、不动模型：`tools/blender/blender.exe -b --factory-startup -P blender/bake.py -- summer-rain 256 light`。
@@ -50,7 +50,7 @@ npm run assets layout bake   # 只重算房屋和每套天气的光照（八套�
 - `?white=1`：只看白模
 - `?season=summer&weather=wet`：指定季节（`spring` `summer` `autumn` `winter`）和天气（`clear` `wet`），只管这一次
 - `?quality=medium`：指定画质（`high` 或 `medium`）
-- `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()` 测帧时间、`__lvwu.look('deck')` 换机位
+- `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()` 测帧时间、`__lvwu.look('deck')` 换机位、`__lvwu.sheet(['stairs', 'bath'], 2)` 把几个机位拼成一张图
 
 ## 目录
 
@@ -66,7 +66,7 @@ src/settings.ts 季节、天气、画质与音量
 src/render/  精装素材加载、材质、色调
 src/outdoors/ 地面、草地、树林、林下植物、湖水、远山
 blender/     生成房屋、家具、灯具、植物、积雪并计算光照的脚本
-scripts/     下载和处理纹理、一键生成素材
+scripts/     下载和处理纹理、压小模型文件、一键生成素材
 assets/      素材来源清单与致谢（原图不入库）
 public/assets/ 网页直接使用的成品素材；scenes/ 里每套天气一个文件夹
 public/audio/  录音，来源见其中的 CREDITS.md

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
@@ -68,6 +68,15 @@ describe('changes to three\'s shaders', () => {
     underCloth(snow as unknown as THREE.WebGLProgramParametersWithUniforms);
     expect(snow.vertexShader).toContain('transformed.y -=');
     expect(snow.fragmentShader).toContain('if (vMelted > 0.7) discard;');
+  });
+
+  it('lets the sky through the cloth overhead', () => {
+    const s = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    // No pictures outside a browser.
+    const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture());
+    new Surfaces(new THREE.LoadingManager(), 1).make('awning').onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    load.mockRestore();
+    expect(s.fragmentShader).toContain('getIBLIrradiance(-geometryNormal)');
   });
 
   it('lights milk glass by its circuit only', () => {

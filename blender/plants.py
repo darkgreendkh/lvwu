@@ -907,7 +907,7 @@ def export_models():
 if __name__ == '__main__':
     SEASON['now'], *what = sys.argv[sys.argv.index('--') + 1:]
     os.makedirs(OUT, exist_ok=True)
-    slim(path(OUT, 'plants.glb'), colours=False)      # how far a leaf sways is in them
+    slim(path(OUT, 'plants.glb'))
     reset()
     if 'cards' in what: make_cards([w for w in what if w.isdigit()])
     if 'far' in what: impostors()

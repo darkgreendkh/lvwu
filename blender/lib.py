@@ -22,10 +22,10 @@ rng = random.Random(7)
 GLOW = 2.2       # the light strips that are always on; src/render/surfaces.ts shows the same strength
 
 
-def slim(file, colours=True):
+def slim(file):
     """Packs an exported model tighter: scripts/slim_glb.py."""
     sys.path.insert(0, path('scripts')); import slim_glb; sys.path.pop(0)
-    slim_glb.slim(file, colours)
+    slim_glb.slim(file)
 
 
 def V(x, y, z):

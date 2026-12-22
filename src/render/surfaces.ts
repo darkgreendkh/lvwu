@@ -148,6 +148,7 @@ function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, tra
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
   const outdoors = baked && !probe;
+  const overhead = m.name === 'awning';
   m.onBeforeCompile = (s) => {
     if (sparkles) underCloth(s);
     s.uniforms.shadowCentre = SHADOW_CENTRE;
@@ -223,6 +224,11 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);')
         .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer);');
     }
+    if (overhead) {
+      // Seen from below: the sky glows through the cloth, and it hangs over grey boards, not over the meadow's green.
+      f = f.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        iblIrradiance = mix(vec3(dot(iblIrradiance, vec3(0.3, 0.6, 0.1))), iblIrradiance, 0.25) + ${translucent.toFixed(2)} * getIBLIrradiance(-geometryNormal);`);
+    }
     if (translucent) {
       f = f.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
@@ -236,5 +242,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
 }

@@ -7,7 +7,7 @@ SIZE = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
 WIDE = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 
-def slim(file, colours=True):
+def slim(file):
     data = open(file, 'rb').read()
     n = struct.unpack('<I', data[12:16])[0]
     doc, body = json.loads(data[20:20 + n]), data[28 + n:]
@@ -35,7 +35,7 @@ def slim(file, colours=True):
             if q.min() >= 0 and q.max() <= 1:
                 raw, stride = np.round(q * 65535).astype(np.uint16).tobytes(), 4
                 a.update(componentType=5123, normalized=True)
-        elif colours and a['componentType'] == 5123 and a.get('normalized') and a['type'] == 'VEC4' and kind.get(i) == 'COLOR_0':
+        elif a['componentType'] == 5123 and a.get('normalized') and a['type'] == 'VEC4' and kind.get(i) == 'COLOR_0':
             raw, stride = np.round(np.frombuffer(raw, np.uint16) / 257).astype(np.uint8).tobytes(), 4
             a.update(componentType=5121)
         if a['componentType'] in (5120, 5121, 5123) and a.get('normalized') and stride:

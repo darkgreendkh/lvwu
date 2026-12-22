@@ -49,5 +49,6 @@ def one(item):
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     with ThreadPoolExecutor(6) as pool:
-        for n in pool.map(one, json.load(open('layout/textures.json')).items()): print(n, end=' ', flush=True)
+        photos = [t for t in json.load(open('layout/textures.json')).items() if 'src' in t[1]]     # the rest: make_tiles.py
+        for n in pool.map(one, photos): print(n, end=' ', flush=True)
     print(round(sum(os.path.getsize(f) for f in glob.glob(OUT + '/*')) / 1e6, 1), 'MB')

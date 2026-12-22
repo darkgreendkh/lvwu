@@ -72,7 +72,7 @@ async function start(): Promise<void> {
     // Downloads still running after a failure must not bring the message back.
     let loading = true;
     try {
-      const assets = await loadAssets(renderer, (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
+      const assets = await loadAssets(renderer, world.usable(), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
       installToneMapping(renderer);
       installSoftShadows();
       world.dress(assets, renderer);

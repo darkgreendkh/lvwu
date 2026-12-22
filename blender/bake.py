@@ -6,11 +6,13 @@ Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
 from lib import *
 import subprocess
+from mathutils import kdtree
 import scene
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 SAMPLES = int(args[0]) if args else 192
-SIZE = {'shell': 2048, 'room': 2048, 'outside': 2048}
+# The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
+SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
 only = args[1].split(',') if len(args) > 1 else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 os.makedirs(OUT, exist_ok=True)
@@ -62,6 +64,48 @@ def tidy(rgb, pos, nor):
     return np.where(m > 0, rgb, (rgb * m).sum((0, 1)) / max(1, m.sum()))
 
 
+def rescue(obs, size, pos, nor_at, light, mask):
+    """Faces smaller than a light texel land between texels and pick up a neighbour patch's light.
+    Points each of them at a texel close by that faces the same way, and not at one buried between layers."""
+    ys, xs = np.nonzero(mask)
+    keep = slice(None, None, max(1, len(ys) // 700000))
+    ys, xs = ys[keep], xs[keep]
+    faces, bright = nor_at[ys, xs], light[ys, xs].sum(1)
+    tree = kdtree.KDTree(len(ys))
+    for i, p in enumerate(pos[ys, xs].tolist()): tree.insert(p, i)
+    tree.balance()
+    moved = 0
+    for o in obs:
+        me = o.data; uv = me.uv_layers['Lightmap'].data
+        n, f = len(me.loops), len(me.polygons)
+        t = np.empty(n * 2, np.float32); uv.foreach_get('uv', t); t = t.reshape(-1, 2)
+        vi = np.empty(n, np.int32); me.loops.foreach_get('vertex_index', vi)
+        co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co)
+        w = np.array(o.matrix_world, np.float32); at = (co.reshape(-1, 3) @ w[:3, :3].T + w[:3, 3])[vi]
+        x, y = (np.clip((t[:, i] * size).astype(int), 0, size - 1) for i in (0, 1))
+        near = np.full(n, np.inf, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                a, b = np.clip(y + dy, 0, size - 1), np.clip(x + dx, 0, size - 1)
+                near = np.minimum(near, np.where(mask[a, b], np.abs(pos[a, b] - at).max(1), np.inf))
+        count = np.empty(f, np.int32); me.polygons.foreach_get('loop_total', count)
+        first = np.concatenate([[0], np.cumsum(count)[:-1]])
+        lost = np.maximum.reduceat(near, first) > 0.04
+        mid = np.add.reduceat(at, first) / count[:, None]
+        nor = np.empty(f * 3, np.float32); me.polygons.foreach_get('normal', nor); nor = nor.reshape(-1, 3) @ w[:3, :3].T
+        size_of = np.maximum.reduceat(np.linalg.norm(at - np.repeat(mid, count, 0), axis=1), first)
+        for i in np.nonzero(lost & (size_of < 0.35))[0]:
+            near_by = np.array([k for _, k, _ in tree.find_n((mid[i] + nor[i] * 0.004).tolist(), 48)])
+            facing = faces[near_by] @ nor[i]
+            same = near_by[facing > 0.7]
+            if len(same) < 4: same = near_by[np.argsort(-facing)[:8]]
+            # Upper middle: buried spots are the dark ones, stray sparks the very bright ones.
+            k = same[np.argsort(bright[same])[int(len(same) * 0.65)]]
+            t[first[i]:first[i] + count[i]] = ((xs[k] + 0.5) / size, (ys[k] + 0.5) / size); moved += 1
+        uv.foreach_set('uv', t.ravel())
+    return moved
+
+
 def bake(group, obs):
     size = SIZE[group]
     s = bpy.context.scene
@@ -94,13 +138,18 @@ def bake(group, obs):
         select([whole]); bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **more)
         a = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(size, size, 4)[..., :3].copy()
     total = total.reshape(size, size, 4)
-    total[..., :3] = tidy(total[..., :3], look('POSITION'), look('NORMAL', normal_space='OBJECT'))
+    pos = look('POSITION')
+    nor = look('NORMAL', normal_space='OBJECT')
+    lit = total[..., :3].sum(2) > 0
+    total[..., :3] = tidy(total[..., :3], pos, nor)
+    turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
+    moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit)
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
     for o in obs: o.hide_render = False
     denoise(img, path(OUT, f'{group}.exr'))
     lum = total.reshape(-1, 4)[:, 1]
-    say(group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'filled', round(float((lum > 1e-4).mean()), 2))
+    say(group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'tiny faces moved', moved)
 
 
 def denoise(img, file):
@@ -173,8 +222,8 @@ def export(name, obs):
 
 bpy.context.preferences.view.show_splash = False
 reset()
-made = scene.assemble(['house', 'room', 'ground', 'plants'])
-groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside']}
+made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'])
+groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace']}
 say('built')
 file = path(OUT, 'manifest.json')
 stamp = json.load(open(file)) if os.path.exists(file) else {}
@@ -196,6 +245,7 @@ if 'room' in only:
     import doors
     export('glass', made['glass']); export('doors', doors.build())
     stamp['glass'] = stamp['doors'] = stamp['room']
+if 'terrace' in only: export('green', made['green']); stamp['green'] = stamp['terrace']
 if light_ground: bake_ground(*made['ground']); stamp['ground'] = int(time.time())
 json.dump(stamp, open(file, 'w'))
 say('done')

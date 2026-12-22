@@ -2,7 +2,7 @@
 
 在浏览器里运行的第一人称 3D 漫游小品：湖边一栋温馨的三层木屋，四周绿树青山，可以随意走动。
 
-目前完成了**一楼和户外**：客厅餐厨、木屋外墙、湖、栈桥、草地、树林和远山已是精装效果（全部模型由 Blender 脚本生成，配 CC0 照片纹理和预先算好的光照）；二楼、三楼的家具仍是白模。
+目前**全部房间和户外都已精装**：客厅餐厨、卧室、书房、卫生间、露台，以及木屋外墙、湖、栈桥、草地、树林和远山。全部模型由 Blender 脚本生成，配 CC0 照片纹理和预先算好的光照。接下来是音效、画质档位和性能收尾。
 
 ## 运行
 
@@ -31,7 +31,7 @@ npm run build    # 类型检查并打包到 dist/
 
 ```bash
 npm run assets               # 全部步骤：fetch layout textures sky plants bake
-npm run assets layout bake   # 只重算房屋和光照
+npm run assets layout bake   # 只重算房屋和光照（约 10 分钟）
 ```
 
 需要 Python 3（numpy、opencv-python、Pillow、scipy）和 Blender 5.2（放在 `tools/blender`，或用环境变量 `BLENDER` 指定路径）。算光需要 NVIDIA 显卡。
@@ -47,7 +47,7 @@ npm run assets layout bake   # 只重算房屋和光照
 ```
 layout/      房屋和场地的尺寸，模型与碰撞的唯一数据来源
 src/layout/  把尺寸展开成墙体、洞口、楼梯和地形
-src/world/   白模网格、碰撞、门、灯
+src/world/   白模网格、碰撞、门、灯、房间范围和曝光
 src/player/  第一人称行走与坐下
 src/render/  精装素材加载、材质、色调
 src/outdoors/ 地面、草地、树林、林下植物、湖水、远山

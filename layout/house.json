@@ -34,7 +34,7 @@
       { "id": "f2-bed-window", "type": "window", "at": 3.0, "width": 4.4, "sill": 0, "height": 2.45, "panes": 3 },
       { "id": "f2-study-window", "type": "window", "at": 8.8, "width": 5.0, "sill": 0, "height": 2.45, "panes": 3 } ] },
     { "id": "f2-north", "level": "f2", "exterior": true, "from": [-6, -3.875], "to": [6, -3.875], "openings": [
-      { "id": "f2-bath-window", "type": "window", "at": 7.0, "width": 0.9, "sill": 1.5, "height": 0.7 } ] },
+      { "id": "f2-bath-window", "type": "window", "at": 7.0, "width": 1.9, "sill": 1.3, "height": 1.1 } ] },
     { "id": "f2-west", "level": "f2", "exterior": true, "from": [-5.875, -3.75], "to": [-5.875, 3.75], "openings": [
       { "id": "f2-west-window", "type": "window", "at": 6.15, "width": 1.4, "sill": 0.8, "height": 1.5 } ] },
     { "id": "f2-east", "level": "f2", "exterior": true, "from": [5.875, -3.75], "to": [5.875, 3.75], "openings": [

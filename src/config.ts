@@ -11,4 +11,5 @@ export const FRAME = { maxDt: 0.1 };
 export const SUN = { azimuthDeg: 225, elevationDeg: 35 };
 /** Same numbers as blender/scene.py. */
 export const SUNLIGHT = { color: [1, 0.93, 0.82] as [number, number, number], intensity: 8 };
-export const EXPOSURE = { outside: 1, inside: 3.73, seconds: 0.7 };
+/** Indoors: per room, in src/world/rooms.ts. */
+export const EXPOSURE = { outside: 1, seconds: 0.7 };

@@ -28,31 +28,35 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   // Small overhangs are fine: cushions, handles, table settings.
   const SLACK = 0.06;
   /** Soft things may hang over more: the plant's leaves, the throw on the sofa arm. */
-  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1 };
+  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1, bed: 0.1, 'planter-w': 0.1 };
 
   it('stand where the layout says and stay inside the boxes the player bumps into', () => {
-    const g = readModel('room');
     const out: string[] = [];
-    let seen = 0;
-    for (const n of g.nodes) {
+    const seen = new Set<string>();
+    for (const g of ['room', 'suite', 'terrace'].map(readModel)) for (const n of g.nodes) {
       const f = items.get(n.name);
       if (!f || n.mesh === undefined) continue;
-      seen++;
+      seen.add(n.name);
       n.translation!.forEach((v, i) => { if (Math.abs(v - f.base[i]) > 0.005) out.push(`${n.name} moved on axis ${i}`); });
-      if (!f.solid) continue;
+      if (f.solid !== true) continue;
       const e = extents(g, n);
       for (const i of [0, 2]) {
         const over = Math.max(-e.min[i], e.max[i]) - f.size[i] / 2;
         if (over > (SOFT[n.name] ?? SLACK)) out.push(`${n.name} sticks out ${over.toFixed(3)} m on axis ${i}`);
       }
     }
-    expect(seen).toBeGreaterThan(20);
     expect(out).toEqual([]);
+    expect([...items.keys()].filter((id) => !seen.has(id)), 'still whitebox').toEqual([]);
+  });
+
+  it('give every lamp a shade that can light up', () => {
+    const names = ['room', 'suite', 'terrace'].flatMap((m) => readModel(m).nodes.map((n) => n.name));
+    for (const f of items.values()) if (f.lamp) expect(names).toContain(`${f.id}_shade`);
   });
 
   it('come from the same bake as their light', () => {
     const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
-    for (const name of ['shell', 'room', 'outside']) {
+    for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) {
       for (const n of readModel(name).nodes) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest[name]);
       expect(existsSync(`${DIR}/${name}.exr`)).toBe(true);
     }

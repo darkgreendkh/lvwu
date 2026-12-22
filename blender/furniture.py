@@ -1,4 +1,4 @@
-"""Everything that stands in the ground-floor hall. Item-local: x right, y up from the floor, front toward -z.
+"""Everything that stands in the ground-floor hall, and the small things other rooms borrow. Item-local: x right, y up from the floor, front toward -z.
 Each item stays inside the size given in layout/house.json (its collision box)."""
 from lib import *
 
@@ -71,25 +71,25 @@ def mug(at, mat='ceramic', r=0.04, h=0.088, turn=0, drink=True):
 BOOK = [(.30, .08, .06), (.09, .14, .20), (.55, .50, .40), (.12, .17, .11), (.42, .25, .08), (.05, .05, .06), (.36, .33, .29), (.20, .10, .07), (.62, .57, .48), (.13, .23, .26), (.48, .16, .07), (.26, .28, .18)]
 
 
-def book(at, w, h, t, rgb, rot=(0, 0, 0)):
+def book(at, w, h, t, rgb, rot=(0, 0, 0), edge=0.0008):
     """Lying flat: w across, h long (z), t thick; the cover overhangs the pages; spine at -x."""
     m = Matrix.Translation(V(*at)) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Z') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(-rot[2]), 4, 'Y')
     c = 0.0025
-    parts = [color_faces(box((w, c, h), (0, y, 0), 'book', bevel=0.0008, seg=1), rgb) for y in (c / 2, t - c / 2)]
-    parts.append(color_faces(box((c, t, h), (-w / 2 + c / 2, t / 2, 0), 'book', bevel=0.0008, seg=1), rgb))
+    parts = [color_faces(box((w, c, h), (0, y, 0), 'book', bevel=edge, seg=1), rgb) for y in (c / 2, t - c / 2)]
+    parts.append(color_faces(box((c, t, h), (-w / 2 + c / 2, t / 2, 0), 'book', bevel=edge, seg=1), rgb))
     parts.append(box((w - 0.007, t - 2 * c, h - 0.007), (0.0005, t / 2, 0), 'paper', bevel=0))
     for o in parts: o.data.transform(m)
     return parts
 
 
-def row_of_books(x0, x1, y, z, hmax, lean=True):
+def row_of_books(x0, x1, y, z, hmax, lean=True, edge=0.0008):
     """Upright books, spines to the front (-z), a few of them leaning at the end."""
     p, x = [], x0
     while x < x1 - 0.045:
         t, h, w = rng.uniform(0.014, 0.042), rng.uniform(0.72, 0.98) * hmax, rng.uniform(0.13, 0.185)
         rgb = [min(1, v * rng.uniform(0.75, 1.25)) for v in rng.choice(BOOK)]
         # From lying (w across x, h along z, t up) to standing with the spine at -z.
-        parts = book((0, 0, 0), w, h, t, rgb)
+        parts = book((0, 0, 0), w, h, t, rgb, edge=edge)
         stand = Matrix.Rotation(math.radians(-90), 4, 'Z') @ Matrix.Rotation(math.radians(90), 4, 'X')
         for o in parts: o.data.transform(stand)
         co = np.array([v.co for o in parts for v in o.data.vertices])
@@ -168,10 +168,9 @@ def glasses(at, turn):
     return [move(o, at, turn) for o in p]
 
 
-def rug(w, h, d):
+def rug(w, h, d, mat='rug', stripe='wool-grey', nx=120, nz=92):
     """A thick pile rug: soft wavy edge, slightly uneven surface."""
     bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
-    nx, nz = 120, 92
     g = []
     for j in range(nz + 1):
         row = []
@@ -186,9 +185,9 @@ def rug(w, h, d):
         for i in range(nx):
             f = bm.faces.new((g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]))
             for lp in f.loops: lp[layer].uv = (lp.vert.co.x, lp.vert.co.z)
-    base = finish(bm, 'rug', 'rug', uv=True)
+    base = finish(bm, 'rug', mat, uv=True)
     # A few woven stripes near the short ends.
-    return [base] + [box((0.022, 0.004, d - 0.09), (s * (w / 2 - o), h + 0.0025, 0), 'wool-grey', bevel=0.0015) for s in (-1, 1) for o in (0.16, 0.205, 0.34)]
+    return [base] + [box((0.022, 0.004, d - 0.09), (s * (w / 2 - o), h + 0.0025, 0), stripe, bevel=0.0015) for s in (-1, 1) for o in (0.16, 0.205, 0.34)]
 
 
 def floor_lamp(w, h, d):
@@ -307,24 +306,26 @@ def low_shelf(w, h, d):
     return p
 
 
-def picture(at, w, h):
-    """Framed landscape print leaning on the wall: painted hills in vertex colour."""
+BLUE_HILLS = [(.62, .66, .66), (.42, .52, .54), (.26, .37, .36), (.15, .25, .20), (.09, .15, .10)]
+
+
+def picture(at, w, h, bands=BLUE_HILLS, lean=9, turn=0, seed=0):
+    """Framed landscape print, front toward -z, leaning on the wall or hung (lean=0): painted hills in vertex colour."""
     parts = []
     for s in (-1, 1):
         parts.append(box((0.022, h, 0.02), (s * (w / 2 - 0.011), h / 2, 0), 'oak', bevel=0.002)); parts.append(box((w, 0.022, 0.02), (0, h / 2 + s * (h / 2 - 0.011), 0), 'oak', bevel=0.002))
     parts.append(box((w - 0.03, h - 0.03, 0.003), (0, h / 2, 0.004), 'paper', bevel=0))
-    bands = [(.62, .66, .66), (.42, .52, .54), (.26, .37, .36), (.15, .25, .20), (.09, .15, .10)]
     iw, ih = w - 0.17, h - 0.17
     for b, c in enumerate(bands):
         bm = bmesh.new()
         n = 40
-        top = [ih * (1 if b == 0 else 0.78 - 0.17 * b + 0.07 * math.sin(i * 0.17 * (b + 1) + b * 2) + 0.03 * math.sin(i * 0.5 + b)) for i in range(n + 1)]
+        top = [ih * (1 if b == 0 else 0.78 - 0.17 * b + 0.07 * math.sin(i * 0.17 * (b + 1) + b * 2 + seed) + 0.03 * math.sin(i * 0.5 + b + seed)) for i in range(n + 1)]
         vs = [(bm.verts.new((-iw / 2 + iw * i / n, 0.085, 0.0022 - b * 0.0003)), bm.verts.new((-iw / 2 + iw * i / n, 0.085 + top[i], 0.0022 - b * 0.0003))) for i in range(n + 1)]
         for q, r_ in zip(vs, vs[1:]):
             f = bm.faces.new((q[0], q[1], r_[1], r_[0])); f.normal_update()
             if f.normal.z > 0: f.normal_flip()
         parts.append(color_faces(finish(bm, 'print', 'book'), c))
-    m = Matrix.Translation(V(*at)) @ Matrix.Rotation(math.radians(-9), 4, 'X')
+    m = Matrix.Translation(V(*at)) @ Matrix.Rotation(math.radians(turn), 4, 'Z') @ Matrix.Rotation(math.radians(-lean), 4, 'X')
     for o in parts: o.data.transform(m)
     return parts
 
@@ -343,27 +344,85 @@ def shoe_cabinet(w, h, d):
 
 # ------------------------------------------------------------- kitchen and dining, first version
 
-def counter(w, h, d, doors, sink=None, hob=None, overhang=0):
-    p = [box((w, 0.032, d), (0, h - 0.016, 0), 'worktop', bevel=0.004), box((w - 0.01, h - 0.13, d - 0.05 - overhang), (0, (h - 0.13) / 2 + 0.095, 0.015 + overhang / 2), 'cabinet', bevel=0.001),
-         box((w - 0.02, 0.095, d - 0.12), (0, 0.047, 0.03), 'soot', bevel=0)]
-    face = -d / 2 + 0.03 + overhang
+def handle_bar(x0, x1, y, z, up=False):
+    """A brass bar on two posts, standing 25 mm off the front at z."""
+    ends = [(x0, y, z - 0.025), (x1, y, z - 0.025)] if not up else [(x0, y, z - 0.025), (x0, y + x1, z - 0.025)]
+    at = [[a + (b - a) * k for a, b in zip(*ends)] for k in (0.1, 0.9)]
+    return [tube(ends, 0.005, 'brass', segs=8)] + [tube([p, (p[0], p[1], z)], 0.0035, 'brass', segs=6) for p in at]
+
+
+def counter(w, h, d, doors, sink=None, hob=None, oven=None):
+    """Base cabinets under a stone worktop; `sink`/`hob` = x of their middle, `oven` = which front is one."""
+    low = 0.23 if sink is not None else 0.0            # room for the basin behind the fronts
+    body = h - 0.13 - low
+    p = [box((w - 0.04, body, d - 0.05), (0, body / 2 + 0.095, 0.015), 'cabinet', bevel=0.001), box((w - 0.02, 0.095, d - 0.12), (0, 0.047, 0.03), 'soot', bevel=0)]
+    p += [box((0.02, h - 0.127, d - 0.05), (s * (w / 2 - 0.015), (h - 0.127) / 2 + 0.095, 0.015), 'cabinet', bevel=0.001) for s in (-1, 1)]
+    if sink is None: p.append(box((w, 0.032, d), (0, h - 0.016, 0), 'worktop', bevel=0.004))
+    else:
+        # Worktop left open round an under-mounted steel basin.
+        bw, bd, bz, deep = 0.52, 0.38, -0.03, 0.18
+        x0, x1, z0, z1 = sink - bw / 2, sink + bw / 2, bz - bd / 2, bz + bd / 2
+        for a, b, c, e in ((-w / 2, x0, -d / 2, d / 2), (x1, w / 2, -d / 2, d / 2), (x0, x1, -d / 2, z0), (x0, x1, z1, d / 2)):
+            p.append(box((b - a, 0.032, e - c), ((a + b) / 2, h - 0.016, (c + e) / 2), 'worktop', bevel=0.0012))
+        y = h - 0.03
+        for size, at in (((bw + 0.02, 0.004, bd + 0.02), (sink, y - deep, bz)), ((0.004, deep, bd + 0.02), (x0 - 0.006, y - deep / 2, bz)), ((0.004, deep, bd + 0.02), (x1 + 0.006, y - deep / 2, bz)),
+                         ((bw + 0.02, deep, 0.004), (sink, y - deep / 2, z0 - 0.006)), ((bw + 0.02, deep, 0.004), (sink, y - deep / 2, z1 + 0.006))): p.append(box(size, at, 'steel', bevel=0.001))
+        p.append(lathe([(0.042, 0), (0.04, 0.003), (0.03, 0.001), (0, 0.001)], (sink, y - deep + 0.002, bz), 'steel', segs=28))
+        p += [tube([(sink, h, 0.235), (sink, h + 0.26, 0.235), (sink, h + 0.33, 0.17), (sink, h + 0.32, 0.07), (sink, h + 0.25, 0.04)], 0.011, 'brass', segs=12, smooth_path=8), lathe([(0.026, 0), (0.024, 0.02), (0.012, 0.025)], (sink, h, 0.235), 'brass', segs=20)]
+        p.append(tube([(sink + 0.02, h + 0.05, 0.235), (sink + 0.085, h + 0.075, 0.235)], [0.006, 0.0045], 'brass', segs=10))
+        p += [lathe([(0, 0), (0.03, 0), (0.031, 0.1), (0.02, 0.125), (0.011, 0.13), (0.011, 0.15), (0, 0.151)], (sink - 0.33, h, 0.21), 'ceramic-dark', segs=28), tube([(sink - 0.33, h + 0.15, 0.21), (sink - 0.33, h + 0.175, 0.21), (sink - 0.33, h + 0.175, 0.175)], 0.0035, 'brass', segs=8)]
+    face = -d / 2 + 0.03
     dw = (w - 0.012) / doors
     for i in range(doors):
         x = -w / 2 + 0.006 + dw * (i + 0.5)
-        if i % 3 == 1:
+        if i == oven:
+            p += [box((dw - 0.004, h - 0.154, 0.02), (x, 0.105 + (h - 0.15) / 2, face), 'black-metal', bevel=0.003), box((dw - 0.1, h - 0.42, 0.006), (x, 0.36, face - 0.012), 'ceramic-dark', bevel=0.002)]
+            p += [tube([(x - dw / 2 + 0.05, h - 0.2, face - 0.045), (x + dw / 2 - 0.05, h - 0.2, face - 0.045)], 0.008, 'steel', segs=12)] + [tube([(x + s * (dw / 2 - 0.08), h - 0.2, face - 0.045), (x + s * (dw / 2 - 0.08), h - 0.2, face)], 0.005, 'steel', segs=8) for s in (-1, 1)]
+            for k in range(4): p.append(lathe([(0.018, 0), (0.016, 0.018), (0, 0.019)], (x + (k - 1.5) * 0.085, h - 0.1, face - 0.01), 'steel', segs=20, rot=(-90, 0, 0)))
+        elif i % 3 == 1:
             for k in range(3):
                 hh = (h - 0.15) / 3
-                p.append(box((dw - 0.004, hh - 0.004, 0.02), (x, 0.105 + hh * (k + 0.5), face), 'cabinet', bevel=0.002)); p.append(tube([(x - 0.06, 0.105 + hh * (k + 0.86), face - 0.022), (x + 0.06, 0.105 + hh * (k + 0.86), face - 0.022)], 0.005, 'brass', segs=8))
+                p.append(box((dw - 0.004, hh - 0.004, 0.02), (x, 0.105 + hh * (k + 0.5), face), 'cabinet', bevel=0.002)); p += handle_bar(x - 0.06, x + 0.06, 0.105 + hh * (k + 0.86), face - 0.01)
         else:
             p.append(box((dw - 0.004, h - 0.154, 0.02), (x, 0.105 + (h - 0.15) / 2, face), 'cabinet', bevel=0.002))
             s = 1 if i % 2 else -1
-            p.append(tube([(x + s * (dw / 2 - 0.045), h - 0.22, face - 0.022), (x + s * (dw / 2 - 0.045), h - 0.09, face - 0.022)], 0.005, 'brass', segs=8))
-    if sink is not None:
-        p += [slab((0.56, 0.006, 0.42), (sink, h + 0.002, -0.02), 'steel', radius=0.04, bevel=0.002), slab((0.50, 0.004, 0.36), (sink, h + 0.0055, -0.02), 'soot', radius=0.03, bevel=0.001)]
-        p += [tube([(sink, h, 0.23), (sink, h + 0.26, 0.23), (sink, h + 0.33, 0.17), (sink, h + 0.32, 0.07), (sink, h + 0.25, 0.04)], 0.011, 'brass', segs=12, smooth_path=8), lathe([(0.026, 0), (0.024, 0.02), (0.012, 0.025)], (sink, h, 0.23), 'brass', segs=20)]
+            p += handle_bar(x + s * (dw / 2 - 0.045), 0.13, h - 0.22, face - 0.01, up=True)
     if hob is not None:
         p.append(slab((0.58, 0.008, 0.48), (hob, h + 0.003, -0.02), 'ceramic-dark', radius=0.02, bevel=0.002))
-        p += [lathe([(0, 0), (0.095, 0), (0.105, 0.008), (0.108, 0.12), (0.103, 0.12), (0.10, 0.012)], (hob - 0.13, h + 0.008, 0.06), 'ceramic-dark', segs=36), lathe([(0.108, 0), (0.09, 0.02), (0.02, 0.03), (0.016, 0.045), (0, 0.05)], (hob - 0.13, h + 0.128, 0.06), 'ceramic-dark', segs=36)]
+        for x, z, r in ((-0.14, 0.08, 0.09), (0.14, 0.08, 0.075), (-0.14, -0.13, 0.075), (0.14, -0.13, 0.09)): p.append(lathe([(r, 0), (r, 0.0006), (r - 0.003, 0.0006), (r - 0.003, 0)], (hob + x, h + 0.0068, -0.02 + z), 'steel', segs=40))
+        p += [lathe([(0, 0), (0.095, 0), (0.105, 0.008), (0.108, 0.12), (0.103, 0.12), (0.10, 0.012)], (hob - 0.14, h + 0.008, 0.06), 'ceramic-dark', segs=36), lathe([(0.108, 0), (0.09, 0.02), (0.02, 0.03), (0.016, 0.045), (0, 0.05)], (hob - 0.14, h + 0.128, 0.06), 'ceramic-dark', segs=36)]
+        for s in (-1, 1): p.append(tube([(hob - 0.14 + s * 0.105, h + 0.1, 0.035), (hob - 0.14 + s * 0.135, h + 0.103, 0.045), (hob - 0.14 + s * 0.135, h + 0.103, 0.075), (hob - 0.14 + s * 0.105, h + 0.1, 0.085)], 0.006, 'ceramic-dark', segs=8))
+        p += kettle((hob + 0.14, h + 0.008, -0.14))
+    return p
+
+
+def kettle(at):
+    x, y, z = at
+    p = [lathe([(0, 0), (0.078, 0), (0.088, 0.012), (0.086, 0.06), (0.062, 0.108), (0.036, 0.12), (0.034, 0.126), (0.012, 0.132), (0.008, 0.14), (0.012, 0.15), (0, 0.156)], at, 'steel', segs=36)]
+    p.append(tube([(x - 0.07, y + 0.06, z), (x - 0.11, y + 0.1, z), (x - 0.128, y + 0.128, z)], [0.017, 0.011, 0.009], 'steel', segs=12, smooth_path=4))
+    p.append(tube([(x - 0.05, y + 0.1, z), (x - 0.045, y + 0.185, z), (x + 0.045, y + 0.185, z), (x + 0.05, y + 0.1, z)], 0.006, 'walnut', segs=10, smooth_path=6))
+    return p
+
+
+def fruit(at, kind, seed=0):
+    q = random.Random(seed)
+    if kind == 'lemon': prof, c = [(0, 0), (0.008, 0.002), (0.022, 0.014), (0.028, 0.036), (0.022, 0.058), (0.008, 0.07), (0, 0.074)], (.72, .50, .05)
+    else: prof, c = [(0, 0.004), (0.02, 0), (0.036, 0.022), (0.036, 0.042), (0.02, 0.062), (0.004, 0.056), (0, 0.056)], (.38, .07, .035)
+    return color_faces(lathe(prof, at, 'book', segs=20, rot=(q.uniform(60, 110) if kind == 'lemon' else q.uniform(-20, 20), q.uniform(0, 360), 0)), [v * q.uniform(0.85, 1.15) for v in c])
+
+
+def island(w, h, d):
+    p = counter(w, h, d, 3) + [pot(0.15, 0.09, (0.52, h, 0.05), 'ceramic', wall=0.006, foot=0.45, segs=40)]
+    for i, (x, z, y) in enumerate(((0.46, 0.02, 0.035), (0.56, 0.01, 0.035), (0.52, 0.11, 0.035), (0.51, 0.05, 0.075))): p.append(fruit((x, h + y + 0.02, z), 'lemon', i))
+    # A board with a loaf, two slices and the knife.
+    p.append(slab((0.44, 0.022, 0.26), (-0.42, h + 0.011, 0.02), 'oak', radius=0.03, rot=-9))
+    y = h + 0.022
+    p.append(color_faces(loft([(0, 0, 0), (0.1, 0.045, 0.0), (0.122, 0.058, 0.02), (0.12, 0.055, 0.05), (0.09, 0.036, 0.074), (0.04, 0.014, 0.082), (0, 0, 0.083)], (-0.49, y, 0.04), 'book', segs=28, power=2.2), (.36, .19, .075)))
+    for k in range(4): p.append(color_faces(box((0.008, 0.003, 0.055), (-0.56 + k * 0.045, y + 0.0775 - 0.004 * abs(k - 1.5), 0.04), 'book', rot=(0, 28, 0), bevel=0.001), (.62, .45, .26)))
+    for k in range(2):
+        p.append(color_faces(slab((0.1, 0.012, 0.075), (-0.315 + k * 0.012, y + 0.006 + k * 0.012, 0.045 - k * 0.02), 'book', radius=0.03, rot=80 + k * 16), (.70, .55, .36)))
+    p += [box((0.21, 0.0016, 0.026), (-0.38, y + 0.001, -0.065), 'steel', bevel=0.0004, rot=(0, -14, 0)), slab((0.11, 0.014, 0.022), (-0.226, y + 0.007, -0.027), 'walnut', radius=0.008, rot=-14)]
+    p += vase_with_sprigs((0.02, h, 0.12), r=0.05, h=0.18, n=5, seed=9, height=0.34)
     return p
 
 
@@ -375,6 +434,12 @@ def kitchen_things(w, h, d):
     for i in range(5): p.append(tube([(-1.3 + 0.01 * i - 0.02, h + 0.01, 0.16), (-1.36 + 0.035 * i, h + 0.26 + 0.02 * (i % 2), 0.17 + 0.02 * (i % 3))], [0.004, 0.009], 'oak', segs=8))
     p += [lathe([(0, 0), (0.032, 0), (0.033, 0.16), (0.012, 0.21), (0.012, 0.25), (0.015, 0.255), (0, 0.26)], (-1.46, h, 0.14), 'leaf', segs=24)]
     for i in range(3): p.append(pot(0.075, 0.04, (1.2, h + i * 0.014, 0.1), 'ceramic', wall=0.004, foot=0.5))
+    # Jars along the tiles, a folded cloth, herbs on the window side.
+    for i, (r, k) in enumerate(((0.05, 0.17), (0.045, 0.13), (0.04, 0.10))):
+        x = -0.55 + i * 0.12
+        p += [lathe([(0, 0), (r, 0), (r + 0.002, 0.004), (r + 0.002, k), (0, k)], (x, h, 0.2), 'ceramic', segs=28), lathe([(r, 0), (r + 0.001, 0.016), (0, 0.018)], (x, h + k, 0.2), 'oak', segs=28)]
+    for i in range(3): p.append(slab((0.2 - i * 0.004, 0.009, 0.14), (0.86, h + 0.005 + i * 0.009, -0.08), 'linen-green' if i == 1 else 'linen-white', radius=0.015, rot=6 + i * 2))
+    p += pot_plant((0.72, h, 0.2), 0.055, 0.1, seed=21, n=26, reach=0.15)
     return p
 
 
@@ -410,6 +475,10 @@ def dining_table(w, h, d):
     p += vase_with_sprigs((0.05, h + 0.003, 0.02), r=0.075, h=0.24, n=9, seed=3, height=0.5)
     p.append(pot(0.14, 0.07, (-0.42, h + 0.003, 0.0), 'walnut', wall=0.008, foot=0.45, segs=40))
     for i, (x, z) in enumerate(((-0.46, 0.03), (-0.38, 0.04), (-0.42, -0.05))): p.append(color_faces(lathe([(0, 0.004), (0.02, 0), (0.036, 0.022), (0.036, 0.042), (0.02, 0.062), (0.004, 0.056), (0, 0.056)], (x, h + 0.02 + 0.003 * i, z), 'book', segs=20), ((.35, .05, .03), (.42, .12, .04), (.30, .32, .06))[i]))
+    for x, z, t in ((0.72, -0.27, 20), (0.70, 0.27, 200)):
+        p += [lathe([(0, 0.003), (0.05, 0), (0.085, 0.006), (0.115, 0.016), (0.113, 0.018), (0.08, 0.009), (0, 0.008)], (x, h, z), 'ceramic', segs=40), slab((0.09, 0.006, 0.19), (x - 0.2, h + 0.003, z), 'linen-green', radius=0.01, grain='z')]
+        p += mug((x + 0.17, h, z + 0.06), 'ceramic-dark', turn=t)
+        for k in (-1, 1): p.append(box((0.012, 0.002, 0.18), (x - 0.2 + k * 0.014, h + 0.0075, z), 'steel', bevel=0.0008))
     return p
 
 
@@ -440,8 +509,8 @@ def pendant(w, h, d):
 
 MAKE = {
     'rug-living': rug, 'sofa': sofa, 'coffee-table': coffee_table, 'armchair-living': armchair, 'floor-lamp': floor_lamp, 'bookshelf-low': low_shelf, 'shoe-cabinet': shoe_cabinet,
-    'counter-n': lambda w, h, d: counter(w, h, d, 6, sink=0.265) + kitchen_things(w, h, d), 'counter-e': lambda w, h, d: counter(w, h, d, 2, hob=0.1), 'uppers-e': uppers, 'fridge': fridge,
-    'island': lambda w, h, d: counter(w, h, d, 3, overhang=0.0) + [pot(0.15, 0.09, (0.45, h, 0), 'ceramic', wall=0.006, foot=0.45, segs=40)],
+    'counter-n': lambda w, h, d: counter(w, h, d, 6, sink=0.265) + kitchen_things(w, h, d), 'counter-e': lambda w, h, d: counter(w, h, d, 2, hob=-0.3, oven=0), 'uppers-e': uppers, 'fridge': fridge,
+    'island': island,
     'stool-1': stool, 'stool-2': stool, 'stool-3': stool, 'dining-table': dining_table, 'dining-pendant': pendant,
     **{f'chair-{k}': dining_chair for k in ('n1', 'n2', 'n3', 's1', 's2', 's3')},
 }
@@ -449,19 +518,26 @@ MAKE = {
 SHADES = {'floor-lamp': lambda w, h, d: lamp_shade(0.155, 0.195, 0.27, h - 0.275), 'dining-pendant': lambda w, h, d: slab((w - 0.06, 0.012, 0.036), (0, 0.116, 0), 'shade', radius=0.017, bevel=0.002)}
 
 
-def build():
+def place(make, shades, twins_of, room_of=None):
+    """Builds every item where the layout has it. `make`: id -> function(w, h, d); repeated ones share a mesh."""
     out, twins = [], {}
-    for k, make in MAKE.items():
+    for k, fn in make.items():
         f = ITEMS[k]
-        key = make.__name__ if make in (stool, dining_chair) else k
+        key = fn.__name__ if fn in twins_of else k
         rng.seed(sum(map(ord, k)))
         if key in twins:
             ob = twins[key].copy(); ob.data = twins[key].data.copy(); bpy.context.scene.collection.objects.link(ob)
             ob.name = ob.data.name = k
             # People never push chairs in quite straight.
-            ob.matrix_world = Matrix.Translation(V(*f['base'])) @ Matrix.Rotation(f['rotY'] + math.radians(rng.uniform(-7, 7) if 'chair' in k else rng.uniform(0, 90)), 4, 'Z')
+            ob.matrix_world = Matrix.Translation(V(*f['base'])) @ Matrix.Rotation(f['rotY'] + math.radians(rng.uniform(-7, 7) if 'chair' in k else rng.uniform(-1, 1) if 'lounger' in k else rng.uniform(0, 90)), 4, 'Z')
         else:
-            ob = twins[key] = join(k, flat(make(*f['size'])), f['base'], f['rotY'])
+            ob = twins[key] = join(k, flat(fn(*f['size'])), f['base'], f['rotY'])
         out.append(ob)
-        if k in SHADES: out.append(join(f'{k}_shade', [SHADES[k](*f['size'])], f['base'], f['rotY']))
-    return {'room': out}
+        if k in shades: out.append(join(f'{k}_shade', [shades[k](*f['size'])], f['base'], f['rotY']))
+        if room_of:
+            for o in out[-2:] if k in shades else out[-1:]: o['room'] = room_of(f['base'][0], f['base'][2])
+    return out
+
+
+def build():
+    return {'room': place(MAKE, SHADES, (stool, dining_chair))}

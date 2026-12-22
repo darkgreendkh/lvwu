@@ -26,4 +26,11 @@ export const STILLS: View[] = [
   { id: 'dining', name: '餐桌', feet: [0.6, 0.3, 0.2], yaw: 232, pitch: -10 },
   { id: 'sofa', name: '沙发', feet: [-3.4, -0.17, -1.35], yaw: 180, pitch: -3 },
   { id: 'bed', name: '床上', feet: [-3.4, 2.75, -2.9], yaw: 180, pitch: -2 },
+  { id: 'bedside', name: '床边', feet: [-1.6, 3.3, 1.6], yaw: 38, pitch: -14 },
+  { id: 'desk', name: '书桌', feet: [2.9, 3.3, 1.5], yaw: 172, pitch: -26 },
+  { id: 'books', name: '书墙', feet: [2.2, 3.3, 3.5], yaw: 338, pitch: -4 },
+  { id: 'vanity', name: '洗手台', feet: [1.5, 3.3, -1.5], yaw: 278, pitch: -14 },
+  { id: 'landing', name: '走廊', feet: [0.2, 3.3, 0.06], yaw: 274, pitch: -8 },
+  { id: 'worktop', name: '厨房台面', feet: [1.5, 0.3, -2.5], yaw: 335, pitch: -20 },
+  { id: 'pergola', name: '棚架', feet: [-2.0, 6.3, 0.9], yaw: 32, pitch: -4 },
 ];

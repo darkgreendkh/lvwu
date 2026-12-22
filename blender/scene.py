@@ -21,6 +21,8 @@ def light(sky=True, sun=True):
     s.world = w
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
     bpy.data.lights['Sun'].energy = SUN_STRENGTH if sun else 0.0
+    # Lamps count once: with the sky.
+    if 'glow' in bpy.data.materials: bpy.data.materials['glow'].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
 
 
 def terrain():
@@ -49,6 +51,10 @@ def assemble(what):
         import house; out.update(house.build())
     if 'room' in what:
         import furniture; out.update(furniture.build())
+    if 'suite' in what:
+        import upstairs; out.update(upstairs.build())
+    if 'terrace' in what:
+        import terrace; out.update(terrace.build())
     if 'ground' in what: out['ground'] = terrain()
     if 'plants' in what:
         import plants; out['plants'] = plants.build()
@@ -86,7 +92,7 @@ def render(names, samples=64, width=1280, exposure=None, folder='build/renders')
     s.render.image_settings.file_format = 'JPEG'; s.render.image_settings.quality = 92
     for n in names:
         camera(n)
-        inside = n in ('living', 'kitchen', 'sofa', 'stairs', 'fireside', 'dining')
+        inside = n in ('living', 'kitchen', 'sofa', 'stairs', 'fireside', 'dining', 'bedroom', 'study', 'bath', 'bed', 'landing', 'vanity', 'desk', 'books', 'tub', 'worktop')
         s.view_settings.exposure = exposure if exposure is not None else (1.9 if inside else 0.0)
         s.render.filepath = path(folder, f'{n}.jpg')
         bpy.ops.render.render(write_still=True)

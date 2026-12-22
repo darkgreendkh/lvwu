@@ -15,7 +15,7 @@ interface Leaf { node: THREE.Object3D; from: THREE.Vector3; travel: THREE.Vector
 export class Door implements Interactable {
   readonly object = new THREE.Group();
   private readonly toggle: Toggle;
-  private readonly shut: DoorShut;
+  private readonly barrier: DoorShut;
   private readonly leaves: Leaf[] = [];
   private readonly threshold: THREE.Vector3;
 
@@ -27,7 +27,7 @@ export class Door implements Interactable {
     this.threshold = new THREE.Vector3(x, y, z);
     this.object.name = `door-${spec.id}`;
     this.toggle = new Toggle(spec.type === 'slider' ? DOOR.slideSeconds : DOOR.swingSeconds, open);
-    this.shut = new DoorShut(physics, { x, y: y + spec.height / 2, z }, wallYaw,
+    this.barrier = new DoorShut(physics, { x, y: y + spec.height / 2, z }, wallYaw,
       { x: spec.width / 2, y: spec.height / 2, z: DOOR.leafThickness });
 
     const add = (from: THREE.Vector3, yaw: number, width: number, offset: number, travel: THREE.Vector3, angle: number): void => {
@@ -55,7 +55,7 @@ export class Door implements Interactable {
       add(p, wallYaw, spec.width, (k * spec.width) / 2, new THREE.Vector3(), left ? DOOR.openAngle : -DOOR.openAngle);
     }
     this.pose();
-    if (open) this.shut.sync(false, false);
+    if (open) this.barrier.sync(false, false);
   }
 
   /** Hangs finished leaves in place of the plain boards. */
@@ -71,8 +71,10 @@ export class Door implements Interactable {
   }
 
   get isOpen(): boolean { return this.toggle.open; }
+  /** Fully closed: nothing can be seen through the doorway. */
+  get shut(): boolean { return !this.toggle.open && !this.toggle.moving; }
   get id(): string { return this.spec.id; }
-  get blocking(): boolean { return this.shut.blocking; }
+  get blocking(): boolean { return this.barrier.blocking; }
 
   prompt(): string { return `${this.toggle.open ? '关上' : '打开'}${this.spec.name}`; }
   interact(): void { this.toggle.toggle(); }
@@ -81,8 +83,8 @@ export class Door implements Interactable {
     const occupied = inDoorClearance(feet, this.threshold, this.spec.height);
     const was = this.toggle.t;
     this.toggle.update(dt);
-    this.shut.bounce(this.toggle, occupied);
-    this.shut.sync(!this.toggle.open && !this.toggle.moving, occupied);
+    this.barrier.bounce(this.toggle, occupied);
+    this.barrier.sync(!this.toggle.open && !this.toggle.moving, occupied);
     if (this.toggle.t !== was) this.pose();
   }
 

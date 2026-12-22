@@ -15,20 +15,15 @@ import { buildDoorLeaf, buildItem, buildSolids } from './meshes';
 import { material } from './palette';
 import { Outdoors } from '../outdoors/Outdoors';
 import { groundCover } from '../outdoors/terrain';
-import { captureRoom, type Assets } from '../render/assets';
+import { captureRooms, type Assets } from '../render/assets';
+import { buildMirror } from '../render/mirror';
 import { SHADOW_CENTRE } from '../render/shadows';
+import { exposureAt, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
 
 const HORIZON = 0xdfe9ee;
 const SHADOW_HALF = 26;
 
 export interface SitHooks { sit(seat: SeatSpec): void; isSitting(): boolean }
-
-/** 1 deep in the house, 0 outdoors, blending over the last metre and a half before the glass. */
-export function insideness(p: THREE.Vector3): number {
-  if (p.y > 5.9 || p.y < 0.2) return 0;
-  const d = Math.min(p.x + 6, 6 - p.x, p.z + 4, 4 - p.z);
-  return THREE.MathUtils.smoothstep(d, -0.4, 1.2);
-}
 
 export class World {
   readonly scene = new THREE.Scene();
@@ -44,7 +39,13 @@ export class World {
   private readonly lamps: Lamp[] = [];
   private glass: THREE.MeshStandardMaterial[] = [];
   private outdoors: Outdoors | null = null;
-  private roomReflections: THREE.Texture | null = null;
+  private reflections: Record<RoomId, THREE.Texture> | null = null;
+  private storeys: Record<'ground' | 'first' | 'roof', THREE.Object3D[]> = { ground: [], first: [], roof: [] };
+  private readonly feet = new THREE.Vector3();
+  private readonly gaze = new THREE.Vector3();
+  /** Meshes of the furniture, and whether they cast shadows right now. */
+  private indoors: THREE.Mesh[] = [];
+  private casting = true;
   /** Eye adaptation: how much brighter than daylight the picture is shown. */
   exposure = 1;
 
@@ -94,6 +95,12 @@ export class World {
     this.addSeat(end, cushion, hooks);
   }
 
+  /** Ids of the furniture the player can use: seats and lamps. */
+  usable(): Set<string> {
+    const house = expandHouse();
+    return new Set([...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp).map((f) => f.id)]);
+  }
+
   /** Swaps the whitebox for the finished models. Interactions and collisions stay as they are. */
   dress(assets: Assets, renderer: THREE.WebGLRenderer): void {
     this.whitebox.visible = false;
@@ -102,15 +109,15 @@ export class World {
     this.scene.environment = assets.sky;
     this.sun.color.setRGB(...SUNLIGHT.color);
     this.sun.intensity = SUNLIGHT.intensity;
-    // Rooms still in whitebox: dim the open-sky light they would otherwise get.
-    for (const o of this.items.values()) {
-      o.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) m.envMapIntensity = 0.18; });
-    }
     const { models } = assets;
-    const nodes = [...models.room.children];
-    for (const node of nodes) {
-      const item = this.items.get(node.name);
-      if (item) this.replace(item, node);
+    const nodes = [models.room, models.suite, models.terrace].flatMap((g) => [...g.children]);
+    // Things to use keep an object each; all the rest already stands merged in the models.
+    for (const [id, item] of this.items) {
+      const node = nodes.find((n) => n.name === id);
+      for (const c of [...item.children]) if (!(c as THREE.Light).isLight) item.remove(c);
+      if (!node) continue;
+      item.updateMatrixWorld(true);
+      item.attach(node);
     }
     for (const l of this.lamps) {
       const shade = nodes.find((n) => n.name === `${l.id}_shade`) as THREE.Mesh | undefined;
@@ -119,25 +126,38 @@ export class World {
       l.setShade(shade);
     }
     for (const d of this.doors) d.setLeaves(models.doors.getObjectByName(d.id === 'slider' ? 'slider' : d.id)!);
-    this.scene.add(models.shell, models.room, models.outside, models.glass);
+    this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
+    const level = (y: number): THREE.Object3D[] => [...this.items.values()].filter((o) => Math.floor(o.position.y / 3) === y);
+    this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
     models.glass.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) this.glass.push(m); });
     this.surroundings.clear();
     this.scene.fog = new THREE.FogExp2(new THREE.Color(0.30, 0.41, 0.58), 0.00115);
     this.outdoors = new Outdoors(assets.outdoors, assets.surfaces, this.toSun, this.sun.color.clone().multiplyScalar(this.sun.intensity), this.sun.target.position,
-      [models.room, ...this.items.values()]);
+      [models.room, models.suite, ...this.items.values()]);
     this.surroundings.add(this.outdoors.group);
     this.scene.updateMatrixWorld(true);
     this.update(0, new THREE.Vector3(0, 0.3, 0));
     this.glass.forEach((m) => { m.visible = false; });
-    this.roomReflections = captureRoom(renderer, this.scene, assets);
+    this.reflections = captureRooms(renderer, this.scene, assets);
     this.glass.forEach((m) => { m.visible = true; });
+    for (const k of ['ground', 'first'] as const) for (const o of this.storeys[k]) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
+    const disc = models.suite.getObjectByName('vanity_mirror');
+    if (disc) {
+      disc.removeFromParent();
+      const near = (): boolean => this.feet.y > 3 && this.feet.y < 4 && this.feet.x > -0.3 && this.feet.x < 3.5 && this.feet.z < 0.7;
+      const mirror = buildMirror(disc, near, () => [this.outdoors!.grass.group, this.outdoors!.water]);
+      this.scene.add(mirror);
+      this.storeys.first.push(mirror);
+    }
   }
 
-  /** The interactive object keeps its identity; only its looks change. */
-  private replace(item: THREE.Group, node: THREE.Object3D): void {
-    for (const c of [...item.children]) if (!(c as THREE.Light).isLight) item.remove(c);
-    item.updateMatrixWorld(true);
-    item.attach(node);
+  private readonly doorShut = (id: string): boolean => this.doors.some((d) => d.id === id && d.shut);
+
+  /** From the corridor and the bathroom the lake shows only through the doors to the south rooms. Drawing it costs a second view. */
+  private lakeHidden(feet: THREE.Vector3): boolean {
+    if (insideness(feet) < 0.9 || feet.y < 3.2 || feet.y > 4.6) return false;
+    const room = roomAt(feet.x, feet.y, feet.z);
+    return room === 'bath' && this.doorShut('bath') || (room === 'bath' || room === 'landing') && this.doorShut('study') && this.doorShut('bedroom');
   }
 
   /** Solid dark outlines where a horizontal cut at height `y` passes through walls (for the plan pictures). */
@@ -164,16 +184,23 @@ export class World {
   }
 
   update(dt: number, feet: THREE.Vector3, camera: THREE.PerspectiveCamera | null = null): void {
-    if (this.roomReflections || !this.whitebox.visible) {
+    if (!this.whitebox.visible) {
       const inside = insideness(feet);
       // Eyes open a little under the trees too.
       const shade = feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
-      const target = THREE.MathUtils.lerp(EXPOSURE.outside * (1 + 0.9 * shade), EXPOSURE.inside, inside);
+      const target = THREE.MathUtils.lerp(EXPOSURE.outside * (1 + 0.9 * shade), exposureAt(feet, camera ? camera.getWorldDirection(this.gaze).z : 1), inside);
       this.exposure = dt === 0 ? target : this.exposure * Math.pow(target / this.exposure, 1 - Math.exp(-dt / EXPOSURE.seconds));
-      const reflections = inside > 0.5 ? this.roomReflections : null;
+      const reflections = inside > 0.5 && this.reflections ? this.reflections[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
     }
-    this.outdoors?.update(dt, feet, camera);
+    this.feet.copy(feet);
+    // Pictures taken in all directions (no camera) show the whole house.
+    const seen = camera ? storeysInSight(feet) : { ground: true, first: true, roof: true };
+    for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
+    const cast = !camera || !farFromHouse(feet);
+    if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
+    if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet);
+    this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null);
     for (const d of this.doors) d.update(dt, feet);
     // The shadow box follows in whole texels, so edges do not crawl.
     const step = (SHADOW_HALF * 2) / 4096 * 64;

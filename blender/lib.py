@@ -12,6 +12,7 @@ HOUSE = LAYOUT['house']
 MATS = json.load(open(path('layout/materials.json')))
 TEX = json.load(open(path('layout/textures.json')))
 rng = random.Random(7)
+GLOW = 2.2       # lamps that are always on; src/render/surfaces.ts shows the same strength
 
 
 def V(x, y, z):
@@ -55,6 +56,7 @@ def material(name):
     b.inputs['Roughness'].default_value = d.get('rough', 1)
     b.inputs['Metallic'].default_value = d.get('metal', 0)
     b.inputs['Base Color'].default_value = (*c, 1)
+    if d.get('glow'): b.inputs['Emission Color'].default_value = (*d['glow'], 1); b.inputs['Emission Strength'].default_value = GLOW
     if d.get('sheen'): b.inputs['Sheen Weight'].default_value = d['sheen']
     if d.get('glass'):
         out = n['Material Output']
@@ -95,6 +97,7 @@ def material(name):
         out = n['Material Output']
         t, mix = n.new('ShaderNodeBsdfTranslucent'), n.new('ShaderNodeMixShader')
         t.inputs[0].default_value = (*c, 1)
+        if d.get('vertexColor'): l.new(v.outputs[0], t.inputs[0])
         mix.inputs[0].default_value = d['translucent']
         l.new(b.outputs[0], mix.inputs[1]); l.new(t.outputs[0], mix.inputs[2]); l.new(mix.outputs[0], out.inputs[0])
     return m
@@ -146,7 +149,8 @@ def box(size, at, mat, bevel=0.003, grain=None, rot=(0, 0, 0), seg=2, taper=None
     shift = (rng.random() * 5, rng.random() * 5)
     bm.normal_update()
     for f in bm.faces:
-        for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, g, shift)
+        # Tiles keep one grid across neighbouring pieces.
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co + Vector(at), f.normal, 1) if mat in ('zellige', 'stone-tile') else project(lp.vert.co, f.normal, g, shift)
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
     bm.transform(m)
     return finish(bm, 'box', mat, uv=True)
@@ -250,6 +254,23 @@ def pot(r, h, at, mat, wall=0.004, lip=0.6, foot=0.8, **kw):
     """Cup, bowl or vase body with real wall thickness."""
     return lathe([(0, 0), (r * foot, 0), (r * foot + 0.002, 0.003), (r, h * lip), (r, h - 0.002), (r - wall / 2, h), (r - wall, h - 0.002),
                   (r - wall, h * lip), (r * foot - wall, wall + 0.002), (0, wall)], at, mat, **kw)
+
+
+def loft(rings, at, mat, segs=48, power=2.6):
+    """Skin over rounded-oblong rings [(half width, half depth, y), ...]: tubs, basins, seats."""
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
+    e = 2 / power
+    unit = [(math.copysign(abs(math.cos(a)) ** e, math.cos(a)), math.copysign(abs(math.sin(a)) ** e, math.sin(a))) for a in (6.283185 * k / segs for k in range(segs))]
+    rows = [[bm.verts.new((x * rx, y, z * rz)) for x, z in unit] if rx > 1e-5 else [bm.verts.new((0, y, 0))] for rx, rz, y in rings]
+    for a, b in zip(rows, rows[1:]):
+        for k in range(segs):
+            q = list(dict.fromkeys((a[k % len(a)], a[(k + 1) % segs % len(a)], b[(k + 1) % segs % len(b)], b[k % len(b)])))
+            if len(q) > 2:
+                f = bm.faces.new(q); f.normal_update()
+                for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.transform(Matrix.Translation(at))
+    return finish(bm, 'loft', mat, uv=True)
 
 
 def grid_box(w, h, d, step):

@@ -5,7 +5,7 @@ import { SHADOW_CENTRE, withDarkRooms } from './shadows';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
-  sheen?: number; translucent?: number; vertexColor?: boolean; glass?: boolean;
+  sheen?: number; translucent?: number; vertexColor?: boolean; glass?: boolean; glow?: number[];
 }
 interface TextureDef { size: number | number[]; res?: number }
 
@@ -19,6 +19,9 @@ const DEFS = materials as Record<string, SurfaceDef>;
 const TEX = textures as unknown as Record<string, TextureDef>;
 /** The rooms' windows all face the lake (south): fine relief is lit from there. */
 const WINDOW = 'normalize(vec3(-0.15, 0.25, 1.0))';
+
+/** Lamps that are always on: same strength as GLOW in blender/lib.py. */
+const GLOW = 2.2;
 
 /** Gaps between deck boards every 14.5 cm (BOARD in blender/house.py). Averaged over the pixel, so they fade
  *  into a slightly darker deck with distance where real slits would break up into dots. */
@@ -71,6 +74,7 @@ export class Surfaces {
     m.roughness = d.rough ?? 1;
     m.metalness = d.metal ?? 0;
     m.vertexColors = d.vertexColor ?? false;
+    if (d.glow) { m.emissive.setRGB(...(d.glow as [number, number, number])); m.emissiveIntensity = GLOW; }
     if (d.glass) {
       m.transparent = true; m.opacity = 0.07; m.depthWrite = false; m.roughness = 0.03; m.premultipliedAlpha = true;
       m.color.set(0xdfeeea);
@@ -108,6 +112,11 @@ function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], transl
     if (baked) {
       f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
         .replace('irradiance += lightMapIrradiance;', `
+${probe ? `
+          // Eyes indoors get used to the sky's blue, less so to the warmth of wood and lamps.
+          float grey = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
+          float blue = smoothstep(-0.25, 0.25, (lightMapIrradiance.b - lightMapIrradiance.r) / max(grey, 1e-5));
+          lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));` : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
           float relief = dot(geometryNormal, toWindow) - dot(nonPerturbedNormal, toWindow);
           irradiance += lightMapIrradiance * clamp(1.0 + 0.8 * relief, 0.3, 1.8);`)

@@ -8,7 +8,7 @@ const blend = (script, ...args) => [blender, '-b', '--factory-startup', '--pytho
 const STEPS = {
   fetch: [['node', 'scripts/fetch-assets.mjs']],
   layout: [['node', 'scripts/export-layout.mjs']],
-  textures: [['python', 'scripts/prepare_textures.py']],
+  textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py']],
   sky: [['python', 'scripts/prepare_sky.py']],
   plants: [blend('plants', 'cards'), ['python', 'scripts/pack_plants.py', 'cards'], blend('plants', 'models'), blend('plants', 'far'), ['python', 'scripts/pack_plants.py', 'far']],
   bake: [blend('bake', '256')],

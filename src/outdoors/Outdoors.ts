@@ -6,6 +6,7 @@ import { buildWater } from './lake';
 import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { buildRidges, buildTerrain } from './terrain';
 import { Undergrowth } from './undergrowth';
+import type { Gap } from '../world/rooms';
 
 export interface OutdoorAssets {
   plants: THREE.Group;
@@ -33,8 +34,8 @@ export class Outdoors {
     this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.water);
   }
 
-  /** Without a camera everything round the player is kept, for pictures taken in all directions. */
-  update(dt: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera | null): void {
+  /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions. */
+  update(dt: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera | null, gaps: Gap[] | null = null): void {
     this.uniforms.time.value += dt;
     this.uniforms.eye.value.copy(eye);
     const wedge = viewWedge(camera, eye);
@@ -43,9 +44,11 @@ export class Outdoors {
     if (turned) { this.dx = wedge.dx; this.dz = wedge.dz; this.half = wedge.half; }
     this.forest.update(dt, eye, wedge, turned);
     this.undergrowth.update(eye, wedge, turned);
-    this.grass.update(eye, wedge, turned);
+    this.grass.update(eye, wedge, turned || gaps !== this.gaps, gaps);
+    this.gaps = gaps;
   }
 
+  private gaps: Gap[] | null = null;
   private dx = 0;
   private dz = 0;
   private half = 0;

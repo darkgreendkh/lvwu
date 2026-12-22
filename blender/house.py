@@ -53,20 +53,33 @@ def quad_mesh(name, faces, grain_of):
     return ob
 
 
+ROOMS = ('bed', 'bath', 'study', 'landing')
+
+
+def room_at(x, z):
+    """Upstairs room a point belongs to."""
+    if x < -0.24: return 'bed'
+    if x < 3.49 and z < -0.54: return 'bath'
+    return 'study' if z > 0.66 else 'landing'
+
+
 def shell():
     solids = [s for s in S if s['kind'] in ('wall', 'wall-exterior', 'slab', 'roof')]
-    inside, outside = [], []
+    f1, rest, upper = [], [], {r: [] for r in ROOMS}
     for c, n in voxel_faces(solids):
         m = [sum(p[i] for p in c) / 4 for i in range(3)]
-        outer = (abs(m[0]) > 5.999 and n[0]) or (abs(m[2]) > 3.999 and n[2])
-        f1 = F1 - 0.01 < m[1] < F2 - 0.001 and abs(m[0]) < 5.999 and abs(m[2]) < 3.999
-        if n[1] > 0: mat = 'floor' if m[1] < 6 else ('deck' if m[1] < 6.5 else 'black-metal')
-        elif n[1] < 0 and m[1] > 1 and any(abs(m[1] - y) < 0.01 for y in (3.02, 6.02)): mat = 'ceiling'
-        elif outer or (m[1] > 6.29 and not (3.55 < m[0] < 5.88 and -3.88 < m[2] < 0.5)): mat = 'cladding'
-        else: mat = 'plaster'
-        (inside if f1 else outside).append((c, n, mat))
+        x, y, z = (m[i] + n[i] * 0.03 for i in range(3))       # a little into the air the face looks at
+        hut = 3.55 < x < 5.88 and -3.88 < z < 0.5 and 6.29 < y < 8.7
+        within = abs(m[0]) < 5.999 and abs(m[2]) < 3.999
+        ground, first = within and F1 - 0.01 < m[1] < F2 - 0.001, within and F2 - 0.001 <= m[1] < 6.299 and y < 6.3
+        if ground or first or hut:
+            room = 'landing' if hut else room_at(x, z)
+            tiled = first and room == 'bath'
+            mat = ('stone-tile' if tiled else 'floor') if n[1] > 0 else 'ceiling' if n[1] < 0 and any(abs(m[1] - t) < 0.01 for t in (3.02, 6.02, 8.7)) else 'plaster'
+            (f1 if ground else upper[room]).append((c, n, mat))
+        else: rest.append((c, n, 'cladding' if n[1] <= 0 else 'deck' if m[1] < 6.5 else 'black-metal'))
     grain = lambda m, n: {'floor': 2, 'ceiling': 0, 'deck': 0, 'cladding': 1}.get(m)
-    return quad_mesh('shell-f1', inside, grain), quad_mesh('shell-rest', outside, grain)
+    return quad_mesh('shell-f1', f1, grain), {r: quad_mesh(f'shell-{r}', q, grain) for r, q in upper.items()}, quad_mesh('shell-rest', rest, grain)
 
 
 def frames(level_f1):
@@ -331,6 +344,9 @@ def trims():
     parts.append(box((0.24, 0.03, 1.66), (-5.76, F1 + 0.5 - 0.0, 2.5), 'trim', bevel=0.005))
     parts.append(box((0.24, 0.03, 1.86), (5.76, F1 + 0.9 - 0.0, 2.0), 'trim', bevel=0.005))
     parts.append(box((1.26, 0.03, 0.2), (1.5, F1 + 1.1 - 0.0, -3.78), 'trim', bevel=0.005))
+    # Hand-made tiles behind the worktops.
+    for x0, x1, top in ((0.1, 0.87, 1.47), (0.87, 2.13, 1.085), (2.13, 3.43, 1.47)): parts.append(box((x1 - x0, top - 0.9, 0.012), ((x0 + x1) / 2, F1 + (top + 0.9) / 2, -3.744), 'zellige', bevel=0.001))
+    parts.append(box((0.012, 0.57, 1.9), (3.424, F1 + 1.185, -2.8), 'zellige', bevel=0.001))
     return parts
 
 
@@ -359,6 +375,59 @@ def curtain(x0, x1, top, bottom, z, seed, folds):
     return finish(bm, 'curtain', 'curtain', uv=True)
 
 
+def upper_fixed():
+    """Skirting, door casings, window boards, tiles and hangings upstairs, by room."""
+    out = {r: [] for r in ROOMS}
+    rooms = {'bed': (-5.75, -3.75, -0.30, 3.75), 'bath': (-0.18, -3.75, 3.43, -0.60), 'study': (-0.18, 0.72, 5.75, 3.75), 'landing': (-0.18, -0.48, 5.75, 0.60)}
+    gaps = {('bed', 'e'): (-0.365, 0.485), ('landing', 'w'): (-0.365, 0.485), ('bath', 's'): (1.0, 1.8), ('landing', 'n'): (1.0, 1.8), ('study', 'n'): (0.075, 0.925), ('landing', 's'): (0.075, 0.925),
+            ('bed', 's'): (-5.2, -0.8), ('study', 's'): (0.3, 5.3)}
+    def run(room, side, y0, y1, t, mat, cut=None, **more):
+        """A strip along one wall, with the door or window left out."""
+        x0, z0, x1, z1 = rooms[room]
+        a, b = (x0, x1) if side in 'ns' else (z0, z1)
+        if (room, side) == ('landing', 'n'): b = 3.43
+        spans = [(a, b)]
+        g = gaps.get((room, side))
+        if g: spans = [(a, g[0] - 0.07), (g[1] + 0.07, b)]
+        if cut: spans = [(max(p, cut[0]), min(q, cut[1])) for p, q in spans]
+        for p, q in spans:
+            if q - p < 0.02: continue
+            y = F2 + (y0 + y1) / 2
+            if side in 'ns': out[room].append(box((q - p, y1 - y0, t), ((p + q) / 2, y, z0 + t / 2 if side == 'n' else z1 - t / 2), mat, **more))
+            else: out[room].append(box((t, y1 - y0, q - p), (x0 + t / 2 if side == 'w' else x1 - t / 2, y, (p + q) / 2), mat, **more))
+    for room in ('bed', 'study', 'landing'):
+        for side in 'nswe': run(room, side, 0, 0.09, 0.014, 'plaster', bevel=0)
+    # Bathroom: tiles to shoulder height under an oak ledge, to the top round the shower.
+    for side in 'nswe': run('bath', side, 0, 1.2, 0.012, 'zellige', bevel=0); run('bath', side, 1.2, 1.222, 0.026, 'oak', bevel=0.004)
+    run('bath', 'n', 1.222, 2.3, 0.0125, 'zellige', cut=(2.42, 3.43), bevel=0.001); run('bath', 'e', 1.222, 2.3, 0.0125, 'zellige', cut=(-3.75, -2.72), bevel=0.001)
+    # Oak casings round the doors, both faces.
+    for d in HOUSE['doors']:
+        if d['id'] not in ('bedroom', 'bath', 'study'): continue
+        (x, y, z), w, h = d['center'], d['width'], d['height']
+        alongx = abs(d['along'][0]) > 0.5
+        for s in (-1, 1):
+            face = 0.06 + 0.006
+            px, pz = (x, z + s * face) if alongx else (x + s * face, z)
+            room = room_at(px, pz)
+            for e in (-1, 1):
+                o = e * (w / 2 + 0.03)
+                out[room].append(box((0.07, h + 0.065, 0.013) if alongx else (0.013, h + 0.065, 0.07), (px + (o if alongx else 0), y + (h + 0.065) / 2, pz + (0 if alongx else o)), 'oak', bevel=0.003, grain='y'))
+            out[room].append(box((w - 0.01, 0.07, 0.013) if alongx else (0.013, 0.07, w - 0.01), (px, y + h + 0.03, pz), 'oak', bevel=0.003))
+    out['bed'].append(box((0.24, 0.03, 1.46), (-5.76, F2 + 0.8, 2.4), 'trim', bevel=0.005))
+    out['study'].append(box((0.24, 0.03, 1.46), (5.76, F2 + 0.8, 2.3), 'trim', bevel=0.005))
+    out['landing'].append(box((0.24, 0.03, 0.96), (5.76, F2 + 1.2, -2.2), 'trim', bevel=0.005))
+    out['bath'].append(box((1.96, 0.03, 0.2), (1.0, F2 + 1.3, -3.78), 'trim', bevel=0.005))
+    # Bedroom curtains.
+    y, z = F2 + 2.6, 3.56
+    out['bed'].append(tube([(-5.6, y, z), (-0.45, y, z)], 0.011, 'black-metal', segs=10))
+    for x in (-5.55, -3.0, -0.5): out['bed'].append(box((0.016, 0.03, 0.19), (x, y, 3.66), 'black-metal'))
+    for x0, x1, seed in ((-5.6, -4.95, 5), (-1.05, -0.45, 6)): out['bed'].append(curtain(x0, x1, y - 0.03, F2 + 0.012, z, seed, 8))
+    # Small round ceiling lights.
+    for room, x, z in (('bath', 1.6, -2.1), ('landing', 1.4, 0.06), ('landing', 4.4, 0.06)):
+        out[room] += [lathe([(0.105, 0), (0.11, -0.004), (0.11, -0.05), (0.10, -0.05)], (x, F2 + 2.72, z), 'black-metal', segs=32), lathe([(0.102, -0.046), (0.06, -0.053), (0, -0.055)], (x, F2 + 2.72, z), 'glow', segs=32)]
+    return out
+
+
 def curtains():
     y, z = F1 + 2.62, 3.56
     parts = [tube([(-5.6, y, z), (5.6, y, z)], 0.011, 'black-metal', segs=10)]
@@ -372,12 +441,22 @@ def curtains():
 
 
 def build():
-    f1, rest = shell()
+    f1, upper, rest = shell()
     stone, chimney = fireplace()
     rail_parts, rail_glass = rails()
+    fixed = upper_fixed()
+    fixed['landing'] += stairs('f2')
+    fixed['bed'].append(chimney[0])
+    import upstairs
+    for room, parts in upstairs.hangings().items(): fixed[room] += flat(parts)
+    rooms = []
+    for r in ROOMS:
+        rooms += [upper[r], join(f'fixed-{r}', flat(fixed[r]))]
+        for o in rooms[-2:]: o['room'] = r
     return {
         'shell-f1': [f1],
         'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains()]))],
-        'outside': [rest, join('fixed-rest', flat([frames(False), stairs('f2'), chimney, rail_parts, facade()])), join('deck', deck())],
+        'upper': rooms,
+        'outside': [rest, join('fixed-rest', flat([frames(False), chimney[1:], rail_parts, facade()])), join('deck', deck())],
         'glass': [glass(), rail_glass],
     }

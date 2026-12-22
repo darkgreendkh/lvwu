@@ -22,15 +22,18 @@ export class Lamp implements Interactable {
     this.light = new THREE.PointLight(0xffc98a, 0, 7, 2);
     this.light.position.y = item.type === 'pendant' ? -0.1 : h + 0.1;
     body.add(this.shade, this.light);
+    // Table lamps stand close to a wall, in rooms the eyes have opened wide for.
+    this.strength = item.type === 'tablelamp' ? 0.35 : 1;
     this.name = item.lamp ?? '灯';
     this.show();
   }
 
   private readonly name: string;
+  private readonly strength: number;
 
   setShade(mesh: THREE.Mesh): void {
     const off = mesh.material as THREE.MeshStandardMaterial;
-    this.model = { mesh, off, lit: new THREE.MeshBasicMaterial({ map: off.map, color: new THREE.Color(1.5, 0.95, 0.5), side: THREE.DoubleSide }) };
+    this.model = { mesh, off, lit: new THREE.MeshBasicMaterial({ map: off.map, color: new THREE.Color(1.5, 0.95, 0.5).multiplyScalar(this.strength), side: THREE.DoubleSide }) };
     mesh.castShadow = false;
     this.show();
   }
@@ -40,7 +43,7 @@ export class Lamp implements Interactable {
 
   private show(): void {
     this.shade.material.color.set(this.on ? 0xffe2b0 : 0xcfc8bb);
-    this.light.intensity = this.on ? (this.model ? 1.1 : 6) : 0;
+    this.light.intensity = this.on ? (this.model ? 1.1 * this.strength : 6) : 0;
     if (this.model) this.model.mesh.material = this.on ? this.model.lit : this.model.off;
   }
 }

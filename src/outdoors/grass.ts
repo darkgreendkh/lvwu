@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
+import { gapsSee, type Gap } from '../world/rooms';
 import { groundCover } from './terrain';
 
 /** Tufts per level: patch size in metres, blades in it, bend steps, reach from the player, blade width factor. */
@@ -11,6 +12,8 @@ const LEVELS = [
   { size: 8, blades: 5400, steps: 1, from: 20, to: 44, width: 3.5 },
 ];
 const MAP = 512;
+/** Seen from upstairs even the nearest blades are far off. Turns the height of the feet into that extra distance. */
+const RISE = 1.5;
 
 /** r: how thick the grass stands, g: how tall, ba: ground height. */
 function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; grows: (x: number, z: number, size: number) => boolean } {
@@ -114,7 +117,7 @@ export class Grass {
             vec4 cover = texture2D(coverMap, field);
             vec3 wide = texture2D(patches, at / 23.0).rgb;
             float seed = root.z; float seed2 = fract(seed * 57.31);
-            float away = length(at - eye.xz);
+            float away = length(vec3(at - eye.xz, eye.y * ${RISE.toFixed(1)}));
             float reach = ${i === 0 ? '1.0' : `smoothstep(${(spec.from - 1.5).toFixed(1)}, ${(spec.from + 1).toFixed(1)}, away + seed2 * 1.2)`} * (1.0 - smoothstep(${(spec.to - (i === 2 ? 14 : 1.5)).toFixed(1)}, ${(spec.to + 1).toFixed(1)}, away + seed2 * ${i === 2 ? '6.0' : '1.2'}));
             float grown = step(seed2, cover.r * (0.55 + 0.6 * wide.b)) * step(max(abs(field.x - 0.5), abs(field.y - 0.5)), 0.495) * reach;
             float tall = (0.05 + 0.30 * cover.g * cover.g + 0.05 * wide.b) * (0.55 + 0.75 * seed) * (seed > 0.975 ? 1.7 : 1.0) * grown;
@@ -160,7 +163,7 @@ export class Grass {
   }
 
   /** Keeps the patches in rings round the player, only where grass can grow and be seen. */
-  update(eye: THREE.Vector3, wedge: Wedge, turned: boolean): void {
+  update(eye: THREE.Vector3, wedge: Wedge, turned: boolean, gaps: Gap[] | null): void {
     if (!turned && this.last.distanceToSquared(eye) < 0.25) return;
     this.last.copy(eye);
     const [cx, cz] = GROUNDS.play.center;
@@ -172,8 +175,10 @@ export class Grass {
         const x = (ox + i) * spec.size; const z = (oz + j) * spec.size;
         const mx = x + spec.size / 2; const mz = z + spec.size / 2;
         const d = Math.hypot(mx - eye.x, mz - eye.z); const r = spec.size * 0.71;
-        if (d - r > spec.to + 1 || d + r < spec.from - 2.7) continue;
+        const up = eye.y * RISE;
+        if (Math.hypot(Math.max(0, d - r), up) > spec.to + 1 || Math.hypot(d + r, up) < spec.from - 2.7) continue;
         if (Math.max(Math.abs(mx - cx), Math.abs(mz - cz)) > FIELD.size / 2 + r || !wedgeSees(wedge, mx, mz, r + 0.7) || !this.grows(x, z, spec.size)) continue;
+        if (gaps && !gapsSee(gaps, eye.x, eye.z, mx, mz, r + 0.7)) continue;
         if (n >= cells.count) break;
         cells.setXY(n++, x, z);
       }

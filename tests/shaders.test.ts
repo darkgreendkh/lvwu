@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
+import { Surfaces, underCloth, type BakedLight } from '../src/render/surfaces';
+import { AWNING } from '../src/weather/awning';
 import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
 
@@ -38,6 +40,33 @@ describe('changes to three\'s shaders', () => {
     const lit = sparkle(f, 'vAt', '1.0');
     expect(lit).toContain('* 1.0 * glitter(vAt');
     expect(lit.indexOf('float glitter(')).toBeLessThan(lit.indexOf('void main() {'));
+  });
+
+  it('still finds where lamp light, the cloth\'s shade and melting snow go in', () => {
+    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); const map = new THREE.Texture();
+    const compiled = (name: string, light: BakedLight): { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string } => {
+      const s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      surfaces.make(name, light).onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+      return s;
+    };
+    const room = { texture: map, min: new THREE.Vector3(), max: new THREE.Vector3(1, 1, 1) };
+    const levels = { value: new THREE.Vector4(1, 0, 0, 0) };
+    const inside = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.2 } });
+    expect(inside.uniforms.lampLevels).toBe(levels);
+    expect(inside.fragmentShader).toContain('dot(texture2D(lampMap, vLightMapUv), lampLevels)');
+    expect(inside.fragmentShader.indexOf('lampGlow.g')).toBeGreaterThan(inside.fragmentShader.indexOf('vec3 lampGlow'));
+    expect(compiled('ceramic', { map, probe: room }).fragmentShader).not.toContain('lampMap');
+    const outside = compiled('ceramic', { map });
+    expect(outside.fragmentShader).toContain('lightMapIrradiance *= clothShade(vProbeWorld)');
+    expect(outside.uniforms.awningState).toBe(AWNING.state);
+    const snow = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' };
+    underCloth(snow as unknown as THREE.WebGLProgramParametersWithUniforms);
+    expect(snow.vertexShader).toContain('transformed.y -=');
+  });
+
+  it('lights milk glass by its circuit only', () => {
+    const m = new Surfaces(new THREE.LoadingManager(), 1).make('lamp@living');
+    expect(m.name).toBe('lamp@living'); expect(m.emissive.r).toBeGreaterThan(0); expect(m.emissiveIntensity).toBe(0);
   });
 
   it('still finds the tone curve', () => {

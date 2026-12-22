@@ -13,6 +13,9 @@ export const LAMP_TUNING: Record<string, { power: number; shine: number; eyes: n
   bedroom: { power: 2.6, shine: 0.4, eyes: 0.15 }, study: { power: 2.6, shine: 0.5, eyes: 0.12 },
 };
 
+/** Lamp light burns out near the lamp: how firmly it is eased off, more where eyes open wide. Hall and landing share the stairwell's walls, so they share this too. */
+export const LAMP_EASE: Record<RoomId, number> = { hall: 1.6, landing: 1.6, bed: 2, bath: 3.6, study: 1.1 };
+
 const levels = (): { value: THREE.Vector4 } => ({ value: new THREE.Vector4() });
 /** What every lamp-lit surface of a room multiplies its baked lamp light by: one number per circuit (`channel` in layout/house.json). */
 export const LAMPLIGHT: Record<RoomId, { value: THREE.Vector4 }> = { hall: levels(), bed: levels(), bath: levels(), study: levels(), landing: levels() };

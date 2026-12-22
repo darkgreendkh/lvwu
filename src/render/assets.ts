@@ -4,7 +4,7 @@ import { OUTER } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
-import { LAMPLIGHT } from '../world/Circuit';
+import { LAMPLIGHT, LAMP_EASE } from '../world/Circuit';
 import { mergeStatic } from './merge';
 import { loadLight } from './decode';
 import { DECK, Surfaces, underCloth, type BakedLight, type LeafLight } from './surfaces';
@@ -207,7 +207,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       let m = cache.get(key);
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
-          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: +(ROOMS[room].exposure[0] * 0.22).toFixed(2) } : undefined } : undefined;
+          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: LAMP_EASE[room] } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
         if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.

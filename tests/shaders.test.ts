@@ -4,6 +4,7 @@ import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
 import { Surfaces, underCloth, type BakedLight } from '../src/render/surfaces';
+import { SPILL } from '../src/world/Circuit';
 import { AWNING } from '../src/weather/awning';
 import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
@@ -54,6 +55,10 @@ describe('changes to three\'s shaders', () => {
     const inside = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.2 } });
     expect(inside.uniforms.lampLevels).toBe(levels);
     expect(inside.fragmentShader).toContain('dot(texture2D(lampMap, vLightMapUv), lampLevels)');
+    expect(inside.fragmentShader).not.toContain('spillMap');
+    const spill = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.6, spill: { map, level: SPILL } } });
+    expect(spill.fragmentShader).toContain('texture2D(spillMap, vLightMapUv).g * spillLevel');
+    expect(spill.uniforms.spillLevel).toBe(SPILL);
     expect(inside.fragmentShader.indexOf('lampGlow.g')).toBeGreaterThan(inside.fragmentShader.indexOf('vec3 lampGlow'));
     expect(compiled('ceramic', { map, probe: room }).fragmentShader).not.toContain('lampMap');
     const outside = compiled('ceramic', { map });

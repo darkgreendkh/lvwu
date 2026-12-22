@@ -20,7 +20,7 @@ export interface BakedLight {
   /** The hearth's glow in the same layout, in the hall only. */
   fire?: THREE.Texture;
   /** Light of the fixed lamps in the same layout, one circuit per channel, and how far each is on. */
-  lamps?: { map: THREE.Texture; levels: { value: THREE.Vector4 }; /** Eases off where it would burn out: more in rooms the eyes open wide for. */ ease: number };
+  lamps?: { map: THREE.Texture; levels: { value: THREE.Vector4 }; /** Light from lamps upstairs, in the green of another picture. */ spill?: { map: THREE.Texture; level: { value: number } }; /** Eases off where it would burn out: more in rooms the eyes open wide for. */ ease: number };
 }
 
 /** The deck's own reflections when it is wet: the house front, trees and sky seen from the middle of it, fitted to the front wall. */
@@ -165,7 +165,7 @@ ${fire ? `
           vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
           lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${lamps ? `
-          vec3 lampGlow = vec3(1.0, 0.77, 0.54) * dot(texture2D(lampMap, vLightMapUv), lampLevels) * PI;
+          vec3 lampGlow = vec3(1.0, 0.77, 0.54) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + texture2D(spillMap, vLightMapUv).g * spillLevel' : ''}) * PI;
           lightMapIrradiance += lampGlow / (1.0 + ${lamps.ease.toFixed(2)} * dot(lampGlow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
@@ -185,6 +185,11 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       s.uniforms.lampMap = { value: lamps.map };
       s.uniforms.lampLevels = lamps.levels;
       f = f.replace('#include <common>', '#include <common>\nuniform sampler2D lampMap;\nuniform vec4 lampLevels;');
+      if (lamps.spill) {
+        s.uniforms.spillMap = { value: lamps.spill.map };
+        s.uniforms.spillLevel = lamps.spill.level;
+        f = f.replace('#include <common>', '#include <common>\nuniform sampler2D spillMap;\nuniform float spillLevel;');
+      }
     }
     if (probe || outdoors && boards) {
       s.uniforms.probeMin = probe ? { value: probe.min } : DECK.min;
@@ -228,5 +233,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
 }

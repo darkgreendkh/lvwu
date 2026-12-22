@@ -34,13 +34,17 @@ describe('rooms', () => {
   });
 
   it('keep every storey that can be seen', () => {
-    expect(storeysInSight(spot('lakeside'))).toEqual({ ground: true, first: true, roof: true });
-    expect(storeysInSight(spot('living'))).toMatchObject({ ground: true, first: false });
-    expect(storeysInSight(spot('bedroom'))).toMatchObject({ ground: false, first: true });
-    expect(storeysInSight(spot('terrace'))).toMatchObject({ first: false, roof: true });
+    const shut = (): boolean => true;
+    expect(storeysInSight(spot('lakeside'), shut)).toEqual({ ground: true, first: true, roof: true });
+    expect(storeysInSight(spot('living'), shut)).toMatchObject({ ground: true, first: false });
+    expect(storeysInSight(spot('bedroom'), shut)).toMatchObject({ ground: false, first: true });
+    expect(storeysInSight(spot('terrace'), shut)).toMatchObject({ first: false, roof: true });
+    // Down the stairwell shows the lower flight, also through an open door.
+    expect(storeysInSight(at(6.3, 3.3, 0.1), shut)).toMatchObject({ ground: true, first: true });
+    expect(storeysInSight(spot('bedroom'), () => false)).toMatchObject({ ground: true, first: true });
     // Half way up a flight, both ends.
-    expect(storeysInSight(at(5, 2.3, -3))).toMatchObject({ ground: true, first: true });
-    expect(storeysInSight(at(5, 5.3, -3))).toMatchObject({ first: true, roof: true });
+    expect(storeysInSight(at(5, 2.3, -3), shut)).toMatchObject({ ground: true, first: true });
+    expect(storeysInSight(at(5, 5.3, -3), shut)).toMatchObject({ first: true, roof: true });
   });
 
   it('reckons what of the ground shows through the windows', () => {

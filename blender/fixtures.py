@@ -117,6 +117,6 @@ def prepare():
 
 
 RGB = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-# What one group of meshes is lit by. The hall has four circuits: the fourth fills a picture of its own, the alpha of the first.
-PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': (1, 1, 1)})] for g in ('shell', 'room')}
+# What one group of meshes is lit by. The hall has four circuits, and the corridor's lamps shine down the stairwell into it: those two share a second picture.
+PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1]})] for g in ('shell', 'room')}
 PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}

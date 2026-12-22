@@ -333,7 +333,7 @@ export class World {
     if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
     if (changed.length) this.photograph(changed, false);
     // Pictures taken in all directions (no camera) show the whole house.
-    const seen = camera ? storeysInSight(feet) : { ground: true, first: true, roof: true };
+    const seen = camera ? storeysInSight(feet, this.doorShut) : { ground: true, first: true, roof: true };
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
     // The terrace's lavender and vines have died back.
     if (this.assets && WEATHER.snow.value) this.assets.models.green.visible = false;

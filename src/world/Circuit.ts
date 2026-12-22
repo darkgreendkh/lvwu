@@ -20,6 +20,9 @@ const levels = (): { value: THREE.Vector4 } => ({ value: new THREE.Vector4() });
 /** What every lamp-lit surface of a room multiplies its baked lamp light by: one number per circuit (`channel` in layout/house.json). */
 export const LAMPLIGHT: Record<RoomId, { value: THREE.Vector4 }> = { hall: levels(), bed: levels(), bath: levels(), study: levels(), landing: levels() };
 
+/** The corridor's lamps shine down the stairwell on what belongs to the ground floor. */
+export const SPILL = { value: 0 };
+
 /** Lamps that go on and off together, from any of their switches. */
 export class Circuit {
   private readonly toggle: Toggle;
@@ -51,6 +54,7 @@ export class Circuit {
   show(): void {
     const { power, shine } = LAMP_TUNING[this.id];
     for (const r of this.rooms) LAMPLIGHT[r].value.setComponent(this.spec.channel, this.level * power);
+    if (this.id === 'corridor') SPILL.value = this.level * power;
     for (const g of this.glowing) g.material.emissiveIntensity = this.level * shine;
   }
 }

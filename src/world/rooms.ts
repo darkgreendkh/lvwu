@@ -70,10 +70,13 @@ export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Parti
 }
 
 /** Storeys whose furniture can be in sight. From outdoors all of them; indoors a storey hides the others. */
-export function storeysInSight(p: THREE.Vector3): { ground: boolean; first: boolean; roof: boolean } {
+export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean): { ground: boolean; first: boolean; roof: boolean } {
   if (insideness(p) < 0.95 && p.y < 5.9) return { ground: true, first: true, roof: true };
   // On the stairs both ends stay drawn.
-  return { ground: p.y < 2.9, first: p.y > 1.7 && p.y < 6.2, roof: p.y > 4.8 };
+  // The lower flight belongs to the ground floor: whoever can look down the stairwell needs that drawn.
+  const room = roomAt(p.x, p.y, p.z);
+  const well = room === 'landing' ? insideness(p) > 0.5 : room !== 'hall' && !shut(room === 'bed' ? 'bedroom' : room);
+  return { ground: p.y < 2.9 || well, first: p.y > 1.7 && p.y < 6.2, roof: p.y > 4.8 };
 }
 
 /** From this far outside, furniture behind the windows needs no shadows of its own. */

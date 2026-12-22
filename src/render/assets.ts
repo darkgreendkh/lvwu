@@ -4,7 +4,7 @@ import { OUTER } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
-import { LAMPLIGHT, LAMP_EASE } from '../world/Circuit';
+import { LAMPLIGHT, LAMP_EASE, SPILL } from '../world/Circuit';
 import { mergeStatic } from './merge';
 import { loadLight } from './decode';
 import { DECK, Surfaces, underCloth, type BakedLight, type LeafLight } from './surfaces';
@@ -69,16 +69,17 @@ function asLight(t: THREE.Texture): THREE.Texture {
   return t;
 }
 
-/** The lamps' light on one group of meshes, a circuit per channel. The hall has one more than a picture holds: it comes in a second one. */
-async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<THREE.Texture | null> {
+interface LampLight { map: THREE.Texture; spill: THREE.Texture | null }
+
+/** The lamps' light on one group of meshes, a circuit per channel. The hall has one more than a picture holds: it comes in the red of a second one, beside the light from the corridor upstairs. */
+async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<LampLight | null> {
   const stamp = stamps[`lamps-${group}`];
   if (stamp !== stamps[group]) return null;
   const four = group === 'shell' || group === 'room';
   const [rgb, a] = await Promise.all([loadLight(`/assets/house/lamps-${group}.exr?${stamp}`, manager), four ? loadLight(`/assets/house/lamps-${group}-a.exr?${stamp}`, manager) : null]);
   const into = rgb.image.data as unknown as Uint16Array; const from = a?.image.data as unknown as Uint16Array | undefined;
-  for (let i = 3; i < into.length; i += 4) into[i] = from ? from[i - 2] : 0;
-  a?.dispose();
-  return asLight(rgb);
+  for (let i = 3; i < into.length; i += 4) into[i] = from ? from[i - 3] : 0;
+  return { map: asLight(rgb), spill: a ? asLight(a) : null };
 }
 
 export async function loadPlants(season: string, manager?: THREE.LoadingManager): Promise<PlantPictures> {
@@ -181,7 +182,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   if (manifest['fire-shell'] === manifest.shell) fire.shell = asLight(fireShell);
   if (manifest['fire-room'] === manifest.room) fire.room = asLight(fireRoom);
 
-  const lamps: Partial<Record<ModelName, THREE.Texture>> = {};
+  const lamps: Partial<Record<ModelName, LampLight>> = {};
   LAMPLIT.forEach((g, i) => { const t = lampMaps[i]; if (t) lamps[g] = t; });
 
   const blank = new THREE.WebGLCubeRenderTarget(16).texture;
@@ -207,7 +208,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       let m = cache.get(key);
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
-          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: LAMP_EASE[room] } : undefined } : undefined;
+          lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
         if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.

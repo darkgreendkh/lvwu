@@ -142,6 +142,14 @@ def stairs(lower):
         a, b = min(q[1] for q in line), max(q[1] for q in line); n = round((b - a) / 0.105)
         for i in range(1, n):
             z = a + (b - a) * i / n; parts.append(tube([(x, at(z) - 0.03, z), (x, at(z) + HANDRAIL - 0.01, z)], 0.0065, 'black-metal', segs=8, caps=False))
+    # Oak boards where steps and landing meet the walls.
+    s = RAW['stairs']
+    for r, wall in zip(HOUSE['handrails'][first:first + 2], (s['up'][1] - 0.007, s['back'][0] + 0.007)):
+        (y0, z0), (y1, z1) = r['points'][:2]
+        parts.append(box((0.014, 0.3, math.hypot(y1 - y0, z1 - z0) + 0.34), (wall, (y0 + y1) / 2 - 0.02, (z0 + z1) / 2), 'trim', bevel=0.002, grain='z', rot=(-math.degrees(math.atan2(y1 - y0, z1 - z0)) if z1 > z0 else 180 - math.degrees(math.atan2(y1 - y0, z1 - z0)), 0, 0)))
+    y, zl = HOUSE['handrails'][first]['points'][1]; ze = s['zEnd']
+    for x in (s['up'][1] - 0.007, s['back'][0] + 0.007): parts.append(box((0.014, 0.1, zl - ze), (x, y + 0.05, (zl + ze) / 2), 'trim', bevel=0.002, grain='z'))
+    parts.append(box((s['up'][1] - s['back'][0], 0.1, 0.014), ((s['up'][1] + s['back'][0]) / 2, y + 0.05, ze + 0.007), 'trim', bevel=0.002, grain='x'))
     # One post where two rails meet: at the foot, on the landing, at the head.
     s, (y0, y1) = RAW['stairs'], (HOUSE['levels'][lower], HOUSE['levels']['f2' if lower == 'f1' else 'f3'])
     rise = (y1 - y0) / s['risers']; x = sum(s['divider']) / 2

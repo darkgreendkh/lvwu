@@ -330,6 +330,7 @@ def hangings():
     out = {'bed': [], 'bath': [], 'study': [], 'landing': []}
     # Over the bed; in the corridor; between the study windows.
     out['bed'] += picture((-3.92, f2 + 1.32, Z0 + 0.015), 0.62, 0.8, MIST, lean=0, turn=180, seed=3) + picture((-2.88, f2 + 1.32, Z0 + 0.015), 0.62, 0.8, WARM_HILLS, lean=0, turn=180, seed=5)
+    out['bed'] += picture((X0 + 0.015, f2 + 1.15, -2.1), 1.15, 0.82, BLUE_HILLS, lean=0, turn=-90, seed=11)
     for i, (x, b) in enumerate(((2.5, MIST), (3.1, BLUE_HILLS))): out['landing'] += picture((x, f2 + 1.25, BATH_S + 0.075), 0.42, 0.54, b, lean=0, turn=180, seed=7 + i)
     run = rug(4.4, 0.012, 0.8, 'wool-grey', 'linen-white', 76, 16)
     for o in run: move(o, (2.8, f2, -0.16))

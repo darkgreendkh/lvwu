@@ -1,7 +1,7 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { OUTER, expandHouse } from '../src/layout/house';
+import { OUTER, SWITCHES, expandHouse } from '../src/layout/house';
 import { SCENES } from '../src/scenes';
 
 const DIR = 'public/assets/house';
@@ -55,12 +55,23 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     for (const f of items.values()) if (f.lamp) expect(names).toContain(`${f.id}_shade`);
   });
 
+  it('have every wall switch where the layout puts it', () => {
+    const nodes = ['room', 'upper'].flatMap((m) => readModel(m).nodes);
+    const { levels } = expandHouse();
+    for (const s of SWITCHES) {
+      const at = nodes.find((n) => n.name === s.id)?.translation ?? [];
+      [s.at[0], levels[s.level] + s.y, s.at[1]].forEach((v, i) => expect(at[i], `${s.id} axis ${i}`).toBeCloseTo(v, 2));
+    }
+  });
+
   it('come from the same bake as their light', () => {
     const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
     for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) {
       for (const n of readModel(name).nodes) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest[name]);
     }
     for (const name of ['shell', 'room']) { expect(manifest[`fire-${name}`]).toBe(manifest[name]); expect(existsSync(`${DIR}/fire-${name}.exr`)).toBe(true); }
+    for (const name of ['shell', 'room', 'upper', 'suite']) { expect(manifest[`lamps-${name}`], `lamps-${name}`).toBe(manifest[name]); expect(existsSync(`${DIR}/lamps-${name}.exr`)).toBe(true); }
+    for (const name of ['shell', 'room']) expect(existsSync(`${DIR}/lamps-${name}-a.exr`)).toBe(true);
     for (const [id, spec] of Object.entries(SCENES)) {
       const dir = `public/assets/scenes/${id}`;
       const lit = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as Record<string, number>;

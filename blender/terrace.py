@@ -33,7 +33,7 @@ def awning(w, h, d):
     for x in (-1, 1):
         for z in (-1, 1):
             q = z * (d / 2 - 0.045); p.append(box((0.08, at(q) + 0.03, 0.08), (x * (w / 2 - 0.045), (at(q) + 0.03) / 2, q), 'teak', bevel=0.005, grain='y'))
-            p.append(box((0.045, 0.42, 0.045), (x * (w / 2 - 0.19), at(q) - 0.22, q), 'teak', bevel=0.004, rot=(0, 0, x * -45), grain='y'))
+            p.append(box((0.045, 0.42, 0.045), (x * (w / 2 - 0.19), at(q) - 0.22, q), 'teak', bevel=0.004, rot=(0, 0, x * 45), grain='y'))
         p.append(box((0.055, 0.1, d + 0.16), (x * (w / 2 - 0.045), at(0) + 0.0, 0), 'teak', bevel=0.005, rot=(math.degrees(math.atan2(fall, d)), 0, 0), grain='z'))
         # The track the cloth's rings run in.
         p.append(box((0.016, 0.02, d - 0.1), (x * (w / 2 - 0.092), at(0) - 0.035, 0), 'black-metal', bevel=0.002, rot=(math.degrees(math.atan2(fall, d)), 0, 0)))

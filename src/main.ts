@@ -83,7 +83,7 @@ async function start(): Promise<void> {
     hud.setLoading(null);
   };
   world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
-  world.awning.onMove = () => { for (const [delay, gain] of [[0, 1], [900, 0.7], [2100, 0.6]]) setTimeout(() => sound.play('cloth', { at: { x: 0, y: 8.7, z: 2 }, gain }), delay); };
+  world.awning.onMove = () => { for (const [delay, gain] of [[0, 1], [900, 0.7], [2100, 0.6]]) setTimeout(() => sound.play('cloth', { at: { x: -1.4, y: 8.7, z: 2 }, gain }), delay); };
   const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp || item instanceof WallSwitch) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
   for (const d of world.doors) {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
@@ -228,6 +228,22 @@ async function start(): Promise<void> {
         go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
         /** Moves the fixed camera of a `?view=` page without reloading. */
         look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
+        /** Lays pictures of several spots over the page, `columns` in a row, to compare them at a glance. No spots: takes them away. */
+        sheet(ids: (string | View)[] = [], columns = 3): void {
+          document.querySelector('#sheet')?.remove();
+          if (!ids.length) return;
+          const c = document.createElement('canvas'); const w = Math.floor(innerWidth / columns); const h = Math.round((w * innerHeight) / innerWidth);
+          Object.assign(c, { id: 'sheet', width: w * columns * 2, height: h * Math.ceil(ids.length / columns) * 2 });
+          c.style.cssText = `position:fixed;inset:0;z-index:99;width:${w * columns}px`;
+          const pen = c.getContext('2d')!; pen.font = '24px sans-serif'; pen.fillStyle = 'red';
+          ids.forEach((id, i) => {
+            still = typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id; first = true;
+            for (let k = 0; k < 3; k++) frame(1 / 60);
+            const [x, y] = [(i % columns) * w * 2, Math.floor(i / columns) * h * 2];
+            pen.drawImage(renderer.domElement, x, y, w * 2, h * 2); pen.fillText(still.name, x + 10, y + 30);
+          });
+          document.body.append(c);
+        },
         /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
         bench(n = 60): number {
           renderer.setPixelRatio(1);

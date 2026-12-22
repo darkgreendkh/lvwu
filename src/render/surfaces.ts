@@ -165,7 +165,7 @@ ${fire ? `
           vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
           lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${lamps ? `
-          vec3 lampGlow = vec3(1.0, 0.76, 0.50) * dot(texture2D(lampMap, vLightMapUv), lampLevels) * PI;
+          vec3 lampGlow = vec3(1.0, 0.77, 0.54) * dot(texture2D(lampMap, vLightMapUv), lampLevels) * PI;
           lightMapIrradiance += lampGlow / (1.0 + ${lamps.ease.toFixed(2)} * dot(lampGlow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;

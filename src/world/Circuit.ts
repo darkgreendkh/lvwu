@@ -8,9 +8,9 @@ import type { RoomId } from './rooms';
 const FADE = 0.25;
 /** How strongly the baked lamp light shows in each room, and how far eyes close when a circuit is on. Rooms differ because eyes open differently wide in them (ROOMS in rooms.ts). */
 export const LAMP_TUNING: Record<string, { power: number; shine: number; eyes: number }> = {
-  living: { power: 1, shine: 0.5, eyes: 0.12 }, kitchen: { power: 1, shine: 0.6, eyes: 0.08 }, entry: { power: 1, shine: 0.5, eyes: 0.06 }, stairs: { power: 1, shine: 0.4, eyes: 0.05 },
-  corridor: { power: 1, shine: 0.35, eyes: 0.15 }, bath: { power: 1, shine: 0.3, eyes: 0.15 }, vanity: { power: 1, shine: 0.3, eyes: 0.1 },
-  bedroom: { power: 1, shine: 0.4, eyes: 0.15 }, study: { power: 1, shine: 0.5, eyes: 0.12 },
+  living: { power: 3, shine: 0.5, eyes: 0.12 }, kitchen: { power: 3, shine: 0.6, eyes: 0.08 }, entry: { power: 3, shine: 0.5, eyes: 0.06 }, stairs: { power: 3.2, shine: 0.4, eyes: 0.05 },
+  corridor: { power: 2.6, shine: 0.35, eyes: 0.15 }, bath: { power: 2, shine: 0.3, eyes: 0.15 }, vanity: { power: 2.6, shine: 0.3, eyes: 0.1 },
+  bedroom: { power: 2.6, shine: 0.4, eyes: 0.15 }, study: { power: 2.6, shine: 0.5, eyes: 0.12 },
 };
 
 const levels = (): { value: THREE.Vector4 } => ({ value: new THREE.Vector4() });

@@ -134,7 +134,7 @@ WARM_BANDS = [(.70, .62, .50), (.60, .44, .31), (.44, .27, .17), (.27, .16, .11)
 
 def terrace_things():
     f = HOUSE['levels']['f3']
-    return join('terrace-things', flat([watering_can((3.9, f, -0.62), 200), lantern((-0.02, f, 2.42), 0.36, 12), slippers((-1.02, f, 3.28), 172, 'linen-rust'), lantern((-2.62, f, -2.95), 0.28, 30)]))
+    return join('terrace-things', flat([watering_can((3.9, f, -0.62), 200), lantern((-0.52, f, 2.15), 0.36, 12), slippers((-1.42, f, 2.86), 172, 'linen-rust'), lantern((-2.62, f, -2.95), 0.28, 30)]))
 
 
 def yard():

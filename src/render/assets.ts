@@ -207,7 +207,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       let m = cache.get(key);
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
-          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: +(ROOMS[room].exposure[0] * 0.5).toFixed(2) } : undefined } : undefined;
+          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: +(ROOMS[room].exposure[0] * 0.22).toFixed(2) } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
         if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.

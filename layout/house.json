@@ -129,13 +129,13 @@
     { "id": "pergola", "type": "pergola", "level": "f3", "pos": [-4.0, -3.1], "size": [3.2, 2.4, 2.8], "solid": "posts" },
     { "id": "rattan-sofa", "type": "sofa", "level": "f3", "pos": [-4.0, -3.9], "rot": 180, "size": [1.5, 0.8, 0.8], "seat": { "h": 0.43, "stand": [0, -0.75] } },
     { "id": "rattan-table", "type": "table", "level": "f3", "pos": [-2.9, -3.9], "size": [0.5, 0.5, 0.5] },
-    { "id": "lounger-w", "type": "lounger", "level": "f3", "pos": [-1.0, 2.0], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [0.7, 0], "eye": 0.62 } },
-    { "id": "lounger-e", "type": "lounger", "level": "f3", "pos": [1.0, 2.0], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [-0.7, 0], "eye": 0.62 } },
-    { "id": "lounger-table", "type": "table", "level": "f3", "pos": [0, 1.6], "size": [0.45, 0.45, 0.45] },
+    { "id": "lounger-w", "type": "lounger", "level": "f3", "pos": [-1.4, 1.55], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [0.7, 0], "eye": 0.62 } },
+    { "id": "lounger-e", "type": "lounger", "level": "f3", "pos": [0.35, 1.55], "rot": 180, "size": [0.7, 0.4, 1.95], "seat": { "h": 0.4, "stand": [-0.7, 0], "eye": 0.62 } },
+    { "id": "lounger-table", "type": "table", "level": "f3", "pos": [-0.52, 1.15], "size": [0.45, 0.45, 0.45] },
     { "id": "planter-w", "type": "planter", "level": "f3", "pos": [-5.6, 2.3], "rot": 90, "size": [2.6, 0.5, 0.45] },
     { "id": "planter-n", "type": "planter", "level": "f3", "pos": [1.0, -4.6], "size": [5.4, 0.5, 0.45] },
     { "id": "planter-hut", "type": "planter", "level": "f3", "pos": [4.0, -2.3], "rot": 90, "size": [2.6, 0.5, 0.45] },
-    { "id": "awning", "type": "awning", "level": "f3", "pos": [0, 1.95], "size": [4.6, 2.6, 3.4], "solid": "posts" }
+    { "id": "awning", "type": "awning", "level": "f3", "pos": [-1.4, 1.95], "size": [4.6, 2.6, 3.4], "solid": "posts" }
   ],
   "lights": [
     { "id": "living", "name": "客厅灯", "rooms": ["hall"], "channel": 0, "on": false,

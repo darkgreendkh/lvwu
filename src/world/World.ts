@@ -321,8 +321,9 @@ export class World {
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0));
+      const here = roomAt(feet.x, feet.y, feet.z);
       const { lerp } = THREE.MathUtils; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
-      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms) * this.circuits.eyes(roomAt(feet.x, feet.y, feet.z)), inside) / this.exposure) ** settle;
+      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms, this.circuits.lampLit(here)) * this.circuits.eyes(here), inside) / this.exposure) ** settle;
       this.view *= (lerp(open, open * EXPOSURE.window, inside) / this.view) ** settle;
       const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }

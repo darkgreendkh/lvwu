@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LIGHTS, SWITCHES, expandHouse } from '../src/layout/house';
 import { Circuits, LAMPLIGHT, LAMP_TUNING } from '../src/world/Circuit';
-import { roomAt, type RoomId } from '../src/world/rooms';
+import { exposureAt, roomAt, type RoomId } from '../src/world/rooms';
 
 const house = expandHouse();
 const walls = house.solids.filter((s) => s.kind === 'wall' || s.kind === 'wall-exterior');
@@ -94,5 +94,15 @@ describe('circuits', () => {
     c.get('living').flip(); run(c, 1);
     expect(m.emissiveIntensity).toBeGreaterThan(0); expect(other.emissiveIntensity).toBe(0);
     expect(c.eyes('hall')).toBeLessThan(dark);
+  });
+
+  it('do not burn out on a dull day, when eyes open wider', () => {
+    const c = new Circuits(house.levels);
+    // At the start: the stairs' lamps leave the hall to its daylight; corridor and bathroom are lamp-lit.
+    expect(c.lampLit('hall')).toBeCloseTo(0); expect(c.lampLit('bed')).toBe(0);
+    expect(c.lampLit('landing')).toBeCloseTo(1); expect(c.lampLit('bath')).toBeCloseTo(1);
+    const at = new THREE.Vector3(2, 3.3, -2);
+    expect(exposureAt(at, 0, 2.5, 1)).toBeLessThan(exposureAt(at, 0, 2.5) * 0.6);
+    expect(exposureAt(at, 0, 1, 1)).toBeCloseTo(exposureAt(at, 0, 1));
   });
 });

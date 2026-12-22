@@ -107,6 +107,9 @@ export class Circuits {
     return [...changed];
   }
 
+  /** 0..1: how far a room is lamp-lit rather than daylit. The stairs' lamps alone do not light up the hall. */
+  lampLit(room: RoomId): number { return Math.min(1, Math.max(0, (1 / this.eyes(room) - 1.05) / 0.1)); }
+
   /** Eyes close a little where lamps are on: the factor on the exposure there. */
   eyes(room: RoomId): number {
     let sum = 1;

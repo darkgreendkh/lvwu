@@ -2,6 +2,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
 import { furnitureSolids } from '../layout/house';
 import { treeSpots } from '../layout/trees';
+import { solidRocks } from '../layout/undergrowth';
 import type { House, Ramp, Solid } from '../layout/types';
 
 /** The physics ground covers this square, centred on the playable circle. */
@@ -77,5 +78,6 @@ export function buildColliders(physics: PhysicsWorld, house: House): void {
     if (Math.hypot(t.x - cx, t.z - cz) > GROUNDS.play.radius + 1) continue;
     physics.addCylinder({ x: t.x, y: groundHeight(t.x, t.z) + 1.5, z: t.z }, t.height * 0.025, 2);
   }
+  for (const r of solidRocks()) physics.addCylinder({ x: r.x, y: r.y + r.r * 0.3, z: r.z }, r.r, r.r);
   physics.addBoundaryWall(GROUNDS.play.radius, 20, 64, { guard: true }, cx, cz);
 }

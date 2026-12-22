@@ -1,0 +1,78 @@
+import { GROUNDS, JETTY, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
+import { chance, treeSpots } from './trees';
+
+export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
+export interface PlantSpot { kind: PlantKind; x: number; z: number; scale: number; yaw: number }
+
+const [PX, PZ] = GROUNDS.play.center;
+/** Rocks this big (radius, metres) stop the player. */
+export const SOLID_ROCK = 0.3;
+/** Radius of a rock model at scale 1. */
+export const ROCK_RADIUS = 0.5;
+
+/** Everything that grows or lies between the trees. Nothing on paths, by the house, or on the jetty. */
+export function undergrowth(): PlantSpot[] {
+  const out: PlantSpot[] = [];
+  const trees = treeSpots().filter((t) => Math.hypot(t.x - PX, t.z - PZ) < 62);
+  const treeGap = (x: number, z: number): number => trees.reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.z - z)), 99);
+  const onPath = (x: number, z: number, r: number): boolean => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => pathMask(x + a, z + b) > 0);
+  const byJetty = (x: number, z: number): boolean => x > JETTY.x0 - 1.2 && x < JETTY.x1 + 1.2 && z > JETTY.z0 - 1.5 && z < JETTY.z1 + 1;
+  const put = (kind: PlantKind, x: number, z: number, scale: number, r: number): void => {
+    if (houseDistance(x, z) < 1 + r || byJetty(x, z) || onPath(x, z, r)) return;
+    out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2 });
+  };
+
+  // A loose grid with jitter covers the woods evenly without clumps on top of each other.
+  const step = 2.1;
+  for (let i = -30; i <= 30; i++) for (let j = -30; j <= 30; j++) {
+    const x = PX + (i + chance(i, j, 1) * 0.9) * step;
+    const z = PZ + (j + chance(i, j, 2) * 0.9) * step;
+    const r = Math.hypot(x - PX, z - PZ);
+    const d = shoreDistance(x, z);
+    if (r > 60 || d < 4.6) continue;
+    const near = treeGap(x, z);
+    const pick = chance(i, j, 3);
+    const size = 0.7 + 0.7 * chance(i, j, 4);
+    // Along the edge of the walkable circle the bushes close up, so the invisible wall has a reason.
+    const edge = r > GROUNDS.play.radius - 1.5 && r < GROUNDS.play.radius + 5;
+    if (near < 0.7) continue;
+    if (edge && pick < 0.72) put(pick < 0.36 ? 'shrub-a' : 'shrub-b', x, z, size * 1.25, 0.8);
+    else if (near < 4 && houseDistance(x, z) > 7) {
+      if (pick < 0.10) put('shrub-a', x, z, size, 0.8);
+      else if (pick < 0.19) put('shrub-b', x, z, size, 0.8);
+      else if (pick < 0.52) put('fern', x, z, size, 0.4);
+      else if (pick < 0.56) put(`rock-${Math.floor(size * 7) % 3}` as PlantKind, x, z, size * 0.9, 0.7);
+      else if (pick < 0.57) put('log', x, z, size, 1.8);
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const a = chance(i, 1, 5) * Math.PI * 2;
+    // Stones along the waterline, gathered in places.
+    const crowd = 0.5 + 0.5 * Math.sin(a * 5 + 1.7);
+    if (chance(i, 2, 5) < crowd * 0.8) {
+      const [x, z] = shorePoint(a, -0.7 + 1.7 * chance(i, 3, 5));
+      put(`rock-${i % 3}` as PlantKind, x, z, 0.12 + 0.55 * chance(i, 4, 5) ** 3, 0.3);
+    }
+    // Reeds in the shallows on the far and side shores; the house keeps its open view.
+    if (i < 190 && Math.sin(a * 3 + 0.6) + 0.5 * Math.sin(a * 7) > 0.15) {
+      const [x, z] = shorePoint(a, -1.5 + 1.4 * chance(i, 5, 5));
+      if (z > 24 || Math.abs(x) > 14) put('reed', x, z, 0.7 + 0.45 * chance(i, 6, 5), 0.2);
+    }
+  }
+  for (let i = 0; i < 1500; i++) {
+    const x = PX - 40 + 80 * chance(i, 1, 6);
+    const z = PZ - 40 + 80 * chance(i, 2, 6);
+    // Each flower keeps to its own patches of meadow.
+    const kind = i % 3;
+    const patch = Math.sin(x * 0.31 + kind * 2.1) * Math.cos(z * 0.27 + kind * 1.3) + 0.3 * Math.sin((x - z) * 0.6);
+    if (patch < 0.15 || shoreDistance(x, z) < 1 || Math.hypot(x - PX, z - PZ) > 41 || treeGap(x, z) < 1.5) continue;
+    put(`flower-${kind}` as PlantKind, x, z, 0.75 + 0.5 * chance(i, 3, 6), 0.35);
+  }
+  return out;
+}
+
+/** The rocks that need a collision shape: centre on the ground and radius. */
+export function solidRocks(): { x: number; y: number; z: number; r: number }[] {
+  return undergrowth().filter((p) => p.kind.startsWith('rock') && p.scale * ROCK_RADIUS >= SOLID_ROCK && Math.hypot(p.x - PX, p.z - PZ) < GROUNDS.play.radius + 1)
+    .map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z, r: p.scale * ROCK_RADIUS * 0.9 }));
+}

@@ -1,5 +1,6 @@
 """Puts the plant pictures Blender rendered (build/plants) into the atlases the page loads. Usage: pack_plants.py cards|far"""
 import sys
+from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
 from PIL import Image
@@ -20,14 +21,22 @@ def bleed(im):
 
 
 kind = sys.argv[1]
-n, cols, rows, size = (4, 2, 2, 1024) if kind == 'cards' else (6, 3, 2, 1024)
+cards = kind == 'cards'
+n, cols, rows, size = (14, 4, 4, 1024) if cards else (30, 6, 5, 512)
+
+
+def load(job):
+    i, ch = job
+    return i, bleed(Image.open(f"build/plants/{'card' if cards else 'far'}{i}_{ch}.png").convert('RGBA'))
+
+
 for ch in ('color', 'normal'):
     sheet = np.zeros((rows * size, cols * size, 4), np.float32)
-    for i in range(n):
-        im = Image.open(f"build/plants/{'card' if kind == 'cards' else 'far'}{i}_{ch}.png").convert('RGBA')
-        x, y = (i % cols, i // cols) if kind == 'cards' else (i // 2, i % 2)
-        sheet[y * size:(y + 1) * size, x * size:(x + 1) * size] = bleed(im)
+    with ThreadPoolExecutor(6) as pool:
+        for i, im in pool.map(load, [(i, ch) for i in range(n)]):
+            x, y = i % cols, i // cols
+            sheet[y * size:(y + 1) * size, x * size:(x + 1) * size] = im
     im = Image.fromarray((sheet.clip(0, 1) * 255 + 0.5).astype(np.uint8))
-    name = f"public/assets/plants/{'cards' if kind == 'cards' else 'far'}_{ch}.webp"
-    (im if ch == 'color' else im.convert('RGB')).save(name, quality=90, method=4, exact=True)
+    name = f"public/assets/plants/{'cards' if cards else 'far'}_{ch}.webp"
+    (im if ch == 'color' else im.convert('RGB')).save(name, quality=88, method=4, exact=True)
     print(name, im.size)

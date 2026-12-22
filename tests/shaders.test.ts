@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { withFarSun } from '../src/outdoors/shared';
+import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { installToneMapping } from '../src/render/tone';
 
@@ -8,6 +8,9 @@ import { installToneMapping } from '../src/render/tone';
 describe('changes to three\'s shaders', () => {
   it('still finds the sun and shadow code', () => {
     expect(withFarSun('vAt')).toContain('farSun(vAt, getShadow(');
+    const lit = groundLit('#include <lights_fragment_begin>#include <lights_fragment_maps>', 'vAt');
+    expect(lit).toContain('farSun(vAt, getShadow(');
+    expect(lit).toContain('bakedSky(vAt)');
     expect(withDarkRooms('vAt')).toContain('getShadow( directionalShadowMap[ i ]');
     expect(withDarkRooms('vAt')).toContain('(1.0 - beyond)');
     installSoftShadows();

@@ -51,7 +51,7 @@ async function start(): Promise<void> {
 
   // Fixed pictures: a named spot, or plan1..3 = a storey cut open and seen from above (north up).
   const plan = /^plan([123])$/.exec(viewId ?? '');
-  const still = [...VIEWS, ...STILLS].find((v) => v.id === viewId);
+  let still = [...VIEWS, ...STILLS].find((v) => v.id === viewId);
   let shot: THREE.Camera = camera;
   if (plan) {
     const cut = [0.3, 3.3, 6.3][Number(plan[1]) - 1] + 2.05;
@@ -100,19 +100,22 @@ async function start(): Promise<void> {
   addEventListener('resize', resize);
   resize();
 
+  renderer.info.autoReset = false;
   let first = true;
   const frame = (dt: number): void => {
+    // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
+    renderer.info.reset();
     const active = input.active;
     if (still) {
       camera.position.set(still.feet[0], Math.max(still.feet[1], -50) + PLAYER.eyeHeight, still.feet[2]);
       camera.rotation.set(rad(still.pitch ?? 0), rad(still.yaw), 0, 'YXZ');
-      world.update(first ? 0 : dt, new THREE.Vector3(...still.feet));
+      world.update(first ? 0 : dt, new THREE.Vector3(...still.feet), camera);
       first = false;
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
       player.update(dt, input.moveInput(), input.consumeMouseDelta(), active);
-      world.update(dt, player.position);
+      world.update(dt, player.position, camera);
       physics.step(dt);
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
@@ -139,6 +142,8 @@ async function start(): Promise<void> {
     Object.assign(window, {
       __lvwu: {
         player, world, camera, go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
+        /** Moves the fixed camera of a `?view=` page without reloading. */
+        look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
         /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
         bench(n = 60): number {
           renderer.setPixelRatio(1);

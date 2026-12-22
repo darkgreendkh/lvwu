@@ -5,3 +5,4 @@ tools
 *.blend1
 assets/raw
 build
+__pycache__/

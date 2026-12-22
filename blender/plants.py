@@ -2,17 +2,26 @@
 blender -b -P blender/plants.py   -> public/assets/plants/"""
 import sys; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
 from lib import *
+from mathutils import noise
 
 OUT = path('public/assets/plants')
-# Leaves in shrub_01's picture, in 700ths from the top left; each one's stalk is at the bottom.
-LEAVES = [(308, 8, 478, 262), (142, 285, 330, 562), (498, 275, 652, 537), (520, 88, 618, 243), (403, 495, 467, 616)]
-CARD = {'broad': 0.62, 'conifer': 0.80}            # metres covered by one card picture
+# Leaves in the photos: box in fractions of the picture (from the top left) and where the stalk is.
+def _leaves(boxes, unit, stalk): return [(x0 / unit, y0 / unit, x1 / unit, y1 / unit, stalk) for x0, y0, x1, y1 in boxes]
+PHOTO = {
+    'shrub_01': _leaves([(308, 8, 478, 262), (142, 285, 330, 562), (498, 275, 652, 537), (520, 88, 618, 243)], 700, 'bottom'),
+    'tree_small_02': _leaves([(35, 30, 118, 88), (18, 108, 108, 170), (36, 190, 125, 245), (145, 245, 245, 302), (158, 320, 250, 375), (45, 432, 135, 490), (170, 525, 268, 585), (158, 450, 250, 512)], 600, 'right'),
+    'celandine_01': _leaves([(168, 440, 247, 522), (273, 486, 339, 554), (38, 495, 115, 575)], 600, 'bottom'),
+}
+FILES = {'shrub_01': 'shrub_01_%s_2k.jpg', 'tree_small_02': 'tree_small_02_leaves_%s_2k.jpg', 'celandine_01': 'celandine_01_%s_2k.jpg'}
+SHEET = 4        # card pictures per row and column of the atlas
+FAR = (6, 5)     # columns and rows of the far-tree atlas
+PICTURE = 14.6   # metres shown by a far-tree picture; its bottom edge lies 0.15 m below ground
 
 
 # ------------------------------------------------------------- twig cards
 
-def leaf_material(kind):
-    m = bpy.data.materials.new(f'twig-{kind}'); m.use_nodes = True
+def leaf_material(kind, photo):
+    m = bpy.data.materials.new(f'twig-{kind}-{photo}'); m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links
     n.remove(n['Principled BSDF'])
     e, out = n.new('ShaderNodeEmission'), n['Material Output']
@@ -27,7 +36,7 @@ def leaf_material(kind):
         flip.inputs[3].default_value = 1
     uv = n.new('ShaderNodeUVMap'); uv.uv_map = 'UVMap'
     c, a = n.new('ShaderNodeTexImage'), n.new('ShaderNodeTexImage')
-    c.image, a.image = image(path('assets/raw/shrub_01/shrub_01_diff_2k.jpg')), image(path('assets/raw/shrub_01/shrub_01_alpha_2k.jpg'), True)
+    c.image, a.image = image(path('assets/raw', photo, FILES[photo] % 'diff')), image(path('assets/raw', photo, FILES[photo] % 'alpha'), True)
     l.new(uv.outputs[0], c.inputs[0]); l.new(uv.outputs[0], a.inputs[0])
     # Alpha channel of the vertex colour: 1 = photo leaf, 0 = plain colour (stems, needles).
     mix = n.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1
@@ -48,22 +57,22 @@ def leaf_material(kind):
 
 class Twig:
     """Collects quads in picture space: x right, y up the twig, z toward the viewer."""
-    def __init__(self): self.v, self.f, self.uv, self.c = [], [], [], []
+    def __init__(self, photo='shrub_01'): self.v, self.f, self.uv, self.c, self.photo = [], [], [], [], photo
 
     def quad(self, pts, uvs, color):
         i = len(self.v); self.v += [tuple(p) for p in pts]; self.f.append((i, i + 1, i + 2, i + 3)); self.uv += uvs; self.c += [color] * 4
 
-    def leaf(self, base, direction, size, r, shade):
-        x0, y0, x1, y1 = LEAVES[r.choice((0, 1, 2, 3))]
+    def leaf(self, base, direction, size, r, shade, hue=(1, 1, 1)):
+        x0, y0, x1, y1, stalk = r.choice(PHOTO[self.photo])
         d = Vector(direction).normalized()
         side = d.cross(Vector((0, 0, 1))).normalized()
         n = side.cross(d)
-        w = size * (x1 - x0) / (y1 - y0)
+        w = size * ((x1 - x0) / (y1 - y0) if stalk == 'bottom' else (y1 - y0) / (x1 - x0))
         tint = shade * r.uniform(0.8, 1.15)
-        col = (tint * r.uniform(0.85, 1.1), tint, tint * r.uniform(0.75, 1.0), 1)
+        col = (tint * r.uniform(0.85, 1.1) * hue[0], tint * hue[1], tint * r.uniform(0.75, 1.0) * hue[2], 1)
         fold, droop = r.uniform(0.15, 0.5), r.uniform(0.1, 0.45)
         at = lambda u, t: Vector(base) + d * size * t + side * w * (u - 0.5) + n * (abs(u - 0.5) * w * fold * 2 - droop * size * t * t)
-        tex = lambda u, t: ((x0 + (x1 - x0) * u) / 700, 1 - (y1 + (y0 - y1) * t) / 700)
+        tex = (lambda u, t: (x0 + (x1 - x0) * u, 1 - (y1 + (y0 - y1) * t))) if stalk == 'bottom' else (lambda u, t: (x1 + (x0 - x1) * t, 1 - (y0 + (y1 - y0) * u)))
         for u0 in (0, 0.5):
             for k in range(4):
                 q = ((u0, k / 4), (u0 + 0.5, k / 4), (u0 + 0.5, (k + 1) / 4), (u0, (k + 1) / 4))
@@ -85,27 +94,26 @@ class Twig:
         return ob
 
 
-def broad_twig(seed):
-    r, t, s = random.Random(seed), Twig(), CARD['broad']
-    wood = (0.10, 0.075, 0.05)
+def broad_twig(seed, photo='shrub_01', leaf=(0.058, 0.09), size=0.62, spread=1.0, wood=(0.10, 0.075, 0.05), tint=(1, 1, 1), droop=0.0):
+    r, t, s = random.Random(seed), Twig(photo), size
 
     def shoot(base, ang, length, n, depth):
         p, a = Vector(base), ang
         step = length / n
         for i in range(n):
-            a += r.uniform(-0.12, 0.12) - (a) * 0.05
+            a += r.uniform(-0.12, 0.12) - a * 0.05
             q = p + Vector((math.sin(a), math.cos(a), r.uniform(-0.05, 0.12))) * step
             k = 1 - i / n
             t.stick(p, q, 0.0032 * (0.4 + k) * depth, 0.0032 * (0.4 + k * 0.9) * depth, wood)
             side = 1 if i % 2 else -1
             if i > 0 or depth < 2:
-                la = a + side * r.uniform(0.7, 1.25)
-                t.leaf(q, (math.sin(la), math.cos(la), r.uniform(-0.25, 0.5)), r.uniform(0.058, 0.09), r, 0.72 + 0.35 * r.random())
-            if depth == 2 and 0 < i < n - 1: shoot(q, a + side * r.uniform(0.55, 0.95), length * (0.34 + 0.22 * k), max(3, int(n * 0.45)), 1)
+                la = a + side * r.uniform(0.7, 1.25) * (1 + droop)
+                t.leaf(q, (math.sin(la), math.cos(la), r.uniform(-0.25, 0.5)), r.uniform(*leaf), r, 0.72 + 0.35 * r.random(), tint)
+            if depth == 2 and 0 < i < n - 1: shoot(q, a + side * r.uniform(0.55, 0.95) * spread, length * (0.34 + 0.22 * k), max(3, int(n * 0.45)), 1)
             p = q
-        for d in (-0.35, 0.05, 0.4): t.leaf(p, (math.sin(a + d), math.cos(a + d), r.uniform(0, 0.4)), r.uniform(0.055, 0.085), r, 0.95)
-    shoot((0, 0.004, 0), r.uniform(-0.08, 0.08), s * 0.70, 12, 2)
-    return t.object()
+        for d in (-0.35, 0.05, 0.4): t.leaf(p, (math.sin(a + d), math.cos(a + d), r.uniform(0, 0.4)), r.uniform(*leaf) * 0.95, r, 0.95, tint)
+    shoot((0, 0.004, 0), r.uniform(-0.08, 0.08), s * 0.72, 12, 2)
+    return t
 
 
 def needle_twig(seed):
@@ -130,8 +138,113 @@ def needle_twig(seed):
             if depth and i > 1 and i % 2 == 0 and i < n - 3: 
                 for side in (-1, 1): shoot(q, a + side * r.uniform(0.75, 1.0), length * (0.10 + 0.36 * k) * r.uniform(0.85, 1.1), depth - 1)
             p = q
-    shoot((0, 0.004, 0), 0, CARD['conifer'] * 0.96, 1)
-    return t.object()
+    shoot((0, 0.004, 0), 0, 0.80 * 0.96, 1)
+    return t
+
+
+def pine_twig(seed):
+    """Bottle-brush shoots of long paired needles."""
+    r, t = random.Random(seed), Twig()
+
+    def brush(base, ang, length):
+        p, a = Vector(base), ang
+        n = int(length / 0.012)
+        for i in range(n):
+            a += r.uniform(-0.03, 0.03)
+            q = p + Vector((math.sin(a), math.cos(a), 0)) * length / n
+            k = i / n
+            t.stick(p, q, 0.0045 - 0.002 * k, 0.0044 - 0.002 * k, (0.16, 0.10, 0.055))
+            if k > 0.25:
+                for _ in range(16):
+                    na = a + r.uniform(-1.15, 1.15) * (1.1 - 0.5 * k)
+                    ln = r.uniform(0.07, 0.11)
+                    g = r.uniform(0.7, 1.3)
+                    t.stick(p, p + Vector((math.sin(na), math.cos(na), r.uniform(-0.3, 0.8))) * ln, 0.0012, 0.0006, (0.075 * g, 0.115 * g, 0.04 * g))
+            p = q
+        return p
+    brush((0, 0.004, 0), 0, 0.62)
+    for y, a, l in ((0.14, 0.75, 0.36), (0.17, -0.7, 0.38), (0.30, 0.6, 0.30), (0.33, -0.62, 0.28)): brush((0, y, 0), a + r.uniform(-0.1, 0.1), l)
+    return t
+
+
+def fern_frond(seed):
+    """Triangular frond; clear gaps between the side leaves, each cut into small lobes."""
+    r, t = random.Random(seed), Twig()
+    n = 19
+    green = lambda g: (0.085 * g, 0.155 * g, 0.035 * g)
+    bend = lambda k: 0.05 * math.sin(k * 2.4)
+    for i in range(n * 2):
+        k0, k1 = i / n / 2, (i + 1) / n / 2
+        t.stick((bend(k0), 0.79 * k0, 0), (bend(k1), 0.79 * k1, 0), 0.0045 * (1 - k0) + 0.001, 0.0045 * (1 - k1) + 0.001, (0.14, 0.13, 0.05))
+    for i in range(n):
+        k = 0.16 + 0.82 * (i / n) ** 0.92
+        ln = 0.27 * min(1, (k - 0.06) * 5) * (1 - k) ** 0.75 + 0.012
+        for side in (-1, 1):
+            y = 0.79 * k + (0.008 if side > 0 else 0)
+            a = side * (1.32 - 0.55 * k) + r.uniform(-0.05, 0.05)
+            m = max(4, int(ln / 0.0125))
+            tip = Vector((bend(k), y, 0))
+            for j in range(m):
+                u = (j + 1) / m
+                c = Vector((bend(k), y, 0)) + Vector((math.sin(a), math.cos(a) + 0.18 * u, 0)) * ln * u
+                w = 0.019 * (1 - u) ** 0.7 * (0.35 + 0.65 * min(1, ln * 6)) + 0.003
+                for s2 in (-1, 1):
+                    la = a + s2 * 1.0
+                    t.stick(c, c + Vector((math.sin(la), math.cos(la), r.uniform(0, 0.5))) * w, 0.0052, 0.0024, green(r.uniform(0.8, 1.2)))
+                t.stick(tip, c, 0.0016, 0.0013, (0.10, 0.13, 0.04)); tip = c
+    return t
+
+
+def flower_heads():
+    """Four heads: two photographed buttercups, a daisy, a lilac scabious. Bottom middle: plain stem green."""
+    r, t = random.Random(4), Twig('celandine_01')
+    for k, (cx, cy) in enumerate(((0.25, 0.75), (0.75, 0.75))):
+        x0, y0, x1, y1, _ = PHOTO['celandine_01'][k]
+        t.quad([Vector((cx + sx * 0.2, cy + sy * 0.2, 0)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(x0, 1 - y1), (x1, 1 - y1), (x1, 1 - y0), (x0, 1 - y0)], (1.25, 1.2, 1, 1))
+    def ring(cx, cy, n, r0, r1, w, color, z):
+        for i in range(n):
+            a = 2 * math.pi * (i + r.uniform(-0.2, 0.2)) / n
+            d, s = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+            g = r.uniform(0.85, 1.05); c = (*[v * g for v in color], 0)
+            at = Vector((cx, cy, z))
+            t.quad([at + d * r0 - s * w * 0.4, at + d * r0 + s * w * 0.4, at + d * r1 * 0.75 + s * w, at + d * r1 * 0.75 - s * w], [(0, 0)] * 4, c)
+            t.quad([at + d * r1 * 0.75 - s * w, at + d * r1 * 0.75 + s * w, at + d * r1 + s * w * 0.45, at + d * r1 - s * w * 0.45], [(0, 0)] * 4, c)
+    ring(0.25, 0.27, 21, 0.03, 0.19, 0.017, (0.86, 0.86, 0.82), 0)
+    ring(0.25, 0.27, 14, 0.0, 0.055, 0.011, (0.80, 0.52, 0.04), 0.01)
+    ring(0.75, 0.27, 17, 0.05, 0.19, 0.026, (0.42, 0.30, 0.66), 0)
+    ring(0.75, 0.27, 13, 0.0, 0.11, 0.018, (0.55, 0.42, 0.76), 0.01)
+    t.stick((0.4, 0.03, 0), (0.6, 0.03, 0), 0.03, 0.03, (0.11, 0.17, 0.045))
+    return t
+
+
+def reed_clump(seed):
+    """1.7 m of reeds and a few bulrushes, seen from the side."""
+    r, t = random.Random(seed), Twig()
+    for i in range(46):
+        x = r.gauss(0, 0.17); h = r.uniform(0.7, 1.55); lean = x * 0.55 + r.uniform(-0.12, 0.12)
+        g = r.uniform(0.75, 1.2); c = (0.12 * g, 0.175 * g, 0.045 * g) if r.random() > 0.18 else (0.36 * g, 0.29 * g, 0.13 * g)
+        p = Vector((x, 0, 0)); w = r.uniform(0.006, 0.0095); bend = r.uniform(0.2, 1.0)
+        for k in range(7):
+            u = (k + 1) / 7
+            q = Vector((x + lean * u * u * (1 + bend * u), h * u * (1 - 0.10 * bend * u * u), r.uniform(0, 0.1)))
+            t.stick(p, q, w * (1 - 0.9 * (k / 7) ** 2), w * (1 - 0.9 * u ** 2), tuple(v * (0.55 + 0.45 * u) for v in c)); p = q
+    for i in range(6):
+        x = r.gauss(0, 0.15); h = r.uniform(1.15, 1.6); lean = x * 0.3
+        t.stick((x, 0, 0.12), (x + lean, h, 0.12), 0.004, 0.0035, (0.16, 0.19, 0.07))
+        t.stick((x + lean * 0.88, h * 0.86, 0.13), (x + lean * 0.97, h * 0.96, 0.13), 0.013, 0.012, (0.10, 0.052, 0.022))
+    return t
+
+
+# tile -> what it shows and how many metres of it
+CARDS = [
+    (lambda: broad_twig(3), 0.62), (lambda: broad_twig(8), 0.62),
+    (lambda: broad_twig(21, 'tree_small_02', (0.075, 0.105), 0.66, 1.05), 0.66), (lambda: broad_twig(26, 'tree_small_02', (0.075, 0.105), 0.66, 1.05), 0.66),
+    (lambda: broad_twig(31, 'shrub_01', (0.036, 0.055), 0.56, 0.75, (0.07, 0.05, 0.04), (1.12, 1.05, 0.8), 0.3), 0.56), (lambda: broad_twig(37, 'shrub_01', (0.036, 0.055), 0.56, 0.75, (0.07, 0.05, 0.04), (1.12, 1.05, 0.8), 0.3), 0.56),
+    (lambda: needle_twig(2), 0.80), (lambda: needle_twig(5), 0.80),
+    (lambda: pine_twig(1), 0.74), (lambda: pine_twig(6), 0.74),
+    (lambda: fern_frond(1), 0.82), (flower_heads, 1.0), (lambda: reed_clump(5), 1.7), (lambda: reed_clump(9), 1.7),
+]
+TILES = {'oak': (0, 1), 'beech': (2, 3), 'birch': (4, 5), 'spruce': (6, 7), 'pine': (8, 9), 'fern': (10, 10), 'flower': (11, 11), 'reed': (12, 13)}
 
 
 def ortho(size, height, res, frame=None):
@@ -154,14 +267,15 @@ def shoot_picture(file, raw=False):
     bpy.ops.render.render(write_still=True)
 
 
-def make_cards():
+def make_cards(only=()):
     os.makedirs(path('build/plants'), exist_ok=True)
-    mats = {k: leaf_material(k) for k in ('color', 'normal')}
-    for i, (kind, seed) in enumerate((('broad', 3), ('broad', 8), ('conifer', 2), ('conifer', 5))):
-        ob = broad_twig(seed) if kind == 'broad' else needle_twig(seed)
-        c = ortho(CARD[kind], 0, 1024); c.location = (0, CARD[kind] / 2, 3)
-        for k in mats:
-            ob.data.materials.clear(); ob.data.materials.append(mats[k])
+    bpy.context.scene.cycles.samples = 32
+    for i, (make, size) in enumerate(CARDS):
+        if only and str(i) not in only: continue
+        twig = make(); ob = twig.object()
+        c = ortho(size, 0, 1024); c.location = (size / 2 if make is flower_heads else 0, size / 2, 3)
+        for k in ('color', 'normal'):
+            ob.data.materials.clear(); ob.data.materials.append(leaf_material(k, twig.photo))
             shoot_picture(f'card{i}_{k}.png', raw=k == 'normal')
         bpy.data.objects.remove(ob, do_unlink=True); bpy.data.objects.remove(c, do_unlink=True)
 
@@ -172,7 +286,7 @@ class Mesh:
     def __init__(self): self.v, self.n, self.uv, self.c, self.f = [], [], [], [], []
 
 
-def bough(mesh, pts, radii, segs, sway):
+def bough(mesh, pts, radii, segs, sway, kind=0.5):
     """Bark tube; v runs up the branch."""
     pts = [Vector(p) for p in pts]
     base = len(mesh.v); length = 0
@@ -185,20 +299,19 @@ def bough(mesh, pts, radii, segs, sway):
         for k in range(segs + 1):
             a = 2 * math.pi * k / segs
             n = side * math.cos(a) + up * math.sin(a)
-            mesh.v.append(p + n * radii[i]); mesh.n.append(n); mesh.uv.append((turns * 0.5 * k / segs, length)); mesh.c.append((sway(p), 0.5, 1))
+            mesh.v.append(p + n * radii[i]); mesh.n.append(n); mesh.uv.append((turns * 0.5 * k / segs, length)); mesh.c.append((sway(p), kind, 1))
     for i in range(len(pts) - 1):
         for k in range(segs):
             a = base + i * (segs + 1) + k
             mesh.f.append((a, a + 1, a + segs + 2, a + segs + 1))
 
 
-def card(mesh, at, along, normal, size, tile, centre, crown, r, sway):
+def card(mesh, at, along, normal, size, tile, centre, crown, r, sway, rows=2, curl=None):
     """One bent twig picture. Shading normals lean outward from the crown so the tree reads as a volume."""
     along = along.normalized(); side = along.cross(normal).normalized(); normal = side.cross(along)
     base = len(mesh.v)
-    u0, v0 = (tile % 2) * 0.5, 0.5 - (tile // 2) * 0.5
-    curl, hue = r.uniform(0.1, 0.35), r.random()
-    rows = 2
+    u0, v0 = (tile % SHEET) / SHEET, 1 - (tile // SHEET + 1) / SHEET
+    curl, hue = r.uniform(0.1, 0.35) if curl is None else curl, r.random()
     for j in range(rows + 1):
         t = j / rows
         for i in (0, 1):
@@ -206,69 +319,69 @@ def card(mesh, at, along, normal, size, tile, centre, crown, r, sway):
             out = Vector(((p.x - centre.x) / crown.x, (p.y - centre.y) / crown.y, (p.z - centre.z) / crown.z))
             depth = min(1, out.length)
             n = (out.normalized() * 0.75 + normal * 0.45 + Vector((0, 0.15, 0))).normalized()
-            mesh.v.append(p); mesh.n.append(n); mesh.uv.append((u0 + 0.004 + 0.492 * i, v0 + 0.004 + 0.492 * t))
+            mesh.v.append(p); mesh.n.append(n); mesh.uv.append((u0 + (0.008 + 0.984 * i) / SHEET, v0 + (0.008 + 0.984 * t) / SHEET))
             mesh.c.append((sway(p) * (0.7 + 0.3 * t), hue, 0.25 + 0.75 * depth ** 1.6))
     for j in range(rows):
         a = base + j * 2
         mesh.f.append((a, a + 1, a + 3, a + 2))
 
 
-def broad_tree(seed, height=10.0, spread=3.4, lod=0):
+def broad_tree(seed, height, spread, lod, tiles, base=0.24, trunk=0.155, leaf=1.0, rise=0.28, droop=0.0, lumpy=0.35, boughs=30, bark_kind=0.5):
+    """Trunk, spiralling boughs whose reach follows the crown's outline, twigs, cards. `lumpy` breaks the outline into masses."""
     r = random.Random(seed)
-    bark, leaf = Mesh(), Mesh()
-    centre, crown = Vector((0, height * 0.60, 0)), Vector((spread, height * 0.42, spread))
+    bark, leaves = Mesh(), Mesh()
+    mid = (base * 0.8 + 1) / 2
+    centre, crown = Vector((0, height * mid, 0)), Vector((spread, height * (1 - mid) * 1.05, spread))
     sway = lambda p: min(1, max(0, (p.y - 1) / height)) ** 1.5
-    lean = Vector((r.uniform(-0.3, 0.3), 0, r.uniform(-0.3, 0.3)))
-    spine = [Vector((lean.x * t * t * 2 + 0.10 * math.sin(t * 5 + seed), height * 0.93 * t - 0.25 * (t == 0), lean.z * t * t * 2 + 0.10 * math.cos(t * 4 + seed))) for t in np.linspace(0, 1, 13)]
-    rad = [0.155 * (1 - t) ** 0.75 + 0.012 + (0.07 * (1 - t * 12) if t < 1 / 12 else 0) for t in np.linspace(0, 1, 13)]
-    bough(bark, spine, rad, 12 if lod == 0 else 6, sway)
+    lean = Vector((r.uniform(-0.4, 0.4), 0, r.uniform(-0.4, 0.4)))
+    spine = [Vector((lean.x * t * t * 2 + 0.12 * math.sin(t * 5 + seed), height * 0.93 * t - 0.25 * (t == 0), lean.z * t * t * 2 + 0.12 * math.cos(t * 4 + seed))) for t in np.linspace(0, 1, 13)]
+    rad = [trunk * (1 - t) ** 0.75 + 0.012 + (trunk * 0.45 * (1 - t * 12) if t < 1 / 12 else 0) for t in np.linspace(0, 1, 13)]
+    bough(bark, spine, rad, 12 if lod == 0 else 6, sway, bark_kind)
     at = lambda t: spine[min(11, int(t * 12))].lerp(spine[min(12, int(t * 12) + 1)], t * 12 - int(t * 12))
-    n1 = 30
-    for i in range(n1):
-        t = 0.24 + 0.74 * (i + r.random() * 0.6) / n1
+    for i in range(boughs):
+        t = base + (0.98 - base) * (i + r.random() * 0.6) / boughs
         a = i * 2.399 + r.uniform(-0.35, 0.35)
         p0 = at(min(t, 0.99))
-        k = (p0.y - (centre.y - crown.y)) / (2 * crown.y)
-        reach = spread * max(0.18, math.sin(math.pi * min(0.97, max(0.10, k)) ** 0.85)) * r.uniform(0.78, 1.12)
-        rise = 0.28 + 0.9 * k
+        k = (t - base) / (1 - base)
+        mass = 1 + lumpy * noise.noise(Vector((math.cos(a) * 1.3 + seed, k * 3.1, math.sin(a) * 1.3))) * 2
+        reach = spread * max(0.18, math.sin(math.pi * min(0.97, max(0.10, k)) ** 0.85)) * r.uniform(0.85, 1.1) * mass
         pts, p = [], p0.copy()
-        d = Vector((math.cos(a), rise, math.sin(a))).normalized()
-        steps = 7
+        d = Vector((math.cos(a), rise + 0.9 * k, math.sin(a))).normalized()
+        steps = 6
         for j in range(steps + 1):
             pts.append(p.copy())
-            d = (d + Vector((r.uniform(-0.16, 0.16), 0.05 - 0.10 * (j / steps) * (1 - k), r.uniform(-0.16, 0.16)))).normalized()
+            d = (d + Vector((r.uniform(-0.16, 0.16), 0.05 - (0.10 + droop * 0.25) * (j / steps) * (1.2 - k), r.uniform(-0.16, 0.16)))).normalized()
             p += d * reach / steps
-        r0 = (0.055 * (1 - t) + 0.016) * (0.7 + 0.3 * reach / spread)
-        if lod == 0 or i % 2 == 0: bough(bark, pts, [r0 * (1 - 0.85 * j / steps) for j in range(steps + 1)], 7 if lod == 0 else 4, sway)
-        n2 = 9
+        r0 = (trunk * 0.35 * (1 - t) + 0.014) * (0.7 + 0.3 * reach / spread)
+        if lod == 0 or i % 2 == 0: bough(bark, pts, [r0 * (1 - 0.85 * j / steps) for j in range(steps + 1)], 6 if lod == 0 else 4, sway, bark_kind if bark_kind > 0.7 and k < 0.3 else 0.5)
+        n2 = max(4, round(9 * min(1.15, reach / spread)))
         for j in range(n2):
             tt = 0.28 + 0.72 * (j + r.random() * 0.5) / n2
             q = min(steps - 1, int(tt * steps)); b0 = pts[q].lerp(pts[q + 1], tt * steps - q)
             main = (pts[q + 1] - pts[q]).normalized()
-            s = 1 if j % 2 else -1
-            sd = main.cross(Vector((0, 1, 0))).normalized() * s
-            d2 = (main * r.uniform(0.35, 0.9) + sd * r.uniform(0.6, 1.0) + Vector((0, r.uniform(-0.15, 0.55), 0))).normalized()
+            sd = main.cross(Vector((0, 1, 0))).normalized() * (1 if j % 2 else -1)
+            d2 = (main * r.uniform(0.35, 0.9) + sd * r.uniform(0.6, 1.0) + Vector((0, r.uniform(-0.15, 0.55) - droop, 0))).normalized()
             l2 = (0.35 + 0.75 * (1 - tt)) * reach * 0.42 + 0.25
             tip = [b0]
-            for m in range(3): tip.append(tip[-1] + (d2 + Vector((r.uniform(-0.2, 0.2), r.uniform(-0.12, 0.2) - 0.05 * m, r.uniform(-0.2, 0.2)))).normalized() * l2 / 3)
-            if lod == 0: bough(bark, tip, [0.011, 0.008, 0.005, 0.002], 4, sway)
-            nc = 11 if lod == 0 else 4
+            for m in range(3): tip.append(tip[-1] + (d2 + Vector((r.uniform(-0.2, 0.2), r.uniform(-0.12, 0.2) - (0.05 + droop * 0.4) * m, r.uniform(-0.2, 0.2)))).normalized() * l2 / 3)
+            if lod == 0: bough(bark, tip, [0.011, 0.008, 0.005, 0.002], 3, sway)
+            nc = 10 if lod == 0 else 4
             for m in range(nc):
                 u = (m + r.random()) / nc
                 g = min(2, int(u * 3)); c0 = tip[g].lerp(tip[g + 1], u * 3 - g)
-                along = (d2 * r.uniform(0.3, 1.0) + Vector((r.uniform(-0.9, 0.9), r.uniform(-0.45, 0.6), r.uniform(-0.9, 0.9)))).normalized()
+                along = (d2 * r.uniform(0.3, 1.0) + Vector((r.uniform(-0.9, 0.9), r.uniform(-0.45, 0.6) - droop * 1.3, r.uniform(-0.9, 0.9)))).normalized()
                 nrm = (Vector((r.uniform(-0.6, 0.6), 1.0, r.uniform(-0.6, 0.6))) + (c0 - centre).normalized() * 0.5).normalized()
-                card(leaf, c0, along, nrm, r.uniform(0.44, 0.66) * (1 if lod == 0 else 1.62), r.randrange(2), centre, crown, r, sway)
-    return bark, leaf
+                card(leaves, c0, along, nrm, leaf * r.uniform(0.44, 0.66) * (1 if lod == 0 else 1.62), tiles[r.randrange(2)], centre, crown, r, sway)
+    return bark, leaves
 
 
-def conifer(seed, height=12.0, spread=2.1, lod=0):
+def spruce(seed, height, spread, lod, tiles, tidy=1.0):
     r = random.Random(seed)
     bark, leaf = Mesh(), Mesh()
     centre, crown = Vector((0, height * 0.42, 0)), Vector((spread, height * 0.6, spread))
     sway = lambda p: min(1, max(0, (p.y - 1) / height)) ** 1.6
     spine = [Vector((0.05 * math.sin(t * 4 + seed), height * t - 0.25 * (t == 0), 0.05 * math.cos(t * 3 + seed))) for t in np.linspace(0, 1, 11)]
-    bough(bark, spine, [0.15 * (1 - t) ** 0.9 + 0.008 for t in np.linspace(0, 1, 11)], 10 if lod == 0 else 5, sway)
+    bough(bark, spine, [0.15 * (1 - t) ** 0.9 + 0.008 for t in np.linspace(0, 1, 11)], 10 if lod == 0 else 5, sway, 0.3)
     whorls = 34
     for w in range(whorls):
         t = 0.10 + 0.885 * (w / whorls)
@@ -277,12 +390,14 @@ def conifer(seed, height=12.0, spread=2.1, lod=0):
         n = 6 if t < 0.8 else 5
         for i in range(n):
             a = w * 1.1 + i * 2 * math.pi / n + r.uniform(-0.25, 0.25)
-            reach = reach0 * r.uniform(0.75, 1.12)
+            # Gaps and overlong branches: no two sides alike.
+            reach = reach0 * r.uniform(1 - 0.32 * tidy, 1.12) * (1 + 0.22 * tidy * noise.noise(Vector((math.cos(a) + seed, t * 6, math.sin(a)))) * 2)
+            if r.random() < 0.05 * tidy: continue
             pts = []
             for j in range(5):
                 q = j / 4
                 pts.append(Vector((math.cos(a) * reach * q, y + r.uniform(-0.05, 0.05) - reach * (0.36 * q - 0.24 * q * q) * (1.2 - t) + 0.32 * reach * q * t, math.sin(a) * reach * q)))
-            if lod == 0 and reach > 0.5: bough(bark, pts, [0.022 * (1 - 0.8 * j / 4) * (1.1 - t) + 0.004 for j in range(5)], 4, sway)
+            if lod == 0 and reach > 0.5: bough(bark, pts, [0.022 * (1 - 0.8 * j / 4) * (1.1 - t) + 0.004 for j in range(5)], 3, sway, 0.3)
             nc = max(2, int(reach / (0.17 if lod == 0 else 0.42)))
             for m in range(nc):
                 u = (m + 0.7) / nc
@@ -291,8 +406,142 @@ def conifer(seed, height=12.0, spread=2.1, lod=0):
                 sd = Vector((-math.sin(a), 0, math.cos(a))) * (1 if m % 2 else -1)
                 along = main * (1.0 if m == nc - 1 else r.uniform(0.6, 0.95)) + sd * (0 if m == nc - 1 else r.uniform(0.45, 0.95)) + Vector((0, r.uniform(-0.32, 0.04), 0))
                 size = (0.42 + 0.34 * min(1, reach)) * r.uniform(0.85, 1.1) * (1 if lod == 0 else 1.5)
-                card(leaf, c0, along, Vector((r.uniform(-0.3, 0.3), 1, r.uniform(-0.3, 0.3))), size, 2 + r.randrange(2), centre, crown, r, sway)
+                card(leaf, c0, along, Vector((r.uniform(-0.3, 0.3), 1, r.uniform(-0.3, 0.3))), size, tiles[r.randrange(2)], centre, crown, r, sway)
     return bark, leaf
+
+
+def pine(seed, height, spread, lod, tiles):
+    """Tall bare reddish trunk; needles in cushions at the ends of crooked boughs."""
+    r = random.Random(seed)
+    bark, leaf = Mesh(), Mesh()
+    base = r.uniform(0.40, 0.52)
+    centre, crown = Vector((0, height * (base + 1) / 2, 0)), Vector((spread, height * (1 - base) * 0.6, spread))
+    sway = lambda p: min(1, max(0, (p.y - 1) / height)) ** 1.6
+    bend = r.uniform(0, 6.28)
+    spine = [Vector((0.35 * math.cos(bend) * math.sin(t * 2.6), height * 0.96 * t - 0.25 * (t == 0), 0.35 * math.sin(bend) * math.sin(t * 2.6))) for t in np.linspace(0, 1, 13)]
+    bough(bark, spine, [0.17 * (1 - t) ** 0.7 + 0.012 + (0.06 * (1 - t * 12) if t < 1 / 12 else 0) for t in np.linspace(0, 1, 13)], 12 if lod == 0 else 6, sway, 0.0)
+    at = lambda t: spine[min(11, int(t * 12))].lerp(spine[min(12, int(t * 12) + 1)], t * 12 - int(t * 12))
+    def cushion(p, out, size):
+        for m in range(11 if lod == 0 else 4):
+            d = (out * r.uniform(0.1, 0.9) + Vector((r.uniform(-1, 1), r.uniform(0.0, 1.0), r.uniform(-1, 1)))).normalized()
+            card(leaf, p + Vector((r.uniform(-.2, .2), r.uniform(-.08, .12), r.uniform(-.2, .2))) * size, d, Vector((r.uniform(-0.6, 0.6), 1, r.uniform(-0.6, 0.6))), size * r.uniform(0.5, 0.72) * (1 if lod == 0 else 1.6), tiles[r.randrange(2)], centre, crown, r, sway, curl=0.05)
+    for i in range(4):          # dead stubs below the crown
+        t = r.uniform(0.2, base); a = r.uniform(0, 6.28); p = at(t); l = r.uniform(0.3, 0.8)
+        if lod == 0: bough(bark, [p, p + Vector((math.cos(a) * l, -0.05 * l, math.sin(a) * l))], [0.018, 0.006], 4, sway, 0.4)
+    n1 = 19
+    for i in range(n1):
+        t = base + (0.97 - base) * (i + r.random() * 0.7) / n1
+        k = (t - base) / (1 - base)
+        a = i * 2.399 + r.uniform(-0.5, 0.5)
+        reach = spread * (1 - k ** 1.8 * 0.75) * r.uniform(0.6, 1.1)
+        p, d, pts = at(t), Vector((math.cos(a), r.uniform(-0.05, 0.25) + 0.7 * k, math.sin(a))).normalized(), []
+        for j in range(6):
+            pts.append(p.copy()); d = (d + Vector((r.uniform(-.25, .25), r.uniform(-.1, .24), r.uniform(-.25, .25)))).normalized(); p += d * reach / 5
+        if lod == 0 or i % 2 == 0: bough(bark, pts, [(0.045 * (1 - t) + 0.02) * (1 - 0.8 * j / 5) for j in range(6)], 6 if lod == 0 else 4, sway, 0.1)
+        cushion(pts[-1], d, 1.0)
+        for j in (2, 3, 4):
+            for s in (-1, 1):
+                sd = d.cross(Vector((0, 1, 0))).normalized() * s
+                q = pts[j] + (sd * r.uniform(0.35, 0.75) + Vector((0, r.uniform(0.02, 0.3), 0)) + d * 0.2) * (0.5 + 0.5 * reach / spread)
+                if lod == 0: bough(bark, [pts[j], pts[j].lerp(q, 0.5) + Vector((0, -0.03, 0)), q], [0.013, 0.009, 0.004], 3, sway, 0.2)
+                cushion(q, (sd + d * 0.4).normalized(), 0.85)
+    return bark, leaf
+
+
+# ------------------------------------------------------------- low plants, stones, a fallen trunk
+
+def shrub(seed, tiles, height=1.25, spread=0.85):
+    r = random.Random(seed)
+    bark, leaf = Mesh(), Mesh()
+    centre, crown = Vector((0, height * 0.45, 0)), Vector((spread, height * 0.6, spread))
+    sway = lambda p: 0.10 * max(0, p.y)
+    for i in range(13):
+        a, out = i * 2.399, math.sqrt((i + 0.5) / 13)
+        tip = Vector((math.cos(a) * spread * out, height * (1.0 - 0.55 * out * out) * r.uniform(0.8, 1.1), math.sin(a) * spread * out))
+        pts = [Vector((math.cos(a) * 0.07, -0.05, math.sin(a) * 0.07)), Vector((tip.x * 0.4, tip.y * 0.5, tip.z * 0.4)), tip]
+        bough(bark, pts, [0.013, 0.009, 0.003], 3, sway)
+        for m in range(8):
+            u = 0.25 + 0.75 * (m + r.random()) / 8
+            c0 = pts[0].lerp(pts[1], u * 2) if u < 0.5 else pts[1].lerp(pts[2], u * 2 - 1)
+            d = ((c0 - Vector((0, height * 0.2, 0))).normalized() * 0.7 + Vector((r.uniform(-0.8, 0.8), r.uniform(-0.2, 0.7), r.uniform(-0.8, 0.8)))).normalized()
+            card(leaf, c0, d, Vector((r.uniform(-0.6, 0.6), 1, r.uniform(-0.6, 0.6))), r.uniform(0.34, 0.5), tiles[r.randrange(2)], centre, crown, r, sway)
+    return bark, leaf
+
+
+def fern(seed):
+    r, leaf = random.Random(seed), Mesh()
+    for i in range(11):
+        a = i * 2.399 + r.uniform(-0.2, 0.2); up = r.uniform(0.75, 1.5)
+        d = Vector((math.cos(a), up, math.sin(a))).normalized()
+        card(leaf, Vector((math.cos(a) * 0.03, -0.02, math.sin(a) * 0.03)), d, Vector((-math.cos(a) * up, 1, -math.sin(a) * up)), r.uniform(0.55, 0.8), 10, Vector((0, -0.2, 0)), Vector((0.6, 0.9, 0.6)), r, lambda p: 0.12 * max(0, p.y), rows=4, curl=0.55)
+    return None, leaf
+
+
+def reed(seed):
+    r, leaf = random.Random(seed), Mesh()
+    for i in range(5):
+        a = i * math.pi / 5 + r.uniform(-0.15, 0.15); off = Vector((r.uniform(-.25, .25), -0.35, r.uniform(-.25, .25)))
+        card(leaf, off, Vector((0, 1, 0)), Vector((math.cos(a), 0, math.sin(a))), r.uniform(1.45, 1.85), 12 + i % 2, Vector((0, 0, 0)), Vector((0.8, 1.6, 0.8)), r, lambda p: 0.30 * max(0, p.y) ** 1.5, rows=3, curl=0.04)
+    return None, leaf
+
+
+def flowers(seed, head):
+    """A loose handful of one kind on thin stems."""
+    r, leaf = random.Random(seed), Mesh()
+    hu, hv = (head % 2) * 0.5, (0.5 if head < 2 else 0.0)
+    u0, v0 = (11 % SHEET) / SHEET, 1 - (11 // SHEET + 1) / SHEET
+    uv = lambda x, y: (u0 + x / SHEET, v0 + y / SHEET)
+    def quad(ps, uvs, n, sw):
+        b = len(leaf.v)
+        for p, t in zip(ps, uvs): leaf.v.append(p); leaf.n.append(n); leaf.uv.append(uv(*t)); leaf.c.append((0.35 * max(0, p.y), 0.5, 1))
+        leaf.f.append((b, b + 1, b + 2, b + 3))
+    for i in range(9):
+        a, q = r.uniform(0, 6.28), 0.34 * math.sqrt(r.random()); h = r.uniform(0.17, 0.33)
+        foot = Vector((math.cos(a) * q, -0.02, math.sin(a) * q)); top = foot + Vector((r.uniform(-0.04, 0.04), h, r.uniform(-0.04, 0.04)))
+        w = Vector((0.0022, 0, 0.0012))
+        quad([foot - w, foot + w, top + w, top - w], [(0.45, 0.02), (0.55, 0.02), (0.55, 0.045), (0.45, 0.045)], Vector((0, 1, 0)), 1)
+        n = Vector((r.uniform(-0.45, 0.45), 1, r.uniform(-0.45, 0.45))).normalized(); x = n.cross(Vector((0, 0, 1))).normalized(); z = n.cross(x)
+        s = r.uniform(0.022, 0.032)
+        quad([top - x * s - z * s, top + x * s - z * s, top + x * s + z * s, top - x * s + z * s], [(hu + 0.04, hv + (0.04 if head < 2 else 0.06)), (hu + 0.46, hv + (0.04 if head < 2 else 0.06)), (hu + 0.46, hv + 0.48), (hu + 0.04, hv + 0.48)], n, 1)
+    return None, leaf
+
+
+def rock(seed):
+    """Weathered boulder, radius about half a metre, flat side down."""
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=0.5)
+    r = random.Random(seed)
+    cuts = [(Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 0.8))).normalized(), r.uniform(0.30, 0.43)) for _ in range(9)]
+    for v in bm.verts:
+        p = v.co.copy()
+        for n, d in cuts:            # broken faces with softened edges
+            over = p.dot(n) - d
+            if over > 0: p -= n * over * 0.88
+        q = p * 3 + Vector((seed * 7.3, 0, 0))
+        p += p.normalized() * (0.045 * noise.noise(q) + 0.022 * noise.noise(q * 2.7) + 0.010 * noise.noise(q * 7))
+        v.co = Vector((p.x * 1.08, p.z * 0.72 + 0.10, p.y))
+    bm.normal_update()
+    m = Mesh(); 
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for v in bm.verts: m.v.append(v.co.copy()); m.n.append(v.normal.copy()); m.uv.append((v.co.x, v.co.z)); m.c.append((0, 0.5, 1))
+    m.f = [tuple(v.index for v in f.verts) for f in bm.faces]
+    bm.free()
+    return m
+
+
+def log(seed):
+    r, bark = random.Random(seed), Mesh()
+    pts = [Vector((x, 0.13 + 0.03 * math.sin(x * 2 + seed), 0.05 * math.sin(x * 1.3))) for x in np.linspace(-1.5, 1.5, 9)]
+    bough(bark, pts, [0.175 - 0.012 * i + 0.01 * r.random() for i in range(9)], 12, lambda p: 0, 0.35)
+    for x, a, l in ((-0.4, 0.9, 0.35), (0.6, -0.7, 0.28), (1.0, 1.4, 0.5)):
+        p = Vector((x, 0.16, 0)); bough(bark, [p, p + Vector((0.3 * l, math.cos(a) * l, math.sin(a) * l))], [0.035, 0.015], 6, lambda p: 0, 0.35)
+    for x, s in ((-1.5, -1), (1.5, 1)):         # the sawn ends
+        rr = 0.175 if s < 0 else 0.085
+        c = pts[0 if s < 0 else -1]; b = len(bark.v); n = Vector((s, 0, 0))
+        for k in range(12):
+            a = 2 * math.pi * k / 12
+            bark.v.append(c + Vector((0, math.cos(a) * rr, math.sin(a) * rr))); bark.n.append(n); bark.uv.append((0.1 * math.cos(a), 0.1 * math.sin(a))); bark.c.append((0, 1.0, 1))
+        for k in range(1, 11): bark.f.append((b, b + k, b + k + 1) if s > 0 else (b, b + k + 1, b + k))
+    return bark, None
 
 
 def to_object(name, m, mat):
@@ -309,7 +558,19 @@ def to_object(name, m, mat):
     return ob
 
 
-SPECIES = {'broad-a': (broad_tree, 11, 10.0, 3.5), 'broad-b': (broad_tree, 29, 10.0, 2.9), 'conifer': (conifer, 4, 12.0, 2.2)}
+HEIGHT = {'oak': 10.0, 'beech': 11.0, 'birch': 11.0, 'spruce': 12.0, 'pine': 13.0}     # as in src/outdoors/forest.ts
+
+
+def grow(species, variant, lod):
+    v, h, t = variant, HEIGHT[species], TILES[species]
+    if species == 'oak': return broad_tree(11 + v * 18, h, (4.1, 3.5, 4.4)[v], lod, t, base=(0.20, 0.25, 0.17)[v], trunk=0.18, rise=0.22, lumpy=0.5, boughs=30)
+    if species == 'beech': return broad_tree(5 + v * 13, h, (2.9, 3.3, 2.6)[v], lod, t, base=(0.22, 0.16, 0.28)[v], trunk=0.15, rise=0.55, lumpy=0.35, boughs=31, bark_kind=0.6)
+    if species == 'birch': return broad_tree(7 + v * 11, h, (1.8, 2.1, 1.6)[v], lod, t, base=(0.30, 0.22, 0.36)[v], trunk=0.095, leaf=0.98, rise=0.75, droop=0.45, lumpy=0.45, boughs=28, bark_kind=1.0)
+    if species == 'spruce': return spruce(4 + v * 9, h, (2.2, 1.8, 2.5)[v], lod, t, tidy=(0.7, 1.0, 1.3)[v])
+    return pine(3 + v * 7, h, (2.5, 2.1, 2.9)[v], lod, t)
+
+
+TREES = [(s, v) for s in HEIGHT for v in range(3)]
 
 
 def foliage_material():
@@ -330,11 +591,23 @@ def foliage_material():
 def models(lod):
     MATS.setdefault('bark', {'tex': 'bark'})
     r = {}
-    for k, (fn, seed, h, s) in SPECIES.items():
-        bark, leaf = fn(seed, h, s, lod)
-        r[k] = (to_object(f'{k}-{lod}-bark', bark, material('bark')), to_object(f'{k}-{lod}-leaf', leaf, foliage_material()), h)
-        print(k, 'lod', lod, sum(len(f) - 2 for f in bark.f), '+', sum(len(f) - 2 for f in leaf.f), 'triangles')
+    for s, v in TREES:
+        bark, leaf = grow(s, v, lod)
+        k = f'{s}-{v}'
+        r[k] = (to_object(f'{k}-{lod}-bark', bark, material('bark')), to_object(f'{k}-{lod}-leaf', leaf, foliage_material()), HEIGHT[s])
+        if v == 0: print(k, 'lod', lod, sum(len(f) - 2 for f in bark.f), '+', sum(len(f) - 2 for f in leaf.f), 'triangles')
     return r
+
+
+def low_plants():
+    MATS.setdefault('bark', {'tex': 'bark'})
+    made = {'shrub-a': shrub(3, TILES['beech']), 'shrub-b': shrub(8, TILES['oak'], 1.05, 0.95), 'fern': fern(2), 'reed': reed(4), 'log': log(2)}
+    for i, head in enumerate((0, 2, 3)): made[f'flower-{i}'] = flowers(20 + i, head)
+    for i in range(3): made[f'rock-{i}'] = (rock(5 + i * 4), None)
+    out = {}
+    for k, (hard, leaf) in made.items():
+        out[k] = [to_object(f'{k}-{part}', m, mat) for part, m, mat in (('bark', hard, material('bark')), ('leaf', leaf, foliage_material())) if m]
+    return out
 
 
 def build(lod=1, radius=75):
@@ -349,7 +622,7 @@ def build(lod=1, radius=75):
         return float(h[min(200, max(0, round(j))), min(200, max(0, round(i)))])
     for t in LAYOUT['trees']:
         if math.hypot(t['x'] - cx, t['z'] - cz) > radius: continue
-        k = tree_kind(t)
+        k = f"{t['species']}-{t['variant']}"
         for part in src[k][:2]:
             o = bpy.data.objects.new(part.name, part.data); root.objects.link(o)
             s = t['height'] / src[k][2]
@@ -360,17 +633,14 @@ def build(lod=1, radius=75):
     return out
 
 
-def tree_kind(t):
-    return 'conifer' if t['conifer'] else ('broad-a' if math.floor(t['x'] * 7.3 + 1000) % 2 else 'broad-b')
-
-
 def impostors():
     """Flat pictures of each tree from two sides, colour and normals, for the far woods."""
     src = models(0)
     for i, (k, (bark, leaf, h)) in enumerate(src.items()):
         for o in (bark, leaf): o.hide_render = True
-    size = 12.6
-    c = ortho(size, 0, 1024)
+    size = PICTURE
+    c = ortho(size, 0, 512)
+    bpy.context.scene.cycles.samples = 40
     def flat_mat(kind, tex, alpha):
         m = bpy.data.materials.new(f'flat-{kind}-{alpha}'); m.use_nodes = True
         n, l = m.node_tree.nodes, m.node_tree.links; n.remove(n['Principled BSDF'])
@@ -379,7 +649,13 @@ def impostors():
         vc = n.new('ShaderNodeVertexColor'); vc.layer_name = 'Color'
         if kind == 'color':
             sep, mul = n.new('ShaderNodeSeparateColor'), n.new('ShaderNodeVectorMath'); mul.operation = 'SCALE'
-            l.new(vc.outputs[0], sep.inputs[0]); l.new(t.outputs[0], mul.inputs[0]); l.new(sep.outputs[2], mul.inputs[3]); l.new(mul.outputs[0], e.inputs[0])
+            l.new(vc.outputs[0], sep.inputs[0]); l.new(sep.outputs[2], mul.inputs[3]); l.new(mul.outputs[0], e.inputs[0])
+            if alpha: l.new(t.outputs[0], mul.inputs[0])
+            else:       # green channel: 0 reddish pine ... 1 white birch, as in src/outdoors/forest.ts
+                ramp, tint = n.new('ShaderNodeValToRGB'), n.new('ShaderNodeMix'); tint.data_type = 'RGBA'; tint.blend_type = 'MULTIPLY'; tint.inputs[0].default_value = 1
+                ramp.color_ramp.elements[0].color = (1.7, 1.05, 0.7, 1); ramp.color_ramp.elements[1].position = 0.5; ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
+                last = ramp.color_ramp.elements.new(0.95); last.color = (4.5, 4.8, 5.2, 1)
+                l.new(sep.outputs[1], ramp.inputs[0]); l.new(t.outputs[0], tint.inputs[6]); l.new(ramp.outputs[0], tint.inputs[7]); l.new(tint.outputs[2], mul.inputs[0])
         else:
             g, tr, mp = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeVectorTransform'), n.new('ShaderNodeVectorMath')
             tr.vector_type = 'NORMAL'; tr.convert_from = 'WORLD'; tr.convert_to = 'CAMERA'
@@ -410,7 +686,7 @@ def impostors():
 
 
 def export_models():
-    obs = [o for lod in (0, 1) for t in models(lod).values() for o in t[:2]]
+    obs = [o for lod in (0, 1) for t in models(lod).values() for o in t[:2]] + [o for g in low_plants().values() for o in g]
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=path(OUT, 'plants.glb'), use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE', export_normals=True,
@@ -421,8 +697,6 @@ if __name__ == '__main__':
     what = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['cards']
     os.makedirs(OUT, exist_ok=True)
     reset()
-    if 'cards' in what: make_cards()
-    if 'trees' in what:
-        impostors()
-        for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
-        export_models()
+    if 'cards' in what: make_cards([w for w in what if w.isdigit()])
+    if 'far' in what: impostors()
+    if 'models' in what: export_models()

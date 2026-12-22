@@ -15,6 +15,10 @@ export const VIEWS: View[] = [
 /** Extra spots used only by `?view=`. */
 export const STILLS: View[] = [
   { id: 'across', name: '湖对岸', feet: [-2, 0, 56], yaw: 356, pitch: 3 },
+  { id: 'forest', name: '林边', feet: [-15, 0, 15], yaw: 236, pitch: 1 },
+  { id: 'woods', name: '林中', feet: [-24, 1.1, 12], yaw: 60, pitch: -6 },
+  { id: 'path', name: '湖边小路', feet: [18.5, 0, 24], yaw: 78, pitch: -4 },
+  { id: 'shore', name: '岸边低头', feet: [9.5, 0, 17.2], yaw: 170, pitch: -24 },
   { id: 'stairs', name: '楼梯', feet: [5.2, 0.3, 1.6], yaw: 8, pitch: 8 },
   { id: 'north', name: '入户门', feet: [-7, 0, -12], yaw: 208, pitch: 6 },
   { id: 'jetty', name: '栈桥', feet: [3, -0.55, 21.5], yaw: 15, pitch: 6 },

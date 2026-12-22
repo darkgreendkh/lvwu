@@ -20,6 +20,18 @@ const TEX = textures as unknown as Record<string, TextureDef>;
 /** The rooms' windows all face the lake (south): fine relief is lit from there. */
 const WINDOW = 'normalize(vec3(-0.15, 0.25, 1.0))';
 
+/** Gaps between deck boards every 14.5 cm (BOARD in blender/house.py). Averaged over the pixel, so they fade
+ *  into a slightly darker deck with distance where real slits would break up into dots. */
+const BOARDS_GLSL = /* glsl */`
+float gapsUpTo(float x) { float n = floor(x); return n * 0.045 + min(x - n, 0.045); }
+float boards(float z, float up) {
+  float x = z / 0.145 + 0.0225;
+  float w = max(fwidth(x), 1e-4);
+  float gap = (gapsUpTo(x + w * 0.5) - gapsUpTo(x - w * 0.5)) / w;
+  float tone = 1.0 + (fract(sin(floor(x) * 91.7) * 437.5) - 0.5) * 0.28 * (1.0 - smoothstep(0.25, 0.8, w));
+  return mix(1.0, (1.0 - gap * 0.92) * tone, step(0.9, up));
+}`;
+
 /** Loads surface photos and builds the materials named in layout/materials.json. */
 export class Surfaces {
   private readonly cache = new Map<string, THREE.Texture>();
@@ -79,13 +91,13 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light?.probe, d.translucent ?? 0);
+    patch(m, light?.probe, d.translucent ?? 0, name === 'deck');
     return m;
   }
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number): void {
+function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number, boards: boolean): void {
   const baked = m.lightMap !== null;
   m.onBeforeCompile = (s) => {
     s.uniforms.shadowCentre = SHADOW_CENTRE;
@@ -122,7 +134,11 @@ function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], transl
         `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
         reflectedLight.directDiffuse += saturate( - dot( geometryNormal, directLight.direction ) ) * directLight.color * BRDF_Lambert( material.diffuseContribution ) * ${translucent.toFixed(2)};`));
     }
+    if (boards) {
+      f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
+    }
     s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}-${boards}`;
 }

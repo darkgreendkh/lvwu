@@ -10,7 +10,7 @@ const STEPS = {
   layout: [['node', 'scripts/export-layout.mjs']],
   textures: [['python', 'scripts/prepare_textures.py']],
   sky: [['python', 'scripts/prepare_sky.py']],
-  plants: [blend('plants', 'cards'), ['python', 'scripts/pack_plants.py', 'cards'], blend('plants', 'trees'), ['python', 'scripts/pack_plants.py', 'far']],
+  plants: [blend('plants', 'cards'), ['python', 'scripts/pack_plants.py', 'cards'], blend('plants', 'models'), blend('plants', 'far'), ['python', 'scripts/pack_plants.py', 'far']],
   bake: [blend('bake', '256')],
 };
 

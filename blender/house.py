@@ -65,7 +65,7 @@ def shell():
         elif outer or (m[1] > 6.29 and not (3.55 < m[0] < 5.88 and -3.88 < m[2] < 0.5)): mat = 'cladding'
         else: mat = 'plaster'
         (inside if f1 else outside).append((c, n, mat))
-    grain = lambda m, n: {'floor': 2, 'ceiling': 0, 'deck': 0, 'cladding': 0 if abs(n[2]) > 0.5 else 2}.get(m)
+    grain = lambda m, n: {'floor': 2, 'ceiling': 0, 'deck': 0, 'cladding': 1}.get(m)
     return quad_mesh('shell-f1', inside, grain), quad_mesh('shell-rest', outside, grain)
 
 
@@ -125,30 +125,88 @@ def stairs(lower):
     return parts
 
 
+BOARD = 0.145       # the seams are drawn by the web page's shader on this grid of world z (src/render/surfaces.ts)
+
+
 def deck():
-    """Real boards with gaps, on dark joists."""
+    """Boards edge to edge, all running along x, on dark skirts; jetty on posts."""
     parts = []
     for p in LAYOUT['decks']:
         c, z = p['center'], p['size']
-        top = c[1] + z[1] / 2
-        long = 0 if z[0] >= z[2] or p['id'].startswith('jetty') else 2
-        if p['id'].startswith('porch'): long = 0
-        cross = 2 - long
-        n = round(z[cross] / 0.145)
-        w = z[cross] / n
-        for i in range(n):
-            size = [0, 0.028, 0]; size[long] = z[long] - rng.random() * 0.006; size[cross] = w - 0.006
-            at = [c[0], top - 0.014 - rng.random() * 0.0015, c[2]]; at[cross] = c[cross] - z[cross] / 2 + w * (i + 0.5)
-            parts.append(box(size, at, 'deck', bevel=0.003, seg=1))
-        # Just under the gaps: black slits this fine would flicker from afar.
-        under = [z[0] - 0.02, 0.01, z[2] - 0.02]
-        parts.append(box(under, (c[0], top - 0.012, c[2]), 'deck', bevel=0))
+        top, z0, z1 = c[1] + z[1] / 2, c[2] - z[2] / 2, c[2] + z[2] / 2
+        for i in range(math.floor(z0 / BOARD + 1e-6), math.ceil(z1 / BOARD - 1e-6)):
+            a, b = max(z0, i * BOARD), min(z1, (i + 1) * BOARD)
+            if b - a > 0.01: parts.append(box((z[0] - rng.random() * 0.006, 0.028, b - a), (c[0], top - 0.014, (a + b) / 2), 'deck', bevel=0, grain='x'))
         if p['id'] == 'jetty':
             for sx in (-1, 1):
                 parts.append(box((0.08, 0.14, z[2] - 0.1), (c[0] + sx * (z[0] / 2 - 0.12), top - 0.1, c[2]), 'deck', bevel=0.004))
-                for k in range(5): parts.append(tube([(c[0] + sx * (z[0] / 2 - 0.02), -3.2, c[2] - z[2] / 2 + 0.6 + k * 2.15), (c[0] + sx * (z[0] / 2 - 0.02), top + (0.32 if k in (0, 2, 4) else -0.03), c[2] - z[2] / 2 + 0.6 + k * 2.15)], 0.065, 'log-bark', segs=12))
+                for k in range(5):
+                    x, at = c[0] + sx * (z[0] / 2 - 0.02), z0 + 0.6 + k * 2.15
+                    parts.append(tube([(x, -3.2, at), (x, top + (0.32 if k in (0, 2, 4) else -0.03), at)], 0.065, 'log-bark', segs=12))
+            for k in range(5):      # cross beams between the posts
+                parts.append(box((z[0] - 0.1, 0.12, 0.08), (c[0], top - 0.23, z0 + 0.6 + k * 2.15), 'deck', bevel=0.004))
         else:
             parts.append(box((z[0] - 0.03, z[1] - 0.04, z[2] - 0.03), (c[0], c[1] - 0.02, c[2]), 'cladding', bevel=0))
+    return parts
+
+
+def facade():
+    """What stands proud of the walls outside: battens, window surrounds, stone plinth, roof edges, the entrance canopy."""
+    walls = json.load(open(path('layout/house.json'), encoding='utf8'))['walls']
+    level = HOUSE['levels']
+    parts = []
+
+    def put(axis, plane, sign, u, y, w, h, out, mat, back=0.0, **more):
+        """A box on a wall: `u` along it, `out` how far it sticks out, `back` how far it reaches in."""
+        d = plane + sign * (out - back) / 2
+        size, at = ((w, h, out + back), (u, y, d)) if axis == 0 else ((out + back, h, w), (d, y, u))
+        parts.append(box(size, at, mat, **more))
+
+    holes = {}
+    sides = {'south': (0, 4.0, 1), 'north': (0, -4.0, -1), 'west': (2, -6.0, -1), 'east': (2, 6.0, 1),
+             'hut-n': (0, -4.0, -1), 'hut-e': (2, 6.0, 1), 'hut-w': (2, 3.43, -1), 'hut-s': (0, 0.62, 1)}
+    for wall in walls:
+        if not wall.get('exterior'): continue
+        side = wall['id'].split('-', 1)[1]
+        axis, plane, sign = sides[side]
+        for o in wall.get('openings', []):
+            u, y0, w, h = wall['from'][0 if axis == 0 else 1] + o['at'], level[wall['level']] + o['sill'], o['width'], o['height']
+            holes.setdefault(side, []).append((u - w / 2, u + w / 2, y0, y0 + h))
+            t = 0.05
+            for e in (-1, 1): put(axis, plane, sign, u + e * (w / 2 + t / 2 - 0.012), y0 + h / 2 + (t if o['sill'] else 0) / 2, t, h + t, 0.05, 'frame', 0.06, bevel=0.002)
+            put(axis, plane, sign, u, y0 + h + t / 2 - 0.012, w, t, 0.05, 'frame', 0.06, bevel=0.002)
+            if o['sill']: put(axis, plane, sign, u, y0 - t / 2 + 0.012, w + 2 * t, t, 0.07, 'frame', 0.06, bevel=0.002)
+
+    runs = [('south', -6, 6, 0.28, 6.14), ('north', -6, 6, 0.28, 6.14), ('west', -4, 4, 0.28, 6.14), ('east', -4, 4, 0.28, 6.14),
+            ('hut-n', 3.43, 6, 6.14, 8.7), ('hut-e', -4, 0.62, 6.14, 8.7), ('hut-w', -3.88, 0.62, 6.3, 8.7), ('hut-s', 3.43, 6, 6.3, 8.7)]
+    for side, u0, u1, y0, y1 in runs:
+        axis, plane, sign = sides[side]
+        n = round((u1 - u0) / 0.29)
+        for i in range(n + 1):
+            u = u0 + 0.0225 + (u1 - u0 - 0.045) * i / n
+            spans = [(y0, y1)]
+            for a, b, c, d in holes.get(side, []):
+                if a - 0.07 < u < b + 0.07: spans = [q for p0, p1 in spans for q in ((p0, min(p1, c - 0.03)), (max(p0, d + 0.03), p1)) if q[1] - q[0] > 0.06]
+            for a, b in spans: put(axis, plane, sign, u, (a + b) / 2, 0.045, b - a, 0.022, 'cladding', bevel=0, grain='y')
+
+    black = lambda size, at: parts.append(box(size, at, 'black-metal', bevel=0.003))
+    # Plinth of split stone, the wall's cladding overlapping it.
+    for size, at in (((12.09, 0.7, 0.045), (0, -0.07, 4.0225)), ((12.09, 0.7, 0.045), (0, -0.07, -4.0225)), ((0.045, 0.7, 8), (-6.0225, -0.07, 0)), ((0.045, 0.7, 8), (6.0225, -0.07, 0))):
+        parts.append(box(size, at, 'stone', bevel=0.004, grain='y'))
+    # Metal edge round the terrace and the stair hut's roof.
+    black((12.07, 0.18, 0.13), (0, 6.225, 3.97)); black((9.43 + 0.035, 0.18, 0.13), (-1.302, 6.225, -3.97))
+    black((0.13, 0.18, 7.82), (-5.97, 6.225, 0)); black((0.13, 0.18, 3.29), (5.97, 6.225, 2.265))
+    for z in (-4.13, 0.81): black((2.86, 0.19, 0.03), (4.71, 8.785, z))
+    for x in (3.29, 6.13): black((0.03, 0.19, 4.97), (x, 8.785, -1.66))
+    # Entrance: canopy on two rods, a lamp each side; a rainwater pipe at the corner.
+    parts.append(box((2.1, 0.05, 1.05), (-1.1, 2.66, -4.53), 'ceiling', bevel=0.002, grain='x'))
+    for size, at in (((2.16, 0.11, 0.03), (-1.1, 2.69, -5.07)), ((0.03, 0.11, 1.08), (-2.165, 2.69, -4.54)), ((0.03, 0.11, 1.08), (-0.035, 2.69, -4.54)), ((2.1, 0.012, 1.05), (-1.1, 2.692, -4.53))): black(size, at)
+    for x in (-2.0, -0.2): parts.append(tube([(x, 2.73, -4.95), (x, 3.5, -4.0)], 0.009, 'black-metal', segs=8))
+    for x in (-1.85, -0.35):
+        black((0.07, 0.2, 0.09), (x, 2.05, -4.06))
+        parts.append(box((0.05, 0.012, 0.05), (x, 1.945, -4.07), 'wax', bevel=0.002))
+    parts.append(tube([(-5.8, 6.12, -4.075), (-5.8, 0.05, -4.075)], 0.036, 'black-metal', segs=12))
+    for y in (0.7, 2.4, 4.1, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, -4.05))
     return parts
 
 
@@ -320,6 +378,6 @@ def build():
     return {
         'shell-f1': [f1],
         'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains()]))],
-        'outside': [rest, join('fixed-rest', flat([frames(False), stairs('f2'), chimney, rail_parts])), join('deck', deck())],
+        'outside': [rest, join('fixed-rest', flat([frames(False), stairs('f2'), chimney, rail_parts, facade()])), join('deck', deck())],
         'glass': [glass(), rail_glass],
     }

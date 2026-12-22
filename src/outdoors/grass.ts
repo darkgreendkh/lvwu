@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
-import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, withFarSun, type OutdoorUniforms } from './shared';
+import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
 import { groundCover } from './terrain';
 
 /** Tufts per level: patch size in metres, blades in it, bend steps, reach from the player, blade width factor. */
 const LEVELS = [
-  { size: 2, blades: 4200, steps: 3, from: 0, to: 8, width: 1 },
-  { size: 4, blades: 6500, steps: 2, from: 8, to: 20, width: 1.7 },
-  { size: 8, blades: 7000, steps: 1, from: 20, to: 44, width: 3.2 },
+  { size: 2, blades: 3900, steps: 3, from: 0, to: 8, width: 1 },
+  { size: 4, blades: 5200, steps: 2, from: 8, to: 20, width: 1.95 },
+  { size: 8, blades: 5400, steps: 1, from: 20, to: 44, width: 3.5 },
 ];
 const MAP = 512;
 
 /** r: how thick the grass stands, g: how tall, ba: ground height. */
-function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture } {
+function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; grows: (x: number, z: number, size: number) => boolean } {
   const cover = new Uint8Array(MAP * MAP * 4);
   const height = new Float32Array(MAP * MAP);
   for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
@@ -29,7 +29,22 @@ function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture } {
     height[j * MAP + i] = groundHeight(x, z);
   }
   const wrap = <T extends THREE.DataTexture>(t: T): T => { t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  return { cover: wrap(new THREE.DataTexture(cover, MAP, MAP)), height: wrap(new THREE.DataTexture(height, MAP, MAP, THREE.RedFormat, THREE.FloatType)) };
+  const known = new Map<string, boolean>();
+  /** Whether any grass stands in the square with its corner at (x, z). */
+  const grows = (x: number, z: number, size: number): boolean => {
+    const key = `${x},${z},${size}`;
+    let any = known.get(key);
+    if (any === undefined) {
+      const at = (v: number, from: number): number => ((v - from) / FIELD.size) * MAP;
+      any = false;
+      for (let j = Math.max(0, Math.floor(at(z, FIELD.z0)) - 1); !any && j <= Math.min(MAP - 1, Math.ceil(at(z + size, FIELD.z0)) + 1); j++) {
+        for (let i = Math.max(0, Math.floor(at(x, FIELD.x0)) - 1); !any && i <= Math.min(MAP - 1, Math.ceil(at(x + size, FIELD.x0)) + 1); i++) any = cover[(j * MAP + i) * 4] > 12;
+      }
+      known.set(key, any);
+    }
+    return any;
+  };
+  return { grows, cover: wrap(new THREE.DataTexture(cover, MAP, MAP)), height: wrap(new THREE.DataTexture(height, MAP, MAP, THREE.RedFormat, THREE.FloatType)) };
 }
 
 function patch(level: (typeof LEVELS)[number], seed: number): THREE.InstancedBufferGeometry {
@@ -73,11 +88,13 @@ export class Grass {
   readonly group = new THREE.Group();
   private readonly levels: { spec: (typeof LEVELS)[number]; mesh: THREE.Mesh; cells: THREE.InstancedBufferAttribute }[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
+  private readonly grows: (x: number, z: number, size: number) => boolean;
   /** 1 = full; the medium quality setting thins it. */
   density = 1;
 
   constructor(private readonly u: OutdoorUniforms, noise: THREE.Texture, surfaces: Surfaces) {
     const maps = fieldMaps();
+    this.grows = maps.grows;
     LEVELS.forEach((spec, i) => {
       const g = patch(spec, 77 + i);
       const span = Math.ceil((spec.to * 2) / spec.size) + 2;
@@ -122,7 +139,7 @@ export class Grass {
             vec3 lawn = mix(textureLod(lawnMap, vRoot.xz / 2.0, 5.0).rgb, textureLod(meadowMap, turned / 5.3, 5.0).rgb, smoothstep(0.35, 0.7, texture2D(patches, vRoot.xz / 37.0).b));
             vec3 tip = mix(lawn * vec3(1.2, 1.45, 0.85), vec3(0.27, 0.25, 0.09), smoothstep(0.45, 0.95, vDry * 0.5 + fract(vSeed * 13.7) * 0.6) * 0.45);
             if (fract(vSeed * 91.7) > 0.96) tip = vec3(0.38, 0.32, 0.16);
-            diffuseColor.rgb = mix(lawn * 0.75, tip, vUp) * (0.8 + 0.4 * fract(vSeed * 7.9));`)
+            diffuseColor.rgb = mix(lawn * 0.78, tip * 1.15, vUp) * (0.85 + 0.4 * fract(vSeed * 7.9));`)
           .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
           .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
             'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
@@ -142,9 +159,9 @@ export class Grass {
     });
   }
 
-  /** Keeps the patches in rings round the player, only where grass can grow. */
-  update(eye: THREE.Vector3): void {
-    if (this.last.distanceToSquared(eye) < 0.25) return;
+  /** Keeps the patches in rings round the player, only where grass can grow and be seen. */
+  update(eye: THREE.Vector3, wedge: Wedge, turned: boolean): void {
+    if (!turned && this.last.distanceToSquared(eye) < 0.25) return;
     this.last.copy(eye);
     const [cx, cz] = GROUNDS.play.center;
     for (const { spec, mesh, cells } of this.levels) {
@@ -156,7 +173,7 @@ export class Grass {
         const mx = x + spec.size / 2; const mz = z + spec.size / 2;
         const d = Math.hypot(mx - eye.x, mz - eye.z); const r = spec.size * 0.71;
         if (d - r > spec.to + 1 || d + r < spec.from - 2.7) continue;
-        if (Math.max(Math.abs(mx - cx), Math.abs(mz - cz)) > FIELD.size / 2 + r || shoreDistance(mx, mz) < -r) continue;
+        if (Math.max(Math.abs(mx - cx), Math.abs(mz - cz)) > FIELD.size / 2 + r || !wedgeSees(wedge, mx, mz, r + 0.7) || !this.grows(x, z, spec.size)) continue;
         if (n >= cells.count) break;
         cells.setXY(n++, x, z);
       }

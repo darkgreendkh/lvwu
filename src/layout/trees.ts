@@ -12,7 +12,21 @@ function random(seed: number): () => number {
   };
 }
 
-export interface TreeSpot { x: number; z: number; height: number; conifer: boolean }
+export type Species = 'oak' | 'beech' | 'birch' | 'spruce' | 'pine';
+export interface TreeSpot { x: number; z: number; height: number; conifer: boolean; species: Species; variant: 0 | 1 | 2 }
+
+/** A fixed pseudo-random number in 0..1 for a place, independent of the order things are made in. */
+export function chance(x: number, z: number, salt: number): number {
+  return Math.abs(Math.sin(x * 127.1 + z * 311.7 + salt * 74.7) * 43758.5453) % 1;
+}
+
+/** Like grows with like: species come in groves. */
+export function speciesAt(x: number, z: number, conifer: boolean): { species: Species; variant: 0 | 1 | 2 } {
+  const grove = 0.5 + 0.35 * Math.sin(x * 0.13 + 1) * Math.cos(z * 0.11 + 2) + 0.2 * Math.sin((x + z) * 0.07);
+  const c = 0.6 * grove + 0.4 * chance(x, z, 1);
+  const species = conifer ? (c > 0.52 ? 'spruce' : 'pine') : c > 0.58 ? 'birch' : c > 0.42 ? 'beech' : 'oak';
+  return { species, variant: Math.floor(chance(x, z, 2) * 3) as 0 | 1 | 2 };
+}
 
 /** Seeded tree positions: none on paths, by the house, or in the view from the house over the lake. */
 export function treeSpots(): TreeSpot[] {
@@ -29,7 +43,7 @@ export function treeSpots(): TreeSpot[] {
     const keep = rng();
     if (blocked(x, z, r) || (r < 34 && keep > 0.45)) continue;
     const conifer = rng() < 0.35;
-    out.push({ x, z, conifer, height: (conifer ? 9 : 7) + rng() * 5 });
+    out.push({ x, z, conifer, height: (conifer ? 9 : 7) + rng() * 5, ...speciesAt(x, z, conifer) });
   }
   return out;
 }

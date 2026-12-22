@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GROUNDS } from '../layout/grounds';
+import type { Surfaces } from '../render/surfaces';
 
 /** The square covered by the baked ground light: same as the physics ground. */
 export const FIELD = { size: 100, x0: GROUNDS.play.center[0] - 50, z0: GROUNDS.play.center[1] - 50 };
@@ -24,18 +25,18 @@ vec2 fieldUv(vec3 p) { return (p.xz - vec2(${FIELD.x0.toFixed(1)}, ${FIELD.z0.to
 vec3 bakedSky(vec3 p) { return texture2D(groundLight, fieldUv(p)).rgb * PI; }
 float inField(vec3 p) { vec2 d = abs(fieldUv(p) - 0.5); return 1.0 - smoothstep(0.44, 0.49, max(d.x, d.y)); }
 /** Sun arriving at p: live shadows near the player, the baked mask farther off, broken woodland light beyond that. */
-float farSun(vec3 p, float live) {
+float farSun(vec3 p, float live, float blur) {
   float edge = smoothstep(16.0, 22.0, length(p.xz - shadowCentre.xz));
-  float mask = mix(0.42, texture2D(groundSun, fieldUv(p)).r, inField(p));
+  float mask = mix(0.30, texture2D(groundSun, fieldUv(p), blur).r, inField(p));
   return mix(live, mask, edge);
 }
 `;
 
-/** Multiplies the sun by farSun(). `at` is a varying holding the world position. */
-export function withFarSun(at: string): string {
+/** Multiplies the sun by farSun(). `at` is a varying holding the world position; `blur` softens the baked mask (mip levels), for things standing above the ground. */
+export function withFarSun(at: string, blur = 0): string {
   return THREE.ShaderChunk.lights_fragment_begin.replace(
     /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*) : 1\.0;/,
-    `directLight.color *= farSun(${at}, $1);`);
+    `directLight.color *= farSun(${at}, $1, ${blur.toFixed(1)});`);
 }
 
 export function bindGround(s: THREE.WebGLProgramParametersWithUniforms, u: OutdoorUniforms): void {
@@ -89,4 +90,108 @@ export function softGloss(fragment: string): string {
     normal = normalize(normal + normalize(vViewPosition) * max(0.0, 0.2 - dot(normal, normalize(vViewPosition))));
     #include <lights_physical_fragment>
     material.specularColor = vec3(0.025); material.specularF90 = 0.05;`);
+}
+
+/** Interleaved gradient noise: a fine, even dither for cross-fades. */
+export const DITHER = 'float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
+
+/** What the camera can see, reduced to a slice of the ground plan. It also covers the lake's mirror picture, which looks the same way. */
+export interface Wedge { x: number; z: number; dx: number; dz: number; half: number }
+
+export function viewWedge(camera: THREE.PerspectiveCamera | null, eye: THREE.Vector3): Wedge {
+  const all = { x: eye.x, z: eye.z, dx: 0, dz: -1, half: Math.PI };
+  if (!camera) return all;
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements; const p = camera.projectionMatrix.elements;
+  const yaw = Math.atan2(-e[8], -e[10]);
+  let half = 0;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const v = new THREE.Vector3(sx / p[0], sy / p[5], -1).transformDirection(camera.matrixWorld);
+    const forward = v.x * Math.sin(yaw) + v.z * Math.cos(yaw);
+    // Looking steeply up or down shows ground on every side.
+    if (forward < 0.05) return all;
+    half = Math.max(half, Math.atan2(Math.abs(v.x * Math.cos(yaw) - v.z * Math.sin(yaw)), forward));
+  }
+  return { x: camera.position.x, z: camera.position.z, dx: Math.sin(yaw), dz: Math.cos(yaw), half: Math.min(Math.PI, half + 0.14) };
+}
+
+/** Whether a round thing of radius r at (x, z) can be in view. */
+export function wedgeSees(w: Wedge, x: number, z: number, r: number): boolean {
+  if (w.half >= Math.PI) return true;
+  const ox = x - w.x; const oz = z - w.z;
+  const d = Math.hypot(ox, oz);
+  if (d <= r) return true;
+  return Math.acos(THREE.MathUtils.clamp((ox * w.dx + oz * w.dz) / d, -1, 1)) <= w.half + Math.asin(r / d);
+}
+
+/** How much of a plant to draw, as a dither: 0..1 keeps that share of the pixels, 10..11 keeps the other ones,
+ *  so two detail levels together cover every pixel once. Expects `vShare`. */
+export const SHARE = 'float dz = dither(gl_FragCoord.xy); if (vShare >= 10.0 ? dz < 11.0 - vShare : dz >= vShare) discard;';
+
+export interface LeafySpec {
+  /** Fades out over the last `fade` metres before `to`. Without it every instance carries its own `share` (see SHARE). */
+  to?: number; fade?: number;
+  part: 'bark' | 'leaf';
+  /** Low plants stand in the baked woodland light rather than under open sky. */
+  low?: boolean;
+  /** Pictures already in their final colour (ferns, reeds, flowers). */
+  plain?: boolean;
+}
+
+type PlantTextures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
+
+/** Bark or leaf cards that sway in the wind, let the sun through, and hand over between detail levels by dithering. */
+export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, surfaces: Surfaces): THREE.MeshStandardMaterial {
+  const { to, fade = 1 } = spec;
+  const leaf = spec.part === 'leaf';
+  const m = leaf
+    ? new THREE.MeshStandardMaterial({ map: tex.cardsColor, normalMap: tex.cardsNormal, normalScale: new THREE.Vector2(0.55, -0.55), vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, alphaTest: 0.38, alphaToCoverage: true, envMapIntensity: 0.28 })
+    : new THREE.MeshStandardMaterial({ map: surfaces.texture('bark', 'color'), normalMap: surfaces.texture('bark', 'normal'), normalScale: new THREE.Vector2(1, -1), vertexColors: true, roughness: 0.95, envMapIntensity: 0.5 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.time = u.time;
+    s.uniforms.eye = u.eye;
+    if (spec.low) bindGround(s, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 stem = instanceMatrix[3].xyz;
+        float dist = length(stem.xz - eye.xz);
+        vShare = ${to === undefined ? 'share' : `11.0 - smoothstep(${(to - fade).toFixed(1)}, ${to.toFixed(1)}, dist)`};
+        float gust = 0.6 + 0.4 * sin(time * 0.37 + stem.x * 0.08);
+        float phase = time * 1.1 + stem.x * 0.7 + stem.z * 0.9;
+        transformed.x += gust * color.r * (0.10 * sin(phase) + 0.03 * sin(phase * 2.7 + position.y));
+        transformed.z += gust * color.r * (0.08 * cos(phase * 0.8) + 0.03 * sin(phase * 3.1 + position.x * 2.0));
+        ${leaf ? `transformed.y += gust * ${spec.low ? '0.004' : '0.012'} * sin(time * 4.3 + position.x * 5.0 + position.z * 7.0 + stem.x);` : ''}
+        vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;`);
+    let f = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem;\n${DITHER}\n${spec.low ? GROUND_LIGHT_GLSL : ''}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
+      // vColor: sway, hue (leaves) or kind of bark (0 reddish pine, 0.5 plain, 1 white birch), how deep inside the crown.
+      .replace('#include <color_fragment>', leaf
+        ? (spec.plain ? 'diffuseColor.rgb *= (0.8 + 0.35 * vColor.g) * mix(0.55, 1.0, vColor.b);'
+          : `diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g) * mix(${spec.low ? '0.8, 1.35' : '0.42, 1.0'}, vColor.b);`)
+        : `diffuseColor.rgb *= (0.8 + 0.3 * smoothstep(0.0, 1.2, vPlant.y))
+            * (vColor.g < 0.5 ? mix(vec3(1.7, 1.05, 0.7), vec3(1.0), vColor.g * 2.0) : mix(vec3(1.0), vec3(4.5, 4.8, 5.2), (vColor.g - 0.5) * 2.0));`);
+    if (leaf) {
+      f = f.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+        .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+          'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
+          float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * ${spec.plain ? '0.8' : '0.42'};
+          // Sun through the leaves: strongest when looking toward it.
+          float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.22 + saturate(-dot(geometryNormal, directLight.direction)) * 0.08;
+          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * vec3(1.25, 1.35, 0.5));`));
+    }
+    if (spec.low) f = groundLit(f, 'vStem');
+    s.fragmentShader = leaf ? softGloss(f) : f;
+  };
+  m.customProgramCacheKey = () => `leafy-${JSON.stringify(spec)}`;
+  return m;
+}
+
+/** Sun and sky as they arrive at the woodland floor under `at`. */
+export function groundLit(fragment: string, at: string): string {
+  return fragment.replace('#include <lights_fragment_begin>', withFarSun(at, 4))
+    .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
+      'iblIrradiance += getIBLIrradiance( geometryNormal );',
+      `iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.45, bakedSky(${at}) * (0.75 + 0.25 * inverseTransformDirection(geometryNormal, viewMatrix).y), inField(${at}));`)
+      .replace('radiance += iblRadiance;', 'radiance += iblRadiance * 0.35;'));
 }

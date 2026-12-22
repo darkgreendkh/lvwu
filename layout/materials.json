@@ -2,7 +2,7 @@
   "floor":        { "tex": "oak-floor", "rough": 0.85 },
   "ceiling":      { "tex": "ceiling" },
   "plaster":      { "tex": "plaster" },
-  "cladding":     { "tex": "cladding" },
+  "cladding":     { "tex": "cladding", "color": [1.35, 1.28, 1.2] },
   "deck":         { "tex": "deck" },
   "stone":        { "tex": "stone", "normal": 1.4 },
   "trim":         { "tex": "oak" },

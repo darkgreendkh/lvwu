@@ -14,6 +14,7 @@ import { buildGround, buildLake, buildMountains, buildTrees } from './groundsMes
 import { buildDoorLeaf, buildItem, buildSolids } from './meshes';
 import { material } from './palette';
 import { Outdoors } from '../outdoors/Outdoors';
+import { groundCover } from '../outdoors/terrain';
 import { captureRoom, type Assets } from '../render/assets';
 import { SHADOW_CENTRE } from '../render/shadows';
 
@@ -121,7 +122,7 @@ export class World {
     this.scene.add(models.shell, models.room, models.outside, models.glass);
     models.glass.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) this.glass.push(m); });
     this.surroundings.clear();
-    this.scene.fog = new THREE.FogExp2(new THREE.Color(0.40, 0.45, 0.55), 0.0014);
+    this.scene.fog = new THREE.FogExp2(new THREE.Color(0.30, 0.41, 0.58), 0.00115);
     this.outdoors = new Outdoors(assets.outdoors, assets.surfaces, this.toSun, this.sun.color.clone().multiplyScalar(this.sun.intensity), this.sun.target.position,
       [models.room, ...this.items.values()]);
     this.surroundings.add(this.outdoors.group);
@@ -162,15 +163,17 @@ export class World {
     this.interactables.push({ object, prompt: () => (hooks.isSitting() ? null : '坐一会儿'), interact: () => hooks.sit(seat) });
   }
 
-  update(dt: number, feet: THREE.Vector3): void {
+  update(dt: number, feet: THREE.Vector3, camera: THREE.PerspectiveCamera | null = null): void {
     if (this.roomReflections || !this.whitebox.visible) {
       const inside = insideness(feet);
-      const target = THREE.MathUtils.lerp(EXPOSURE.outside, EXPOSURE.inside, inside);
+      // Eyes open a little under the trees too.
+      const shade = feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
+      const target = THREE.MathUtils.lerp(EXPOSURE.outside * (1 + 0.9 * shade), EXPOSURE.inside, inside);
       this.exposure = dt === 0 ? target : this.exposure * Math.pow(target / this.exposure, 1 - Math.exp(-dt / EXPOSURE.seconds));
       const reflections = inside > 0.5 ? this.roomReflections : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
     }
-    this.outdoors?.update(dt, feet);
+    this.outdoors?.update(dt, feet, camera);
     for (const d of this.doors) d.update(dt, feet);
     // The shadow box follows in whole texels, so edges do not crawl.
     const step = (SHADOW_HALF * 2) / 4096 * 64;

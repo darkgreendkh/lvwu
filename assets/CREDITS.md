@@ -1,0 +1,31 @@
+# 素材来源
+
+全部照片素材来自 [Poly Haven](https://polyhaven.com)，以 [CC0](https://polyhaven.com/license) 发布，可自由使用，无需署名。逐个文件的下载地址和校验值见 `sources.json`。
+
+房屋、家具、树木、灌木、石头等模型全部由本仓库 `blender/` 里的脚本生成。
+
+| 名称 | 用途 |
+| --- | --- |
+| [beige_wall_001](https://polyhaven.com/a/beige_wall_001) | 表面照片 |
+| [brown_leather](https://polyhaven.com/a/brown_leather) | 表面照片 |
+| [castle_wall_slates](https://polyhaven.com/a/castle_wall_slates) | 表面照片 |
+| [celandine_01](https://polyhaven.com/a/celandine_01) | 叶片照片（只用贴图，未用模型） |
+| [curly_teddy_natural](https://polyhaven.com/a/curly_teddy_natural) | 表面照片 |
+| [dark_wooden_planks](https://polyhaven.com/a/dark_wooden_planks) | 表面照片 |
+| [forest_leaves_02](https://polyhaven.com/a/forest_leaves_02) | 表面照片 |
+| [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | 表面照片 |
+| [grass_ground](https://polyhaven.com/a/grass_ground) | 表面照片 |
+| [grass_medium_01](https://polyhaven.com/a/grass_medium_01) | 叶片照片（只用贴图，未用模型） |
+| [hinoki_planks](https://polyhaven.com/a/hinoki_planks) | 表面照片 |
+| [jolcham_oak_bark_01](https://polyhaven.com/a/jolcham_oak_bark_01) | 表面照片 |
+| [kloofendal_38d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky) | 天空照片 |
+| [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | 天空照片 |
+| [laminate_floor_03](https://polyhaven.com/a/laminate_floor_03) | 表面照片 |
+| [leafy_grass](https://polyhaven.com/a/leafy_grass) | 表面照片 |
+| [oak_veneer_01](https://polyhaven.com/a/oak_veneer_01) | 表面照片 |
+| [poly_wool_herringbone](https://polyhaven.com/a/poly_wool_herringbone) | 表面照片 |
+| [rough_linen](https://polyhaven.com/a/rough_linen) | 表面照片 |
+| [shrub_01](https://polyhaven.com/a/shrub_01) | 叶片照片（只用贴图，未用模型） |
+| [tree_small_02](https://polyhaven.com/a/tree_small_02) | 叶片照片（只用贴图，未用模型） |
+| [walnut_veneer](https://polyhaven.com/a/walnut_veneer) | 表面照片 |
+| [weathered_brown_planks](https://polyhaven.com/a/weathered_brown_planks) | 表面照片 |

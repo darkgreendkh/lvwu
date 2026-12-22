@@ -548,5 +548,77 @@
    "size": 20462635,
    "md5": "f0e9e19f824767c92f36d2af7ae605b8"
   }
+ ],
+ "mud_road_puresky": [
+  {
+   "file": "mud_road_puresky_4k.hdr",
+   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/mud_road_puresky_4k.hdr",
+   "size": 16448505,
+   "md5": "b0b8bb4a381e5496ea8c16b42ff978db"
+  }
+ ],
+ "kloofendal_overcast_puresky": [
+  {
+   "file": "kloofendal_overcast_puresky_4k.hdr",
+   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_overcast_puresky_4k.hdr",
+   "size": 16953534,
+   "md5": "6678d8e9a87f9b8cdfc4fc4038591d59"
+  }
+ ],
+ "kloofendal_43d_clear_puresky": [
+  {
+   "file": "kloofendal_43d_clear_puresky_4k.hdr",
+   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_43d_clear_puresky_4k.hdr",
+   "size": 18429221,
+   "md5": "4e0af6bcab0e373639f3b48b6677a2c1"
+  }
+ ],
+ "autumn_field_puresky": [
+  {
+   "file": "autumn_field_puresky_4k.hdr",
+   "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/autumn_field_puresky_4k.hdr",
+   "size": 16984221,
+   "md5": "7891f2f4b9448b2aa4959f78cd4d6cfc"
+  }
+ ],
+ "snow_02": [
+  {
+   "file": "snow_02_diff_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_diff_2k.jpg",
+   "size": 1314409,
+   "md5": "5541e5601951b071691238ddc70632c0"
+  },
+  {
+   "file": "snow_02_nor_gl_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_nor_gl_2k.jpg",
+   "size": 4761595,
+   "md5": "ef128fbdf1b31932c792eb6472c84574"
+  },
+  {
+   "file": "snow_02_arm_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/snow_02/snow_02_arm_2k.jpg",
+   "size": 390341,
+   "md5": "888201f385b78e06ddd205a352c8ce7d"
+  }
+ ],
+ "leaves_forest_ground": [
+  {
+   "file": "leaves_forest_ground_diff_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leaves_forest_ground/leaves_forest_ground_diff_2k.jpg",
+   "size": 4253470,
+   "md5": "9adf3721c2a5ce011e1184762e8c1a8d"
+  },
+  {
+   "file": "leaves_forest_ground_nor_gl_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leaves_forest_ground/leaves_forest_ground_nor_gl_2k.jpg",
+   "size": 5273836,
+   "md5": "da3f3f6762cc0e95bd1e5919d2c38d68"
+  },
+  {
+   "file": "leaves_forest_ground_arm_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leaves_forest_ground/leaves_forest_ground_arm_2k.jpg",
+   "size": 3601680,
+   "md5": "90bae07acc5c44fb63d0648e815b1869"
+  }
  ]
 }

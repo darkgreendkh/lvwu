@@ -2,7 +2,7 @@
 
 在浏览器里运行的第一人称 3D 漫游小品：湖边一栋温馨的三层木屋，四周绿树青山，可以随意走动。
 
-目前是**白模**阶段：大小、布局、行走和互动都已就位，还没有真实材质和光照。
+目前是**样板间**阶段：一楼和窗外湖景已换成精装效果（全部模型由 Blender 脚本生成，配 CC0 照片纹理和预先算好的光照），二楼、三楼仍是白模。
 
 ## 运行
 
@@ -25,9 +25,21 @@ npm run build    # 类型检查并打包到 dist/
 | 1–8 | 直达湖边、木平台、客厅、餐厨、卧室、书房、卫生间、露台 |
 | Esc | 暂停 |
 
+## 重新生成素材
+
+成品素材已在 `public/assets`，只想运行不用管这一节。改了 `blender/` 或 `layout/` 之后：
+
+```bash
+npm run assets               # 全部步骤：fetch layout textures sky plants bake
+npm run assets layout bake   # 只重算房屋和光照
+```
+
+需要 Python 3（numpy、opencv-python、Pillow、scipy）和 Blender 5.2（放在 `tools/blender`，或用环境变量 `BLENDER` 指定路径）。算光需要 NVIDIA 显卡。
+
 ## 地址参数
 
 - `?view=<id>`：固定机位，适合截图。`plan1`、`plan2`、`plan3` 是三层的俯视剖面，其余机位见 `src/views.ts`
+- `?white=1`：只看白模
 - `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()`
 
 ## 目录
@@ -37,6 +49,12 @@ layout/      房屋和场地的尺寸，模型与碰撞的唯一数据来源
 src/layout/  把尺寸展开成墙体、洞口、楼梯和地形
 src/world/   白模网格、碰撞、门、灯
 src/player/  第一人称行走与坐下
+src/render/  精装素材加载、材质、色调
+src/outdoors/ 地面、草地、树林、湖水、远山
+blender/     生成房屋、家具、植物并计算光照的脚本
+scripts/     下载和处理纹理、一键生成素材
+assets/      纹理来源清单（原图不入库）
+public/assets/ 网页直接使用的成品素材
 tests/       布局、行走、门和互动测试
 docs/        设计文档与实施计划
 ```

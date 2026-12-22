@@ -1,0 +1,61 @@
+// @ts-expect-error Node's types are not installed; only this test reads files.
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { expandHouse } from '../src/layout/house';
+
+const DIR = 'public/assets/house';
+interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
+interface Gltf { nodes: Node[]; meshes: { primitives: { attributes: Record<string, number> }[] }[]; accessors: { min?: number[]; max?: number[] }[] }
+
+function readModel(name: string): Gltf {
+  const b = readFileSync(`${DIR}/${name}.glb`);
+  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as Gltf;
+}
+
+/** Extents in the item's own frame. */
+function extents(g: Gltf, n: Node): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+  for (const p of g.meshes[n.mesh!].primitives) {
+    const a = g.accessors[p.attributes.POSITION];
+    for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], a.min![i]); max[i] = Math.max(max[i], a.max![i]); }
+  }
+  return { min, max };
+}
+
+// The generated models are optional in a fresh copy; the game then shows the whitebox.
+describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
+  const items = new Map(expandHouse().furniture.map((f) => [f.id, f]));
+  // Small overhangs are fine: cushions, handles, table settings.
+  const SLACK = 0.06;
+  /** Soft things may hang over more: the plant's leaves, the throw on the sofa arm. */
+  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1 };
+
+  it('stand where the layout says and stay inside the boxes the player bumps into', () => {
+    const g = readModel('room');
+    const out: string[] = [];
+    let seen = 0;
+    for (const n of g.nodes) {
+      const f = items.get(n.name);
+      if (!f || n.mesh === undefined) continue;
+      seen++;
+      n.translation!.forEach((v, i) => { if (Math.abs(v - f.base[i]) > 0.005) out.push(`${n.name} moved on axis ${i}`); });
+      if (!f.solid) continue;
+      const e = extents(g, n);
+      for (const i of [0, 2]) {
+        const over = Math.max(-e.min[i], e.max[i]) - f.size[i] / 2;
+        if (over > (SOFT[n.name] ?? SLACK)) out.push(`${n.name} sticks out ${over.toFixed(3)} m on axis ${i}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
+    expect(out).toEqual([]);
+  });
+
+  it('come from the same bake as their light', () => {
+    const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
+    for (const name of ['shell', 'room', 'outside']) {
+      for (const n of readModel(name).nodes) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest[name]);
+      expect(existsSync(`${DIR}/${name}.exr`)).toBe(true);
+    }
+    expect(manifest.ground).toBeGreaterThan(0);
+  });
+});

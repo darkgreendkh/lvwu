@@ -58,7 +58,20 @@ export class Door implements Interactable {
     if (open) this.shut.sync(false, false);
   }
 
+  /** Hangs finished leaves in place of the plain boards. */
+  setLeaves(model: THREE.Object3D): void {
+    for (const l of this.leaves) {
+      const old = l.node.children[0];
+      const leaf = model.clone();
+      leaf.position.copy(old.position);
+      leaf.rotation.set(0, this.spec.type === 'slider' && l.travel.x < 0 ? Math.PI : 0, 0);
+      l.node.clear();
+      l.node.add(leaf);
+    }
+  }
+
   get isOpen(): boolean { return this.toggle.open; }
+  get id(): string { return this.spec.id; }
   get blocking(): boolean { return this.shut.blocking; }
 
   prompt(): string { return `${this.toggle.open ? '关上' : '打开'}${this.spec.name}`; }

@@ -1,0 +1,406 @@
+"""Modelling helpers. Everything is described in layout coordinates (metres, x east, y up, z south);
+item-local shapes have their front toward -z. `V()` turns a layout point into a Blender one."""
+import json, math, os, random
+import bmesh, bpy
+import numpy as np
+from mathutils import Matrix, Vector, noise
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+path = lambda *p: os.path.join(ROOT, *p)
+LAYOUT = json.load(open(path('build/layout.json')))
+HOUSE = LAYOUT['house']
+MATS = json.load(open(path('layout/materials.json')))
+TEX = json.load(open(path('layout/textures.json')))
+rng = random.Random(7)
+
+
+def V(x, y, z):
+    return Vector((x, -z, y))
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s = bpy.context.scene
+    s.render.engine = 'CYCLES'
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    prefs.compute_device_type = 'CUDA'      # this machine's driver cannot compile Blender 5.2's OptiX kernel
+    prefs.get_devices()
+    for d in prefs.devices: d.use = d.type == 'CUDA'
+    s.cycles.device = 'GPU'
+    return s
+
+
+# ---------------------------------------------------------------- materials
+
+def image(file, data=False):
+    img = bpy.data.images.load(file, check_existing=True)
+    if data: img.colorspace_settings.name = 'Non-Color'
+    return img
+
+
+def tile_size(tex):
+    s = TEX[tex]['size']
+    return (s, s) if not isinstance(s, list) else tuple(s)
+
+
+def material(name):
+    """The same surface the web page builds from layout/materials.json."""
+    if name in bpy.data.materials: return bpy.data.materials[name]
+    d = MATS[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    n, l = m.node_tree.nodes, m.node_tree.links
+    b = n['Principled BSDF']
+    c = d.get('color', [1, 1, 1])
+    b.inputs['Roughness'].default_value = d.get('rough', 1)
+    b.inputs['Metallic'].default_value = d.get('metal', 0)
+    b.inputs['Base Color'].default_value = (*c, 1)
+    if d.get('sheen'): b.inputs['Sheen Weight'].default_value = d['sheen']
+    if d.get('glass'):
+        out = n['Material Output']
+        t, g, mix, f = n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeBsdfGlossy'), n.new('ShaderNodeMixShader'), n.new('ShaderNodeFresnel')
+        g.inputs['Roughness'].default_value = 0.0
+        f.inputs['IOR'].default_value = 1.45
+        geo, front = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeMath')      # back faces: no total internal reflection
+        front.operation = 'MULTIPLY_ADD'; front.inputs[1].default_value = -1; front.inputs[2].default_value = 1
+        only = n.new('ShaderNodeMath'); only.operation = 'MULTIPLY'
+        l.new(geo.outputs['Backfacing'], front.inputs[0]); l.new(front.outputs[0], only.inputs[0]); l.new(f.outputs[0], only.inputs[1])
+        l.new(only.outputs[0], mix.inputs[0]); l.new(t.outputs[0], mix.inputs[1]); l.new(g.outputs[0], mix.inputs[2]); l.new(mix.outputs[0], out.inputs[0])
+        return m
+    if d.get('vertexColor'):
+        v = n.new('ShaderNodeVertexColor'); v.layer_name = 'Color'
+        l.new(v.outputs[0], b.inputs['Base Color'])
+    if 'tex' in d:
+        uv, mp = n.new('ShaderNodeUVMap'), n.new('ShaderNodeMapping')
+        uv.uv_map = 'UVMap'
+        su, sv = tile_size(d['tex'])
+        mp.inputs['Scale'].default_value = (1 / su, 1 / sv, 1)
+        l.new(uv.outputs[0], mp.inputs[0])
+
+        def tex(kind, data):
+            t = n.new('ShaderNodeTexImage')
+            t.image = image(path(f"public/assets/textures/{d['tex']}_{kind}.webp"), data)
+            l.new(mp.outputs[0], t.inputs[0])
+            return t
+        mul = n.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'
+        mul.inputs[0].default_value = 1
+        l.new(tex('color', False).outputs[0], mul.inputs[6]); mul.inputs[7].default_value = (*c, 1)
+        l.new(mul.outputs[2], b.inputs['Base Color'])
+        sep = n.new('ShaderNodeSeparateColor'); l.new(tex('arm', True).outputs[0], sep.inputs[0])
+        r = n.new('ShaderNodeMath'); r.operation = 'MULTIPLY'; r.inputs[1].default_value = d.get('rough', 1)
+        l.new(sep.outputs[1], r.inputs[0]); l.new(r.outputs[0], b.inputs['Roughness'])
+        nm = n.new('ShaderNodeNormalMap'); nm.uv_map = 'UVMap'; nm.inputs[0].default_value = d.get('normal', 1)
+        l.new(tex('normal', True).outputs[0], nm.inputs[1]); l.new(nm.outputs[0], b.inputs['Normal'])
+    if d.get('translucent'):
+        out = n['Material Output']
+        t, mix = n.new('ShaderNodeBsdfTranslucent'), n.new('ShaderNodeMixShader')
+        t.inputs[0].default_value = (*c, 1)
+        mix.inputs[0].default_value = d['translucent']
+        l.new(b.outputs[0], mix.inputs[1]); l.new(t.outputs[0], mix.inputs[2]); l.new(mix.outputs[0], out.inputs[0])
+    return m
+
+
+# ---------------------------------------------------------------- meshes
+
+def project(co, no, grain=None, shift=(0, 0)):
+    """Box projection in metres. co/no in layout axes; the texture's V runs along `grain` where it can."""
+    a = max(range(3), key=lambda i: abs(no[i]))
+    rest = [i for i in range(3) if i != a]
+    v = grain if grain in rest else (1 if 1 in rest else 2)
+    u = next(i for i in rest if i != v)
+    return (co[u] + shift[0], co[v] + shift[1])
+
+
+def finish(bm, name, mat, uv=None, grain=None, smooth=True):
+    """bmesh in layout-local coordinates -> object. Without a ready UV layer, box-projects one."""
+    if uv is None:
+        layer = bm.loops.layers.uv.new('UVMap')
+        shift = (rng.random() * 5, rng.random() * 5)
+        bm.normal_update()
+        for f in bm.faces:
+            for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, grain, shift)
+    for vert in bm.verts: vert.co = V(*vert.co)
+    for f in bm.faces: f.smooth = smooth
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    if mat: me.materials.append(material(mat))
+    return ob
+
+
+AX = {'x': 0, 'y': 1, 'z': 2, None: None}
+
+
+def box(size, at, mat, bevel=0.003, grain=None, rot=(0, 0, 0), seg=2, taper=None):
+    """Bevelled box centred at `at`; `rot` = degrees about layout x, y, z; the grain defaults to the longest side."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    for v in bm.verts:
+        k = 1 if taper is None or v.co.y > 0 else taper
+        v.co = Vector((v.co.x * size[0] * k, v.co.y * size[1], v.co.z * size[2] * k))
+    b = min(bevel, min(size) * 0.3)
+    if b > 0: bmesh.ops.bevel(bm, geom=bm.edges[:], offset=b, segments=seg, profile=0.5, affect='EDGES')
+    g = AX[grain] if grain else max(range(3), key=lambda i: size[i])
+    layer = bm.loops.layers.uv.new('UVMap')
+    shift = (rng.random() * 5, rng.random() * 5)
+    bm.normal_update()
+    for f in bm.faces:
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, g, shift)
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
+    bm.transform(m)
+    return finish(bm, 'box', mat, uv=True)
+
+
+def slab(size, at, mat, radius=0.05, bevel=0.004, grain='x', corner=8, rot=0):
+    """A top with rounded corners in plan (table tops, trays, cushions of wood)."""
+    w, h, d = size
+    r = min(radius, w / 2 - 1e-4, d / 2 - 1e-4)
+    ring = []
+    for cx, cz, a0 in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)):
+        for i in range(corner + 1):
+            a = math.radians(a0 + 90 * i / corner)
+            ring.append((cx * (w / 2 - r) + r * math.cos(a), cz * (d / 2 - r) + r * math.sin(a)))
+    bm = bmesh.new()
+    layers = []
+    for y, inset in ((-h / 2, bevel), (-h / 2 + bevel, 0), (h / 2 - bevel, 0), (h / 2, bevel)):
+        k = [(x * (1 - inset * 2 / w), z * (1 - inset * 2 / d)) for x, z in ring]
+        layers.append([bm.verts.new((x, y, z)) for x, z in k])
+    n = len(ring)
+    for a, b in zip(layers, layers[1:]):
+        for i in range(n): bm.faces.new((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]))
+    bm.faces.new(layers[0]); bm.faces.new(layers[-1][::-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    layer = bm.loops.layers.uv.new('UVMap')
+    s = (rng.random() * 5, rng.random() * 5)
+    bm.normal_update()
+    for f in bm.faces:
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, AX[grain], s)
+    bm.transform(Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot), 4, 'Y'))
+    return finish(bm, 'slab', mat, uv=True)
+
+
+def tube(points, radii, mat, segs=12, caps=True, smooth_path=0):
+    """A round bar along points; radii: one number or one per point. UV: u round it, v along it, in metres."""
+    pts = [Vector(p) for p in points]
+    if smooth_path:
+        out = []
+        for i in range(len(pts) - 1):
+            p0, p1, p2, p3 = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(len(pts) - 1, i + 2)]
+            for k in range(smooth_path):
+                t = k / smooth_path
+                out.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+        n0 = len(pts)
+        pts = out + [pts[-1]]
+        if not isinstance(radii, (int, float)): radii = list(np.interp(np.linspace(0, n0 - 1, len(pts)), range(n0), radii))
+    if isinstance(radii, (int, float)): radii = [radii] * len(pts)
+    bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap')
+    rings, length = [], [0]
+    t = (pts[1] - pts[0]).normalized()
+    side = t.cross(Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))).normalized()
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        side = (side - d * side.dot(d)).normalized()
+        up = d.cross(side)
+        rings.append([bm.verts.new(p + (side * math.cos(2 * math.pi * k / segs) + up * math.sin(2 * math.pi * k / segs)) * radii[i]) for k in range(segs)])
+        if i: length.append(length[-1] + (p - pts[i - 1]).length)
+    girth = 2 * math.pi * max(radii)
+    off = rng.random() * 3
+    for i in range(len(pts) - 1):
+        for k in range(segs):
+            f = bm.faces.new((rings[i][k], rings[i][(k + 1) % segs], rings[i + 1][(k + 1) % segs], rings[i + 1][k]))
+            for lp, (u, v) in zip(f.loops, ((k, i), (k + 1, i), (k + 1, i + 1), (k, i + 1))):
+                lp[layer].uv = (girth * u / segs, length[v] + off)
+    if caps:
+        for ring in (rings[0][::-1], rings[-1]):
+            f = bm.faces.new(ring)
+            for k, lp in enumerate(f.loops): lp[layer].uv = (math.cos(6.283 * k / segs) * radii[0], math.sin(6.283 * k / segs) * radii[0])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return finish(bm, 'tube', mat, uv=True)
+
+
+def lathe(profile, at, mat, segs=32, scale=(1, 1, 1), rot=(0, 0, 0)):
+    """Turned shape: profile = [(radius, y), ...] from the inside bottom or outside bottom upward."""
+    bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap')
+    rings, length = [], [0]
+    for i, (r, y) in enumerate(profile):
+        rings.append([bm.verts.new((r * math.cos(6.28318 * k / segs), y, r * math.sin(6.28318 * k / segs))) for k in range(segs)] if r > 1e-5 else [bm.verts.new((0, y, 0))])
+        if i: length.append(length[-1] + math.hypot(r - profile[i - 1][0], y - profile[i - 1][1]))
+    girth = 6.28318 * max(r for r, _ in profile)
+    for i in range(len(rings) - 1):
+        a, b = rings[i], rings[i + 1]
+        for k in range(segs):
+            j = (k + 1) % segs
+            q = [(a[k % len(a)], k, i), (a[j % len(a)], k + 1, i), (b[j % len(b)], k + 1, i + 1), (b[k % len(b)], k, i + 1)]
+            seen, vs = set(), []
+            for v, uu, vv in q:
+                if v not in seen: seen.add(v); vs.append((v, uu, vv))
+            if len(vs) < 3: continue
+            f = bm.faces.new([v for v, _, _ in vs])
+            for lp, (_, uu, vv) in zip(f.loops, vs): lp[layer].uv = (girth * uu / segs, length[vv])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z') @ Matrix.Diagonal((*scale, 1))
+    bm.transform(m)
+    return finish(bm, 'lathe', mat, uv=True)
+
+
+def pot(r, h, at, mat, wall=0.004, lip=0.6, foot=0.8, **kw):
+    """Cup, bowl or vase body with real wall thickness."""
+    return lathe([(0, 0), (r * foot, 0), (r * foot + 0.002, 0.003), (r, h * lip), (r, h - 0.002), (r - wall / 2, h), (r - wall, h - 0.002),
+                  (r - wall, h * lip), (r * foot - wall, wall + 0.002), (0, wall)], at, mat, **kw)
+
+
+def grid_box(w, h, d, step):
+    """Closed box of near-square quads, UVs per face in metres (start shape for cushions)."""
+    bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap')
+    dims = (w, h, d)
+    n = [max(2, round(s / step)) for s in dims]
+    verts = {}
+
+    def vert(i, j, k):
+        key = (i, j, k)
+        if key not in verts: verts[key] = bm.verts.new(((i / n[0] - 0.5) * w, (j / n[1] - 0.5) * h, (k / n[2] - 0.5) * d))
+        return verts[key]
+    for a in range(3):
+        u, v = [i for i in range(3) if i != a]
+        for end in (0, n[a]):
+            for i in range(n[u]):
+                for j in range(n[v]):
+                    q = []
+                    for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        key = [0, 0, 0]; key[a] = end; key[u] = i + di; key[v] = j + dj
+                        q.append(vert(*key))
+                    f = bm.faces.new(q)
+                    for lp in f.loops: lp[layer].uv = project(lp.vert.co, [1 if x == a else 0 for x in range(3)], 2 if a != 2 else 1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return bm, dims
+
+
+def apply_modifiers(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    old = ob.data
+    ob.modifiers.clear()
+    ob.data = me
+    bpy.data.meshes.remove(old)
+    return ob
+
+
+def simulate(cloths, frames):
+    s = bpy.context.scene
+    s.frame_start, s.frame_end = 1, frames
+    for c in cloths: c.point_cache.frame_start, c.point_cache.frame_end = 1, frames
+    for f in range(1, frames + 1): s.frame_set(f)
+
+
+def cushion(w, h, d, at, mat, puff=2.2, slack=0.05, step=0.03, rot=(0, 0, 0), crown=0.35, seed=0, frames=22):
+    """A stuffed cushion: a slightly loose cover blown up in a cloth simulation, so it wrinkles at the seams."""
+    bm, _ = grid_box(w, h, d, step)
+    for v in bm.verts:
+        n = noise.noise(Vector((v.co.x * 9 + seed * 3.1, v.co.y * 9, v.co.z * 9)))
+        v.co += Vector((0, n * 0.004, n * 0.003))
+    ob = finish(bm, 'cushion', mat, uv=True)
+    md = ob.modifiers.new('Cloth', 'CLOTH')
+    c = md.settings
+    c.quality = 6
+    c.mass = 0.25
+    c.tension_stiffness = c.compression_stiffness = 18
+    c.shear_stiffness = 8
+    c.bending_stiffness = 0.4
+    c.use_pressure = True
+    c.uniform_pressure_force = puff
+    c.shrink_min = -slack
+    c.effector_weights.gravity = 0
+    md.collision_settings.use_collision = False
+    simulate([md], frames)
+    apply_modifiers(ob)
+    bpy.context.scene.frame_set(1)
+    co = np.empty(len(ob.data.vertices) * 3); ob.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    # Bring it back to the asked size (Blender axes: x, depth, height); `crown` keeps some of the bulge.
+    want = np.array([w, d, h]); got = co.max(0) - co.min(0)
+    k = want * (1 + crown * np.array([0.0, 0.0, 0.35])) / got
+    co = (co - (co.max(0) + co.min(0)) / 2) * k
+    ob.data.vertices.foreach_set('co', co.ravel())
+    m = Matrix.Translation(V(*at)) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Z') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(-rot[2]), 4, 'Y')
+    ob.data.transform(m)
+    for p in ob.data.polygons: p.use_smooth = True
+    return ob
+
+
+def drape(w, d, at, mat, colliders, rot=0, frames=70, step=0.022, thickness=0.006, tilt=(0, 0)):
+    """A cloth dropped from `at` onto the collider objects."""
+    nx, nz = round(w / step), round(d / step)
+    bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap')
+    grid = [[bm.verts.new(((i / nx - 0.5) * w, 0.004 * math.sin(i * 1.7) * math.cos(j * 1.3), (j / nz - 0.5) * d)) for i in range(nx + 1)] for j in range(nz + 1)]
+    for j in range(nz):
+        for i in range(nx):
+            f = bm.faces.new((grid[j][i], grid[j + 1][i], grid[j + 1][i + 1], grid[j][i + 1]))
+            for lp, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[layer].uv = (a / nx * w, b / nz * d)
+    bm.transform(Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot), 4, 'Y') @ Matrix.Rotation(math.radians(tilt[0]), 4, 'X') @ Matrix.Rotation(math.radians(tilt[1]), 4, 'Z'))
+    ob = finish(bm, 'drape', mat, uv=True)
+    for c in colliders:
+        c.modifiers.new('Collision', 'COLLISION')
+        c.collision.thickness_outer = 0.008
+        c.collision.cloth_friction = 25
+    md = ob.modifiers.new('Cloth', 'CLOTH')
+    c = md.settings
+    c.quality, c.mass = 8, 0.35
+    c.tension_stiffness = c.compression_stiffness = 12
+    c.bending_stiffness = 0.6
+    c.air_damping = 2
+    md.collision_settings.collision_quality = 4
+    md.collision_settings.distance_min = 0.006
+    md.collision_settings.use_self_collision = True
+    md.collision_settings.self_distance_min = 0.006
+    simulate([md], frames)
+    apply_modifiers(ob)
+    bpy.context.scene.frame_set(1)
+    for c2 in colliders:
+        for m in [m for m in c2.modifiers if m.type == 'COLLISION']: c2.modifiers.remove(m)
+    so = ob.modifiers.new('Solidify', 'SOLIDIFY'); so.thickness = thickness; so.offset = 1
+    apply_modifiers(ob)
+    for p in ob.data.polygons: p.use_smooth = True
+    return ob
+
+
+def color_faces(ob, rgb):
+    a = ob.data.color_attributes.get('Color') or ob.data.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+    n = len(a.data)
+    a.data.foreach_set('color', np.tile([*rgb, 1.0], n).astype(np.float32))
+    return ob
+
+
+def join(name, parts, at=(0, 0, 0), rot=0.0):
+    """Parts in item-local space -> one object standing at `at`, turned `rot` radians, one primitive per material."""
+    parts = [p for p in parts if p]
+    if any('Color' in p.data.color_attributes for p in parts):
+        for p in parts:
+            if 'Color' not in p.data.color_attributes: color_faces(p, (1, 1, 1))
+    bpy.ops.object.select_all(action='DESELECT')
+    for p in parts: p.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    if len(parts) > 1: bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    ob.name = ob.data.name = name
+    w = ob.modifiers.new('WeightedNormal', 'WEIGHTED_NORMAL'); w.keep_sharp = True
+    apply_modifiers(ob)
+    ob.data.name = name
+    ob.matrix_world = Matrix.Translation(V(*at)) @ Matrix.Rotation(rot, 4, 'Z')
+    return ob
+
+
+def flat(parts):
+    """Flattens nested lists of parts."""
+    out = []
+    for p in parts if isinstance(parts, (list, tuple)) else [parts]:
+        out += flat(p) if isinstance(p, (list, tuple)) else [p]
+    return out
+
+
+def move(ob, at=(0, 0, 0), rot=0):
+    ob.data.transform(Matrix.Translation(V(*at)) @ Matrix.Rotation(math.radians(rot), 4, 'Z'))
+    return ob

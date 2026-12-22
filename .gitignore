@@ -3,3 +3,5 @@ dist
 tools
 .superpowers
 *.blend1
+assets/raw
+build

@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import materials from '../../layout/materials.json';
+import textures from '../../layout/textures.json';
+import { SHADOW_CENTRE, withDarkRooms } from './shadows';
+
+interface SurfaceDef {
+  tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
+  sheen?: number; translucent?: number; vertexColor?: boolean; glass?: boolean;
+}
+interface TextureDef { size: number | number[]; res?: number }
+
+/** Baked light for one group of meshes, and the reflections of the room it stands in. */
+export interface BakedLight {
+  map: THREE.Texture;
+  probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
+}
+
+const DEFS = materials as Record<string, SurfaceDef>;
+const TEX = textures as unknown as Record<string, TextureDef>;
+/** The rooms' windows all face the lake (south): fine relief is lit from there. */
+const WINDOW = 'normalize(vec3(-0.15, 0.25, 1.0))';
+
+/** Loads surface photos and builds the materials named in layout/materials.json. */
+export class Surfaces {
+  private readonly cache = new Map<string, THREE.Texture>();
+  private readonly loader: THREE.TextureLoader;
+
+  constructor(manager: THREE.LoadingManager, private readonly anisotropy: number) {
+    this.loader = new THREE.TextureLoader(manager);
+  }
+
+  /** `flipped`: the mesh has glTF texture coordinates (v downward). */
+  texture(name: string, kind: 'color' | 'normal' | 'arm', flipped = true): THREE.Texture {
+    const key = `${name}_${kind}_${flipped}`;
+    let t = this.cache.get(key);
+    if (!t) {
+      t = this.loader.load(`/assets/textures/${name}_${kind}.webp`);
+      const size = TEX[name].size;
+      const [u, v] = Array.isArray(size) ? size : [size, size];
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(1 / u, 1 / v);
+      if (flipped) { t.flipY = false; t.offset.y = -1 / v; }
+      t.anisotropy = this.anisotropy;
+      if (kind === 'color') t.colorSpace = THREE.SRGBColorSpace;
+      this.cache.set(key, t);
+    }
+    return t;
+  }
+
+  make(name: string, light?: BakedLight): THREE.MeshStandardMaterial {
+    const d = DEFS[name];
+    if (!d) throw new Error(`no surface "${name}" in layout/materials.json`);
+    const color = new THREE.Color(...((d.color ?? [1, 1, 1]) as [number, number, number]));
+    const m = d.sheen ? new THREE.MeshPhysicalMaterial({ sheen: d.sheen, sheenRoughness: 0.55, sheenColor: color.clone().lerp(new THREE.Color(1, 1, 1), 0.4) }) : new THREE.MeshStandardMaterial();
+    m.name = name;
+    // Both sides cast: walls are single skins, and light must not creep in along their inner corners.
+    m.shadowSide = THREE.DoubleSide;
+    m.color.copy(color);
+    m.roughness = d.rough ?? 1;
+    m.metalness = d.metal ?? 0;
+    m.vertexColors = d.vertexColor ?? false;
+    if (d.glass) {
+      m.transparent = true; m.opacity = 0.07; m.depthWrite = false; m.roughness = 0.03; m.premultipliedAlpha = true;
+      m.color.set(0xdfeeea);
+      // Keep reflections at full strength however clear the pane is.
+      m.onBeforeCompile = (s) => {
+        s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>',
+          'vec3 gloss = reflectedLight.directSpecular + reflectedLight.indirectSpecular;\n gl_FragColor = vec4(outgoingLight * diffuseColor.a * 0.25 + gloss, clamp(diffuseColor.a + dot(gloss, vec3(0.2)), 0.0, 1.0));');
+      };
+      return m;
+    }
+    if (d.tex) {
+      m.map = this.texture(d.tex, 'color');
+      m.normalMap = this.texture(d.tex, 'normal');
+      m.normalScale.set(d.normal ?? 1, -(d.normal ?? 1));
+      m.roughnessMap = m.aoMap = this.texture(d.tex, 'arm');
+    }
+    if (d.translucent) m.side = THREE.DoubleSide;
+    // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
+    if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
+    if (light?.probe) m.envMap = light.probe.texture;
+    patch(m, light?.probe, d.translucent ?? 0);
+    return m;
+  }
+}
+
+/** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
+function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number): void {
+  const baked = m.lightMap !== null;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.shadowCentre = SHADOW_CENTRE;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;')
+      .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld'));
+    if (baked) {
+      f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
+        .replace('irradiance += lightMapIrradiance;', `
+          vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
+          float relief = dot(geometryNormal, toWindow) - dot(nonPerturbedNormal, toWindow);
+          irradiance += lightMapIrradiance * clamp(1.0 + 0.8 * relief, 0.3, 1.8);`)
+        .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '')
+        .replace('radiance += iblRadiance;', `
+          float around = dot(lightMapTexel.rgb, vec3(0.3, 0.6, 0.1));
+          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around));`));
+    }
+    if (probe) {
+      s.uniforms.probeMin = { value: probe.min };
+      s.uniforms.probeMax = { value: probe.max };
+      f = f.replace('#include <common>', '#include <common>\nuniform vec3 probeMin;\nuniform vec3 probeMax;')
+        .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+          'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', `
+          // Where this ray meets the walls, seen from the middle of the room.
+          vec3 inv = 1.0 / (reflectVec + step(abs(reflectVec), vec3(1e-5)) * 1e-5);
+          vec3 far3 = max((probeMax - vProbeWorld) * inv, (probeMin - vProbeWorld) * inv);
+          vec3 inRoom = vProbeWorld + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - (probeMin + probeMax) * 0.5;
+          vec4 envMapColor = textureLod( envMap, envMapRotation * normalize(inRoom), roughnessToMip( roughness ) );`));
+    }
+    if (translucent) {
+      f = f.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+        'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+        `float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
+        reflectedLight.directDiffuse += saturate( - dot( geometryNormal, directLight.direction ) ) * directLight.color * BRDF_Lambert( material.diffuseContribution ) * ${translucent.toFixed(2)};`));
+    }
+    s.fragmentShader = f;
+  };
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}`;
+}

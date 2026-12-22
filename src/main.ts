@@ -7,6 +7,9 @@ import { PlayerController } from './player/PlayerController';
 import { Hud } from './ui/Hud';
 import { STILLS, VIEWS, type View } from './views';
 import { World } from './world/World';
+import { loadAssets } from './render/assets';
+import { installToneMapping } from './render/tone';
+import { installSoftShadows } from './render/shadows';
 
 const rad = THREE.MathUtils.degToRad;
 
@@ -63,6 +66,24 @@ async function start(): Promise<void> {
   }
   if (plan || viewId) hud.hide();
 
+  // The finished rooms; `?white=1` stays with the whitebox, and so does a copy without the generated files.
+  if (!params.has('white') && !plan) {
+    hud.setLoading('正在布置房间…');
+    // Downloads still running after a failure must not bring the message back.
+    let loading = true;
+    try {
+      const assets = await loadAssets(renderer, (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
+      installToneMapping(renderer);
+      installSoftShadows();
+      world.dress(assets, renderer);
+    } catch (err) {
+      console.error(err);
+      hud.setHint('精装素材缺失或损坏，先显示白模。运行 npm run assets 可重新生成');
+    }
+    loading = false;
+    hud.setLoading(null);
+  }
+
   const resize = (): void => {
     const w = innerWidth;
     const h = innerHeight;
@@ -79,12 +100,14 @@ async function start(): Promise<void> {
   addEventListener('resize', resize);
   resize();
 
+  let first = true;
   const frame = (dt: number): void => {
     const active = input.active;
     if (still) {
       camera.position.set(still.feet[0], Math.max(still.feet[1], -50) + PLAYER.eyeHeight, still.feet[2]);
       camera.rotation.set(rad(still.pitch ?? 0), rad(still.yaw), 0, 'YXZ');
-      world.update(dt, new THREE.Vector3(...still.feet));
+      world.update(first ? 0 : dt, new THREE.Vector3(...still.feet));
+      first = false;
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
@@ -93,6 +116,7 @@ async function start(): Promise<void> {
       physics.step(dt);
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
+    renderer.toneMappingExposure = world.exposure;
     renderer.render(world.scene, shot);
   };
 

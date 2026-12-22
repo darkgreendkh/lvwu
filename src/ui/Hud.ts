@@ -33,7 +33,7 @@ export class Hud {
     this.stats.className = 'stats';
     this.hint.className = 'hint';
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
-    this.veil.innerHTML = `<h1>湖边木屋 · 白模</h1><p>点击画面进入</p>
+    this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p>
       <p>WASD 走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>`;
     this.veil.addEventListener('click', onEnter);
     root.append(this.dot, this.prompt, this.hint, this.stats, this.veil);
@@ -45,6 +45,11 @@ export class Hud {
     if (text !== null) this.prompt.textContent = `E　${text}`;
   }
 
+  /** Shown on the start page while files download; null when ready. */
+  setLoading(text: string | null): void {
+    this.veil.querySelector('.enter')!.textContent = text ?? '点击画面进入';
+    this.veil.style.pointerEvents = text === null ? '' : 'none';
+  }
   setPaused(paused: boolean): void { this.veil.hidden = !paused; }
   setHint(text: string | null): void { this.hint.textContent = text ?? ''; }
   setStats(text: string): void { this.stats.textContent = text; }

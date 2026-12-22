@@ -1,0 +1,92 @@
+"""Puts the pieces together and lights them exactly like the web page: sky photo + one sun."""
+import re
+from lib import *
+
+SUN_STRENGTH, SUN_COLOR = 8.0, (1.0, 0.93, 0.82)
+to_sun = lambda: (lambda a, e: V(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))(math.radians(LAYOUT['sun']['azimuthDeg']), math.radians(LAYOUT['sun']['elevationDeg']))
+
+
+def light(sky=True, sun=True):
+    s = bpy.context.scene
+    w = bpy.data.worlds.get('Sky')
+    if not w:
+        w = bpy.data.worlds.new('Sky'); w.use_nodes = True
+        n, l = w.node_tree.nodes, w.node_tree.links
+        t = n.new('ShaderNodeTexEnvironment'); t.image = image(path('public/assets/sky/sky.hdr'))
+        l.new(t.outputs[0], n['Background'].inputs[0])
+        w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 2048
+        d = bpy.data.lights.new('Sun', 'SUN'); d.color = SUN_COLOR; d.angle = math.radians(0.6)
+        o = bpy.data.objects.new('Sun', d); s.collection.objects.link(o)
+        o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = to_sun().to_track_quat('Z', 'Y')
+    s.world = w
+    w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
+    bpy.data.lights['Sun'].energy = SUN_STRENGTH if sun else 0.0
+
+
+def terrain():
+    """Bare ground and water: what bounces light into the rooms."""
+    g = LAYOUT['ground']
+    n, size, (cx, cz) = g['samples'], g['size'], g['center']
+    h = np.array(g['heights']).reshape(n, n)
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
+    at = lambda i: -size / 2 + i * size / (n - 1)
+    v = [[bm.verts.new((cx + at(i), h[j, i], cz + at(j))) for i in range(n)] for j in range(n)]
+    for j in range(n - 1):
+        for i in range(n - 1):
+            f = bm.faces.new((v[j][i], v[j + 1][i], v[j + 1][i + 1], v[j][i + 1]))
+            for lp in f.loops: lp[layer].uv = (lp.vert.co.x, lp.vert.co.z)
+    ground = finish(bm, 'ground', 'ground', uv=True)
+    water = lathe([(21, LAYOUT['waterY']), (0, LAYOUT['waterY'])], (0, 0, 0), 'water', segs=64)
+    move(water, (0, 0, 34))
+    return [ground, water]
+
+
+def assemble(what):
+    out = {}
+    MATS.setdefault('ground', {'tex': 'grass'})
+    MATS.setdefault('water', {'color': [0.02, 0.035, 0.03], 'rough': 0.05})
+    if 'house' in what:
+        import house; out.update(house.build())
+    if 'room' in what:
+        import furniture; out.update(furniture.build())
+    if 'ground' in what: out['ground'] = terrain()
+    if 'plants' in what:
+        import plants; out['plants'] = plants.build()
+    light()
+    return out
+
+
+def views():
+    src = open(path('src/views.ts'), encoding='utf8').read()
+    r = {}
+    for m in re.finditer(r"id: '([\w-]+)'.*?feet: \[([^\]]+)\], yaw: (-?[\d.]+)(?:, pitch: (-?[\d.]+))?", src):
+        r[m[1]] = ([float(v) for v in m[2].split(',')], float(m[3]), float(m[4] or 0))
+    return r
+
+
+def camera(view, eye=1.62, fov=65):
+    feet, yaw, pitch = views()[view]
+    c = bpy.data.objects.get('Cam')
+    if not c:
+        c = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); bpy.context.scene.collection.objects.link(c)
+    c.location = V(feet[0], feet[1] + eye, feet[2])
+    c.rotation_euler = (math.radians(90 + pitch), 0, math.radians(yaw))
+    c.data.sensor_fit = 'VERTICAL'; c.data.angle = math.radians(fov); c.data.clip_start = 0.05; c.data.clip_end = 1500
+    bpy.context.scene.camera = c
+
+
+def render(names, samples=64, width=1280, exposure=None, folder='build/renders'):
+    s = bpy.context.scene
+    s.cycles.samples = samples
+    s.cycles.use_denoising = True; s.cycles.denoiser = 'OPENIMAGEDENOISE'; s.cycles.denoising_use_gpu = True
+    s.cycles.max_bounces = 8; s.cycles.diffuse_bounces = 6; s.cycles.transparent_max_bounces = 24
+    s.cycles.sample_clamp_indirect = 8
+    s.render.resolution_x, s.render.resolution_y = width, round(width * 9 / 16)
+    s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'
+    s.render.image_settings.file_format = 'JPEG'; s.render.image_settings.quality = 92
+    for n in names:
+        camera(n)
+        inside = n in ('living', 'kitchen', 'sofa', 'stairs', 'fireside', 'dining')
+        s.view_settings.exposure = exposure if exposure is not None else (1.9 if inside else 0.0)
+        s.render.filepath = path(folder, f'{n}.jpg')
+        bpy.ops.render.render(write_still=True)

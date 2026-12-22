@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { GROUNDS, WATER_Y, groundHeight, shoreRadius } from '../layout/grounds';
+import type { OutdoorUniforms } from './shared';
+
+/** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
+export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THREE.Vector3, sun: THREE.Color, hide: () => THREE.Object3D[]): THREE.Mesh {
+  const [cx, cz] = GROUNDS.lake.center;
+  const seg = 160; const rings = 40;
+  const pos: number[] = []; const depth: number[] = []; const index: number[] = [];
+  for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) {
+    const a = (i / seg) * Math.PI * 2;
+    const r = (shoreRadius(a) + 1.2) * Math.sqrt(j / rings);
+    const x = Math.cos(a) * r; const z = Math.sin(a) * r;
+    // The mirror wants its plane in xy, facing +z.
+    pos.push(x, -z, 0);
+    depth.push(WATER_Y - groundHeight(cx + x, cz + z));
+    if (i < seg && j < rings) { const k = j * (seg + 1) + i; index.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('depth', new THREE.Float32BufferAttribute(depth, 1));
+  g.setIndex(index);
+  // Seen from above the winding must face up.
+  if (new THREE.Triangle(...[0, seg + 1, seg + 2].map((k) => new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], 0)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]).getNormal(new THREE.Vector3()).z < 0) g.setIndex(index.map((_, i) => index[i - (i % 3) + (2 - (i % 3))]));
+  g.computeVertexNormals();
+
+  const shader = {
+    name: 'Lake',
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
+    vertexShader: /* glsl */`
+      uniform mat4 textureMatrix; attribute float depth;
+      varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
+      #include <common>
+      #include <fog_pars_vertex>
+      void main() {
+        vMirror = textureMatrix * vec4(position, 1.0);
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vAt = world.xyz; vDepth = depth;
+        vec4 mvPosition = viewMatrix * world;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D tDiffuse; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor;
+      varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
+      #include <common>
+      #include <fog_pars_fragment>
+      vec2 slope(vec2 p, float t) {
+        return (texture2D(ripples, p / 5.1 + t * vec2(0.012, 0.007)).rg + texture2D(ripples, p.yx / 2.3 - t * vec2(0.016, 0.011)).rg
+          + texture2D(ripples, p / 0.9 + t * vec2(-0.03, 0.026)).rg * 0.6) - 1.3;
+      }
+      void main() {
+        vec3 v = cameraPosition - vAt; float far = length(v); v /= far;
+        // Patches of breeze between smooth water.
+        float breeze = smoothstep(0.3, 0.75, texture2D(ripples, vAt.xz / 41.0 + time * 0.0016).b);
+        vec2 s = slope(vAt.xz, time) * (0.025 + 0.085 * breeze) * smoothstep(-0.05, 0.5, vDepth);
+        vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
+        float f = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+        vec2 uv = vMirror.xy / vMirror.w;
+        // Ripples stretch reflections up and down far more than sideways.
+        vec3 mirror = texture2D(tDiffuse, uv + vec2(s.x * 0.25, s.y * 0.8) * clamp(5.0 / far + 0.12, 0.0, 0.6)).rgb;
+        float clear = exp(-max(vDepth, 0.0) * 1.5);
+        vec3 body = vec3(0.016, 0.040, 0.030) * (0.35 * sunColor.g + 0.9);
+        float glint = pow(max(dot(reflect(-v, n), toSun), 0.0), 900.0) * 60.0;
+        float alpha = 1.0 - (1.0 - f) * clear * step(0.0, vDepth);
+        vec3 c = f * (mirror + sunColor * glint) + (1.0 - f) * (1.0 - clear) * body;
+        gl_FragColor = vec4(c / max(alpha, 1e-3), alpha * smoothstep(-0.02, 0.05, vDepth));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  };
+  const water = new Reflector(g, { textureWidth: 960, textureHeight: 540, clipBias: 0.02, multisample: 0, shader });
+  const mat = water.material as THREE.ShaderMaterial;
+  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun } });
+  mat.transparent = true;
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(cx, WATER_Y, cz);
+  water.renderOrder = 2;
+  const mirror = water.onBeforeRender;
+  water.onBeforeRender = function (...args) {
+    const hidden = hide().filter((o) => o.visible);
+    for (const o of hidden) o.visible = false;
+    mirror.apply(this, args);
+    for (const o of hidden) o.visible = true;
+  };
+  return water;
+}

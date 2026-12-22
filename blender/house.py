@@ -1,0 +1,325 @@
+"""The building: one seamless shell from the layout solids, plus frames, glass, fireplace, beams, trims, stairs, deck."""
+from lib import *
+
+S = HOUSE['solids']
+F1 = HOUSE['levels']['f1']
+F2 = HOUSE['levels']['f2']
+CEIL = F1 + 2.72
+X0, X1, Z0, Z1 = -5.75, 5.75, -3.75, 3.75       # inside faces of the exterior walls
+lo = lambda s: [s['center'][i] - s['size'][i] / 2 for i in range(3)]
+hi = lambda s: [s['center'][i] + s['size'][i] / 2 for i in range(3)]
+
+
+def voxel_faces(solids):
+    """Union of axis-aligned boxes -> boundary quads (corners, normal). No hidden or doubled faces, no T-gaps."""
+    cuts = [np.array(sorted({round(v, 4) for s in solids for v in (lo(s)[a], hi(s)[a])})) for a in range(3)]
+    full = np.zeros([len(c) + 1 for c in cuts], bool)          # one empty layer all round
+    for s in solids:
+        i = [slice(np.searchsorted(cuts[a], round(lo(s)[a], 4)) + 1, np.searchsorted(cuts[a], round(hi(s)[a], 4)) + 1) for a in range(3)]
+        full[tuple(i)] = True
+    for a in range(3):
+        d = np.diff(full.astype(np.int8), axis=a)
+        for idx in np.argwhere(d != 0):
+            n = [0, 0, 0]; n[a] = -int(d[tuple(idx)])
+            u, v = [i for i in range(3) if i != a]
+            c = []
+            for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                p = [0, 0, 0]
+                p[a] = cuts[a][idx[a]]
+                p[u] = cuts[u][idx[u] - 1 + du]
+                p[v] = cuts[v][idx[v] - 1 + dv]
+                c.append(p)
+            yield c, n
+
+
+def quad_mesh(name, faces, grain_of):
+    """faces: (corners, normal, material name). Coplanar neighbours of one material are merged."""
+    bm = bmesh.new()
+    names = sorted({m for _, _, m in faces})
+    verts = {}
+    for c, n, m in faces:
+        q = [verts.setdefault(tuple(round(x, 4) for x in p), None) or verts.__setitem__(tuple(round(x, 4) for x in p), bm.verts.new(p)) or verts[tuple(round(x, 4) for x in p)] for p in c]
+        f = bm.faces.new(q)
+        f.normal_update()
+        if f.normal.dot(Vector(n)) < 0: f.normal_flip()
+        f.material_index = names.index(m)
+    bmesh.ops.dissolve_limit(bm, angle_limit=0.01, verts=bm.verts[:], edges=bm.edges[:], delimit={'MATERIAL', 'NORMAL'})
+    bm.normal_update()
+    layer = bm.loops.layers.uv.new('UVMap')
+    for f in bm.faces:
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, grain_of(names[f.material_index], f.normal))
+    ob = finish(bm, name, None, uv=True, smooth=False)
+    for m in names: ob.data.materials.append(material(m))
+    return ob
+
+
+def shell():
+    solids = [s for s in S if s['kind'] in ('wall', 'wall-exterior', 'slab', 'roof')]
+    inside, outside = [], []
+    for c, n in voxel_faces(solids):
+        m = [sum(p[i] for p in c) / 4 for i in range(3)]
+        outer = (abs(m[0]) > 5.999 and n[0]) or (abs(m[2]) > 3.999 and n[2])
+        f1 = F1 - 0.01 < m[1] < F2 - 0.001 and abs(m[0]) < 5.999 and abs(m[2]) < 3.999
+        if n[1] > 0: mat = 'floor' if m[1] < 6 else ('deck' if m[1] < 6.5 else 'black-metal')
+        elif n[1] < 0 and m[1] > 1 and any(abs(m[1] - y) < 0.01 for y in (3.02, 6.02)): mat = 'ceiling'
+        elif outer or (m[1] > 6.29 and not (3.55 < m[0] < 5.88 and -3.88 < m[2] < 0.5)): mat = 'cladding'
+        else: mat = 'plaster'
+        (inside if f1 else outside).append((c, n, mat))
+    grain = lambda m, n: {'floor': 2, 'ceiling': 0, 'deck': 0, 'cladding': 0 if abs(n[2]) > 0.5 else 2}.get(m)
+    return quad_mesh('shell-f1', inside, grain), quad_mesh('shell-rest', outside, grain)
+
+
+def frames(level_f1):
+    out = []
+    for s in S:
+        if s['kind'] != 'frame': continue
+        c, z = s['center'], s['size']
+        if (F1 - 0.1 < c[1] < F2) != level_f1: continue
+        out.append(box(z, c, 'frame', bevel=0.004))
+    return out
+
+
+def glass():
+    parts = []
+    for s in S:
+        if s['kind'] == 'glass': parts.append(box([v - (0.0 if v > 0.1 else 0.022) for v in s['size']], s['center'], 'glass', bevel=0))
+    return join('glass', parts)
+
+
+def rails():
+    """Terrace: glass panels under an oak handrail."""
+    parts, panes = [], []
+    for s in S:
+        if s['kind'] != 'rail': continue
+        c, z = s['center'], s['size']
+        long = 0 if z[0] > z[2] else 2
+        top = c[1] + z[1] / 2
+        size = [0.05, 0.035, 0.05]; size[long] = z[long]
+        parts.append(box(size, (c[0], top - 0.018, c[2]), 'trim', bevel=0.006))
+        n = max(1, round(z[long] / 1.5))
+        for i in range(n):
+            w = z[long] / n
+            p = [c[0], c[1] - 0.02, c[2]]; p[long] = c[long] - z[long] / 2 + w * (i + 0.5)
+            g = [0.01, z[1] - 0.1, 0.01]; g[long] = w - 0.02
+            panes.append(box(g, p, 'glass', bevel=0))
+        for i in range(n + 1):
+            p = [c[0], c[1] - 0.02, c[2]]; p[long] = c[long] - z[long] / 2 + min(max(i * z[long] / n, 0.02), z[long] - 0.02)
+            parts.append(box([0.025, z[1] - 0.04, 0.025], p, 'black-metal'))
+    return parts, join('rail-glass', panes)
+
+
+def stairs(lower):
+    """Oak treads on dark risers' undersides, slatted screen."""
+    parts = []
+    for s in S:
+        if s['kind'] not in ('tread', 'landing', 'slats') or not s['id'].startswith(f'stairs-{lower}'): continue
+        c, z = s['center'], s['size']
+        if s['kind'] == 'slats':
+            n = round(z[2] / 0.12)
+            for i in range(n):
+                parts.append(box((0.035, z[1], 0.045), (c[0], c[1], c[2] - z[2] / 2 + (i + 0.5) * z[2] / n), 'trim', bevel=0.004))
+            continue
+        top = c[1] + z[1] / 2
+        parts.append(box((z[0] - 0.004, 0.04, z[2] + (0.02 if s['kind'] == 'tread' else -0.002)), (c[0], top - 0.02, c[2]), 'trim', bevel=0.005, grain='x'))
+        parts.append(box((z[0] - 0.006, z[1] - 0.04, z[2] - 0.006), (c[0], c[1] - 0.02, c[2]), 'plaster', bevel=0.002))
+    return parts
+
+
+def deck():
+    """Real boards with gaps, on dark joists."""
+    parts = []
+    for p in LAYOUT['decks']:
+        c, z = p['center'], p['size']
+        top = c[1] + z[1] / 2
+        long = 0 if z[0] >= z[2] or p['id'].startswith('jetty') else 2
+        if p['id'].startswith('porch'): long = 0
+        cross = 2 - long
+        n = round(z[cross] / 0.145)
+        w = z[cross] / n
+        for i in range(n):
+            size = [0, 0.028, 0]; size[long] = z[long] - rng.random() * 0.006; size[cross] = w - 0.006
+            at = [c[0], top - 0.014 - rng.random() * 0.0015, c[2]]; at[cross] = c[cross] - z[cross] / 2 + w * (i + 0.5)
+            parts.append(box(size, at, 'deck', bevel=0.003, seg=1))
+        # Just under the gaps: black slits this fine would flicker from afar.
+        under = [z[0] - 0.02, 0.01, z[2] - 0.02]
+        parts.append(box(under, (c[0], top - 0.012, c[2]), 'deck', bevel=0))
+        if p['id'] == 'jetty':
+            for sx in (-1, 1):
+                parts.append(box((0.08, 0.14, z[2] - 0.1), (c[0] + sx * (z[0] / 2 - 0.12), top - 0.1, c[2]), 'deck', bevel=0.004))
+                for k in range(5): parts.append(tube([(c[0] + sx * (z[0] / 2 - 0.02), -3.2, c[2] - z[2] / 2 + 0.6 + k * 2.15), (c[0] + sx * (z[0] / 2 - 0.02), top + (0.32 if k in (0, 2, 4) else -0.03), c[2] - z[2] / 2 + 0.6 + k * 2.15)], 0.065, 'log-bark', segs=12))
+        else:
+            parts.append(box((z[0] - 0.03, z[1] - 0.04, z[2] - 0.03), (c[0], c[1] - 0.02, c[2]), 'cladding', bevel=0))
+    return parts
+
+
+def fireplace():
+    """Slate-clad chimney breast with real relief, an open firebox, an oak mantel and laid logs."""
+    solids = [s for s in S if s['kind'] == 'stone']
+    ground = [s for s in solids if s['center'][1] < F2]
+    box_lo, box_hi = (-5.6, F1 + 0.24, -0.12), (-5.1, F1 + 0.86, 0.72)
+    disp = cv_gray('castle_wall_slates_disp_2k.jpg', 'castle_wall_slates')
+    size = TEX['stone']['size']
+
+    def rough(solids_, hole):
+        step = 0.03
+        lo_all, hi_all = [min(lo(s)[a] for s in solids_) for a in range(3)], [max(hi(s)[a] for s in solids_) for a in range(3)]
+        cuts = []
+        for a in range(3):
+            keys = sorted({round(v, 4) for s in solids_ for v in (lo(s)[a], hi(s)[a])} | ({round(hole[0][a], 4), round(hole[1][a], 4)} if hole else set()))
+            keys = [k for k in keys if lo_all[a] - 1e-6 <= k <= hi_all[a] + 1e-6]
+            line = [keys[0]]
+            for p, q in zip(keys, keys[1:]):
+                m = max(1, round((q - p) / step)); line += [p + (q - p) * i / m for i in range(1, m + 1)]
+            cuts.append(np.array(line))
+        mid = [(c[1:] + c[:-1]) / 2 for c in cuts]
+        g = np.meshgrid(*mid, indexing='ij')
+        full = np.zeros(g[0].shape, bool)
+        for s in solids_:
+            full |= np.all([(g[a] > lo(s)[a]) & (g[a] < hi(s)[a]) for a in range(3)], 0)
+        if hole: full &= ~np.all([(g[a] > hole[0][a]) & (g[a] < hole[1][a]) for a in range(3)], 0)
+        full = np.pad(full, 1)
+        bm = bmesh.new(); verts = {}; layer = bm.loops.layers.uv.new('UVMap')
+        for a in range(3):
+            d = np.diff(full.astype(np.int8), axis=a)
+            u, v = [i for i in range(3) if i != a]
+            for idx in np.argwhere(d != 0):
+                sign = -int(d[tuple(idx)])
+                at = cuts[a][idx[a]]
+                if a == 0 and at < X0 + 0.01: continue                     # against the wall
+                if a == 1 and (at < F1 + 0.01 or abs(at - CEIL) < 0.01): continue
+                q = []
+                for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    p = [0, 0, 0]; p[a] = idx[a]; p[u] = idx[u] - 1 + du; p[v] = idx[v] - 1 + dv
+                    k = tuple(int(i) for i in p)
+                    if k not in verts: verts[k] = bm.verts.new([cuts[i][k[i]] for i in range(3)])
+                    q.append(verts[k])
+                f = bm.faces.new(q); f.normal_update()
+                n = [0, 0, 0]; n[a] = sign
+                if f.normal.dot(Vector(n)) < 0: f.normal_flip()
+                for lp in f.loops: lp[layer].uv = project(lp.vert.co, n)
+        bm.normal_update()
+        move_ = []
+        for v in bm.verts:
+            if v.is_boundary: continue
+            h = np.mean([disp[int((1 - (lp[layer].uv.y / size) % 1) * 1023), int(((lp[layer].uv.x / size) % 1) * 1023)] for lp in v.link_loops])
+            move_.append((v, v.normal * ((h - 0.55) * 0.045)))
+        for v, m in move_: v.co += m
+        return finish(bm, 'stone', 'stone', uv=True)
+    parts = [rough(ground, (box_lo, box_hi))]
+    others = [rough([s], None) for s in solids if s['center'][1] >= F2]
+    zc = (box_lo[2] + box_hi[2]) / 2
+    w, h = box_hi[2] - box_lo[2], box_hi[1] - box_lo[1]
+    # Firebox lining, set inside the stone, and its steel surround.
+    parts += [box((0.02, h, w), (-5.6, (box_lo[1] + box_hi[1]) / 2, zc), 'soot', bevel=0)]
+    for z in (box_lo[2] + 0.012, box_hi[2] - 0.012): parts.append(box((0.44, h, 0.02), (-5.37, (box_lo[1] + box_hi[1]) / 2, z), 'soot', bevel=0))
+    parts += [box((0.44, 0.02, w), (-5.37, box_hi[1] - 0.012, zc), 'soot', bevel=0), box((0.44, 0.03, w), (-5.37, box_lo[1] + 0.015, zc), 'soot', bevel=0)]
+    for z in (box_lo[2] + 0.005, box_hi[2] - 0.005): parts.append(box((0.05, h + 0.03, 0.03), (-5.135, (box_lo[1] + box_hi[1]) / 2, z), 'black-metal'))
+    for y in (box_lo[1], box_hi[1]): parts.append(box((0.05, 0.03, w + 0.04), (-5.135, y, zc), 'black-metal'))
+    parts.append(box((0.70, 0.075, 1.98), (-5.41, F1 + 1.25 + 0.03, 0.3), 'beam', bevel=0.008, grain='z'))
+    # Logs on a grate.
+    for z in (0.12, 0.3, 0.48): parts.append(box((0.3, 0.012, 0.012), (-5.36, box_lo[1] + 0.08, z), 'black-metal'))
+    for i, (x, y, r, a) in enumerate(((-5.45, 0.14, 0.05, 4), (-5.33, 0.135, 0.045, -5), (-5.39, 0.22, 0.05, 9))):
+        parts += log((x, box_lo[1] + y, zc), 0.5, r, a, i)
+    return parts, others
+
+
+def cv_gray(file, folder):
+    img = bpy.data.images.load(path('assets/raw', folder, file)); img.scale(1024, 1024)
+    a = np.empty(1024 * 1024 * 4, np.float32); img.pixels.foreach_get(a)
+    bpy.data.images.remove(img)
+    return a.reshape(1024, 1024, 4)[::-1, :, 0]
+
+
+def log(at, length, r, turn, seed):
+    """One split-free log lying along z, turned about the vertical."""
+    a = math.radians(turn)
+    pts, radii = [], []
+    for i in range(7):
+        t = i / 6 - 0.5
+        pts.append((at[0] + math.sin(a) * t * length + 0.006 * math.sin(seed + i), at[1] + 0.004 * math.cos(seed * 2 + i), at[2] + math.cos(a) * t * length))
+        radii.append(r * (1 + 0.06 * math.sin(seed * 5 + i * 2.1)))
+    body = tube(pts, radii, 'log-bark', segs=14, caps=False)
+    ends = []
+    for p, d in ((pts[0], -1), (pts[-1], 1)):
+        e = lathe([(r * 0.97, 0), (r * 0.9, 0.003), (0, 0.004)], (0, 0, 0), 'log-end', segs=14)
+        e.data.transform(Matrix.Translation(V(*p)) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(math.radians(90 if d > 0 else -90), 4, 'X'))
+        ends.append(e)
+    return [body, *ends]
+
+
+def trims():
+    """Skirting boards, ceiling beams, window boards and the front door mat of the ground floor."""
+    parts = []
+    h, t = 0.09, 0.014
+    for s in S:
+        if s['kind'] not in ('wall', 'wall-exterior') or abs(lo(s)[1] - F1) > 0.01: continue
+        if s['size'][1] < 0.3: continue
+        a, b = lo(s), hi(s)
+        alongx = '-south' in s['id'] or '-north' in s['id'] or 'closet' in s['id'] or s['size'][0] > s['size'][2] and 'west' not in s['id'] and 'east' not in s['id'] and 'stair-w' not in s['id']
+        faces = []
+        if alongx:
+            if b[2] < Z1 + 0.01: faces.append((b[2] + t / 2, 1))
+            if a[2] > Z0 - 0.01: faces.append((a[2] - t / 2, -1))
+            for z, _ in faces: parts.append(box((b[0] - a[0], h, t), ((a[0] + b[0]) / 2, F1 + h / 2, z), 'plaster', bevel=0.003))
+        else:
+            if b[0] < X1 + 0.01: faces.append((b[0] + t / 2, 1))
+            if a[0] > X0 - 0.01: faces.append((a[0] - t / 2, -1))
+            for x, _ in faces: parts.append(box((t, h, b[2] - a[2]), (x, F1 + h / 2, (a[2] + b[2]) / 2), 'plaster', bevel=0.003))
+    for x in np.arange(-4.55, 5.0, 1.42):
+        z1 = Z1 if x < 3.4 else Z1
+        z0 = Z0 if x < 3.4 else -0.45
+        parts.append(box((0.11, 0.17, z1 - z0), (float(x), CEIL - 0.085, (z0 + z1) / 2), 'beam', bevel=0.006, grain='z'))
+    # Oak window boards on the raised windows.
+    parts.append(box((0.24, 0.03, 1.66), (-5.76, F1 + 0.5 - 0.0, 2.5), 'trim', bevel=0.005))
+    parts.append(box((0.24, 0.03, 1.86), (5.76, F1 + 0.9 - 0.0, 2.0), 'trim', bevel=0.005))
+    parts.append(box((1.26, 0.03, 0.2), (1.5, F1 + 1.1 - 0.0, -3.78), 'trim', bevel=0.005))
+    return parts
+
+
+def curtain(x0, x1, top, bottom, z, seed, folds):
+    """Linen hanging in soft folds, gathered between x0 and x1."""
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
+    nx, ny = folds * 14, 26
+    full = (x1 - x0) * 2.1
+    g = []
+    for j in range(ny + 1):
+        t = j / ny
+        y = top + (bottom - top) * t
+        row = []
+        for i in range(nx + 1):
+            u = i / nx
+            ph = u * folds * 2 * math.pi + 0.5 * math.sin(u * 11 + seed) + 0.25 * noise.noise(Vector((u * 5, t * 1.6, seed)))
+            amp = 0.028 + 0.022 * t + 0.014 * noise.noise(Vector((u * 7, t * 2.2, seed + 9)))
+            wide = 1 + 0.05 * t
+            x = x0 + (x1 - x0) * (0.5 + (u - 0.5) * wide) + 0.014 * math.cos(ph) + 0.01 * noise.noise(Vector((u * 9, t * 3, seed + 4)))
+            row.append(bm.verts.new((x, y, z + amp * math.sin(ph))))
+        g.append(row)
+    for j in range(ny):
+        for i in range(nx):
+            f = bm.faces.new((g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i]))
+            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[layer].uv = (a / nx * full, b / ny * (top - bottom))
+    return finish(bm, 'curtain', 'curtain', uv=True)
+
+
+def curtains():
+    y, z = F1 + 2.62, 3.56
+    parts = [tube([(-5.6, y, z), (5.6, y, z)], 0.011, 'black-metal', segs=10)]
+    for x in (-5.6, -1.6, 1.6, 5.6): parts.append(box((0.016, 0.03, 0.19), (x * 0.99, y, 3.66), 'black-metal'))
+    spans = [(-5.66, -5.18, 1), (-1.55, -1.24, 2), (1.24, 1.55, 3), (5.18, 5.66, 4)]
+    spans = [spans[0], spans[3]]
+    for x0, x1, seed in spans:
+        parts.append(curtain(x0, x1, y - 0.03, F1 + 0.012, z, seed, 7))
+        for i in range(8): parts.append(lathe([(0.016, -0.002), (0.019, 0), (0.016, 0.002), (0.0145, 0)], (x0 + (x1 - x0) * i / 7, y, z), 'black-metal', segs=14, rot=(0, 0, 90)))
+    return parts
+
+
+def build():
+    f1, rest = shell()
+    stone, chimney = fireplace()
+    rail_parts, rail_glass = rails()
+    return {
+        'shell-f1': [f1],
+        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains()]))],
+        'outside': [rest, join('fixed-rest', flat([frames(False), stairs('f2'), chimney, rail_parts])), join('deck', deck())],
+        'glass': [glass(), rail_glass],
+    }

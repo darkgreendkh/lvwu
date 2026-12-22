@@ -18,6 +18,8 @@ export const STILLS: View[] = [
   { id: 'stairs', name: '楼梯', feet: [5.2, 0.3, 1.6], yaw: 8, pitch: 8 },
   { id: 'north', name: '入户门', feet: [-7, 0, -12], yaw: 208, pitch: 6 },
   { id: 'jetty', name: '栈桥', feet: [3, -0.55, 21.5], yaw: 15, pitch: 6 },
+  { id: 'fireside', name: '壁炉边', feet: [-0.9, 0.3, 2.3], yaw: 62, pitch: -9 },
+  { id: 'dining', name: '餐桌', feet: [0.6, 0.3, 0.2], yaw: 232, pitch: -10 },
   { id: 'sofa', name: '沙发', feet: [-3.4, -0.17, -1.35], yaw: 180, pitch: -3 },
   { id: 'bed', name: '床上', feet: [-3.4, 2.75, -2.9], yaw: 180, pitch: -2 },
 ];

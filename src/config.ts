@@ -9,3 +9,6 @@ export const DOOR = { swingSeconds: 0.9, slideSeconds: 1.4, openAngle: 1.55, lea
 export const FRAME = { maxDt: 0.1 };
 /** Toward the sun: south-west, 35 degrees up. */
 export const SUN = { azimuthDeg: 225, elevationDeg: 35 };
+/** Same numbers as blender/scene.py. */
+export const SUNLIGHT = { color: [1, 0.93, 0.82] as [number, number, number], intensity: 8 };
+export const EXPOSURE = { outside: 1, inside: 3.73, seconds: 0.7 };

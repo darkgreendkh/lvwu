@@ -1,0 +1,19 @@
+{
+  "oak-floor":   { "src": "laminate_floor_03", "size": 2.08, "mean": [0.63, 0.50, 0.36] },
+  "ceiling":     { "src": "hinoki_planks", "size": 1.89, "grain": "u", "mean": [0.70, 0.58, 0.44] },
+  "cladding":    { "src": "dark_wooden_planks", "size": 2.0, "grain": "u", "mean": [0.36, 0.29, 0.23] },
+  "deck":        { "src": "weathered_brown_planks", "size": 1.8, "grain": "u", "mean": [0.50, 0.42, 0.34], "sat": 0.75 },
+  "oak":         { "src": "oak_veneer_01", "size": 1.83, "mean": [0.68, 0.55, 0.41] },
+  "walnut":      { "src": "walnut_veneer", "size": 1.8, "mean": [0.42, 0.30, 0.22] },
+  "plaster":     { "src": "beige_wall_001", "size": 3.0, "mean": [0.87, 0.83, 0.77] },
+  "stone":       { "src": "castle_wall_slates", "size": 2.5, "sat": 0.8 },
+  "linen":       { "src": "rough_linen", "size": 0.271, "gray": true, "mean": [0.86, 0.86, 0.86], "res": 1024 },
+  "teddy":       { "src": "curly_teddy_natural", "size": 0.336, "mean": [0.86, 0.80, 0.72], "res": 1024 },
+  "wool":        { "src": "poly_wool_herringbone", "size": 0.27, "gray": true, "mean": [0.72, 0.72, 0.72], "res": 1024 },
+  "leather":     { "src": "brown_leather", "size": 0.4, "mean": [0.48, 0.30, 0.18], "res": 1024 },
+  "grass":       { "src": "leafy_grass", "size": 2.0, "mean": [0.44, 0.47, 0.24], "sat": 1.1 },
+  "meadow":      { "src": "grass_ground", "size": 2.51, "mean": [0.40, 0.42, 0.23] },
+  "pebbles":     { "src": "ganges_river_pebbles", "size": 2.16 },
+  "forest-floor":{ "src": "forest_leaves_02", "size": 3.0, "sat": 0.75, "mean": [0.42, 0.37, 0.24] },
+  "bark":        { "src": "jolcham_oak_bark_01", "size": [1.0, 2.0], "res": 1024 }
+}

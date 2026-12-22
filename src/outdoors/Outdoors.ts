@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Surfaces } from '../render/surfaces';
+import { GROUND_COVER, type SceneSpec } from '../scenes';
 import { Forest } from './forest';
 import { Grass } from './grass';
 import { buildWater } from './lake';
 import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
-import { SNOW, buildRidges, buildTerrain } from './terrain';
+import { Litter } from './litter';
+import { COVER, buildRidges, buildTerrain } from './terrain';
 import { Undergrowth } from './undergrowth';
+import { setSeason } from '../weather/season';
 import { WEATHER } from '../weather/state';
 import type { Gap } from '../world/rooms';
 
@@ -17,12 +20,16 @@ export interface OutdoorAssets {
 /** What leaves, twigs and far trees look like in one season. */
 export type PlantPictures = Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>;
 
+/** Fine twigs and small leaves need a gentler cut than a summer crown, or they vanish with distance. */
+const CUT: Record<SceneSpec['plants'], number> = { spring: 0.75, summer: 1, autumn: 0.9, winter: 0.55 };
+
 /** Everything outside the house: ground, grass, woods, lake, ridges. */
 export class Outdoors {
   readonly group = new THREE.Group();
   readonly forest: Forest;
   readonly grass: Grass;
   readonly undergrowth: Undergrowth;
+  readonly litter: Litter;
   readonly water: THREE.Mesh;
   readonly uniforms: OutdoorUniforms;
 
@@ -33,8 +40,9 @@ export class Outdoors {
     this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms);
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
+    this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
     this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, ...hideInWater()]);
-    this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.water);
+    this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.water);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -53,18 +61,21 @@ export class Outdoors {
     return sorted;
   }
 
-  /** New pictures on the same plants. Bare twigs are finer than leaves: they need a gentler cut or they vanish with distance. */
-  wear(tex: PlantPictures, winter: boolean): void {
+  /** Another season: new pictures on the same plants, other things on the ground. */
+  wear(tex: PlantPictures, plants: SceneSpec['plants']): void {
+    setSeason(plants);
+    this.litter.lie(plants, tex);
     this.group.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       const kind = m?.userData.wears as 'cards' | 'far' | undefined;
       if (!m || !kind) return;
       m.map = tex[`${kind}Color`]; m.normalMap = tex[`${kind}Normal`];
-      m.alphaTest = (m.userData.cut ??= m.alphaTest) as number * (winter ? 0.55 : 1);
+      m.alphaTest = (m.userData.cut ??= m.alphaTest) as number * CUT[plants];
     });
-    if (winter) for (const k of ['color', 'normal'] as const) SNOW[k].value = this.surfaces.texture('snow', k, false);
-    this.undergrowth.winter = winter;
-    this.forest.bare = winter;
+    const cover = GROUND_COVER[plants];
+    if (cover) for (const k of ['color', 'normal'] as const) COVER[k].value = this.surfaces.texture(cover, k, false);
+    this.undergrowth.plants = plants;
+    this.forest.turn();
     this.grass.refresh();
   }
 

@@ -2,26 +2,30 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { undergrowth, type PlantSpot } from '../layout/undergrowth';
 import type { Surfaces } from '../render/surfaces';
-import { SETTLE_GLSL, SNOW_COLOR, bindSnow } from '../weather/snow';
+import type { SceneSpec } from '../scenes';
+import { bindSeason } from '../weather/season';
+import { SETTLE_GLSL, SNOW_COLOR } from '../weather/snow';
 import { behindHouse } from '../world/rooms';
 import { GROUND_LIGHT_GLSL, bindGround, groundLit, leafy, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
 
 /** How far each kind is drawn, metres; small things vanish into the grass first. */
-const REACH: Record<string, number> = { shrub: 75, fern: 34, reed: 90, rock: 90, log: 80, flower: 26 };
+const REACH: Record<string, number> = { shrub: 75, fern: 34, reed: 90, rock: 90, log: 80, flower: 34 };
 const FADE = 5;
 /** Shadows are drawn this far: the edge of the live shadow box. */
 const CASTS = 28;
 
-interface Batch { family: string; spots: PlantSpot[]; reach: number; meshes: THREE.InstancedMesh[] }
+/** What is not there to see: under the snow in winter, over by autumn but for the last scabious. */
+const GONE: Partial<Record<SceneSpec['plants'], readonly string[]>> = { winter: ['fern', 'flower-0', 'flower-1', 'flower-2'], autumn: ['flower-0', 'flower-1'] };
+
+interface Batch { kind: string; spots: PlantSpot[]; reach: number; meshes: THREE.InstancedMesh[] }
 
 /** Shrubs, ferns, reeds, wild flowers, stones and fallen trunks. */
 export class Undergrowth {
   readonly group = new THREE.Group();
   private readonly batches: Batch[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
-  /** Winter: ferns and flowers lie under the snow. */
-  private bare = false;
-  set winter(on: boolean) { this.bare = on; this.last.set(1e9, 0, 0); }
+  private season: SceneSpec['plants'] = 'summer';
+  set plants(now: SceneSpec['plants']) { this.season = now; this.last.set(1e9, 0, 0); }
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal', THREE.Texture>, noise: THREE.Texture, surfaces: Surfaces, u: OutdoorUniforms) {
     const all = undergrowth();
@@ -45,7 +49,7 @@ export class Undergrowth {
         this.group.add(mesh);
         return [mesh];
       });
-      this.batches.push({ family, spots, reach, meshes });
+      this.batches.push({ kind, spots, reach, meshes });
     }
   }
 
@@ -54,11 +58,12 @@ export class Undergrowth {
     if (!turned && this.last.distanceToSquared(eye) < 1) return false;
     this.last.copy(eye);
     const matrix = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
-    for (const { family, spots, reach, meshes } of this.batches) {
-      if (this.bare && (family === 'fern' || family === 'flower')) { for (const m of meshes) { m.count = m.userData.shadows = 0; m.visible = false; } continue; }
+    for (const { kind, spots, reach, meshes } of this.batches) {
+      if (GONE[this.season]?.includes(kind)) { for (const m of meshes) { m.count = m.userData.shadows = 0; m.visible = false; } continue; }
       let n = 0; let shadows = 0;
       const near = spots.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) })).filter(({ d }) => d <= reach + 1.5).sort((a, b) => a.d - b.d);
       for (const { t, d } of near) {
+        if (t.spring && this.season !== 'spring') continue;
         // Those close by stay even when out of view: their shadows may be in it.
         if (d > 6 && (!wedgeSees(wedge, t.x, t.z, 1.5 * t.scale) || (wedge.half < Math.PI && behindHouse(eye, t.x, t.z, 1.5 * t.scale)))) continue;
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw);
@@ -78,7 +83,7 @@ function rockMaterial(u: OutdoorUniforms, noise: THREE.Texture): THREE.MeshStand
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, envMapIntensity: 0.6 });
   m.onBeforeCompile = (s) => {
     bindGround(s, u);
-    bindSnow(s);
+    bindSeason(s);
     s.uniforms.patches = { value: noise };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUpward;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (instanceMatrix * vec4(position, 1.0)).xyz;\nvUpward = normalize(mat3(instanceMatrix) * normal);');

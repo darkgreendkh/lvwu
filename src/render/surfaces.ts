@@ -79,10 +79,10 @@ export class Surfaces {
     return t;
   }
 
-  /** Brings in a surface that only some scenes need, for the ground and for models. */
-  async ready(name: string): Promise<void> {
+  /** Brings in a surface that only some scenes need, for the ground and perhaps for models too. */
+  async ready(name: string, models: boolean): Promise<void> {
     const kinds = ['color', 'normal', 'arm'] as const;
-    await Promise.all(kinds.flatMap((k) => (k === 'arm' ? [true] : [true, false]).map((flipped) => { this.texture(name, k, flipped); return this.arriving.get(`${name}_${k}_${flipped}`); })));
+    await Promise.all(kinds.flatMap((k) => [...(models ? [true] : []), ...(k === 'arm' ? [] : [false])].map((flipped) => { this.texture(name, k, flipped); return this.arriving.get(`${name}_${k}_${flipped}`); })));
   }
 
   make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors'): THREE.MeshStandardMaterial {

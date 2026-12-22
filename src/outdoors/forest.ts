@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
-import { speciesAt, treeSpots, type Species } from '../layout/trees';
+import { blossoming, speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
-import { TWIG_GLSL, bindSnow } from '../weather/snow';
+import { SEASON, THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
+import { TWIG_GLSL } from '../weather/snow';
 import { WEATHER } from '../weather/state';
 import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge, thinned } from './shared';
 
@@ -19,16 +20,19 @@ const PICTURE = 14.6; const PICTURE_LOW = -0.15;
 const CROP = 0.93;
 
 interface Tree { x: number; y: number; z: number; scale: number; yaw: number; kind: number; tint: number; index: number;
+  /** 1: a wild cherry, white in spring. */
+  bloom: 0 | 1;
   /** How far the tree has turned into its full model, and into a flat picture; 0..1. */
   full: number; flat: number;
 }
 
 function woods(): Tree[] {
   const out: Tree[] = [];
-  const add = (x: number, z: number, height: number, species: Species, variant: number): void => {
-    out.push({ x, z, index: out.length, full: 0, flat: 1, y: groundHeight(x, z), scale: height / HEIGHT[species], yaw: x * 13.7, kind: SPECIES.indexOf(species) * 3 + variant, tint: 0.5 + 0.5 * Math.sin(x * 5.1 + z * 3.3) });
+  const add = (x: number, z: number, height: number, species: Species, variant: number, bloom: 0 | 1 = 0): void => {
+    out.push({ x, z, bloom, index: out.length, full: 0, flat: 1, y: groundHeight(x, z), scale: height / HEIGHT[species], yaw: x * 13.7, kind: SPECIES.indexOf(species) * 3 + variant, tint: 0.5 + 0.5 * Math.sin(x * 5.1 + z * 3.3) });
   };
-  for (const t of treeSpots()) add(t.x, t.z, t.height, t.species, t.variant);
+  const spots = treeSpots(); const cherries = blossoming(spots);
+  for (const t of spots) add(t.x, t.z, t.height, t.species, t.variant, cherries.has(t) ? 1 : 0);
   // The hills beyond: only ever seen as pictures.
   const [cx, cz] = GROUNDS.play.center;
   const step = 5.2;
@@ -49,8 +53,9 @@ function woods(): Tree[] {
 function bareShade(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nif (${thinned(0.55)}) transformed = vec3(0.0, -5.0, 0.0);`);
+    bindSeason(s);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color; uniform float bare;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nif (${thinned(1)}) transformed = vec3(0.0, -5.0, 0.0);`);
   };
   m.customProgramCacheKey = () => 'bare-shade';
   return m;
@@ -60,7 +65,7 @@ export class Forest {
   readonly group = new THREE.Group();
   /** How far off a tree still throws a live shadow, metres. */
   casts = castsWithin(35);
-  /** Shadows of bare crowns: without the twigs that `leafy` leaves out in winter. */
+  /** Shadows of thinner crowns: without the twigs that `leafy` leaves out. */
   private readonly bareShade = bareShade();
   private readonly trees = woods();
   private readonly levels: { kind: number; lod: number; meshes: THREE.InstancedMesh[] }[] = [];
@@ -83,12 +88,13 @@ export class Forest {
       for (const [name, a] of Object.entries(source.geometry.attributes)) g.setAttribute(name, a);
       g.setIndex(source.geometry.index);
       g.setAttribute('share', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1));
+      g.setAttribute('bloom', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
       const mesh = new THREE.InstancedMesh(g, mats[part], count);
       mesh.frustumCulled = false;
       this.group.add(mesh);
       return mesh;
     });
-    const mats = { bark: leafy(this.u, { part: 'bark' }, tex, surfaces), leaf: leafy(this.u, { part: 'leaf' }, tex, surfaces) };
+    const mats = { bark: leafy(this.u, { part: 'bark' }, tex, surfaces), leaf: leafy(this.u, { part: 'leaf', blooms: true }, tex, surfaces) };
     for (let kind = 0; kind < SPECIES.length * 3; kind++) {
       for (const lod of [0, 1]) {
         const meshes = make(kind, lod, mats);
@@ -100,7 +106,7 @@ export class Forest {
         m.castShadow = true;
         m.onBeforeShadow = (_r, _o, _c, _sc, _g, depth) => {
           m.count = m.userData.shadows as number;
-          if (depth === this.bareShade) depth.alphaTest = 0.3;
+          if (depth === this.bareShade) depth.alphaTest = SEASON.bare.value > 0.5 ? 0.3 : 0.38;
         };
         m.onAfterShadow = () => { m.count = 0; };
       }
@@ -125,8 +131,8 @@ export class Forest {
     g.setAttribute('tile', new THREE.InstancedBufferAttribute(tile, 4));
     m.onBeforeCompile = (s) => {
       s.uniforms.wet = WEATHER.wet;
-      bindSnow(s);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tile; varying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint;')
+      bindSeason(s);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 tile; varying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone;\n${TREE_TONE_GLSL}`)
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvec2 cell = (uv * vec2(1.0, ${CROP}) + tile.xy) / vec2(6.0, ${SPECIES.length}.0);\nvMapUv = cell; vNormalMapUv = cell; vTint = tile.z;`)
         .replace('#include <begin_vertex>', `
           vec3 stem = instanceMatrix[3].xyz;
@@ -135,10 +141,12 @@ export class Forest {
           vec3 transformed = right * position.x * ${PICTURE.toFixed(1)} + vec3(0.0, ${PICTURE_LOW.toFixed(2)} + position.y * ${(PICTURE * CROP).toFixed(3)}, 0.0);
           vRight = right; vToEye = toEye;
           vShare = tile.w;
+          // The upper three rows are broadleaf trees.
+          vTone = tile.y > 1.5 ? treeTone(stem.xz) : vec3(1.0);
           if (vShare <= 10.0) transformed *= 0.0;`);
-      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; uniform float wet;\n${DITHER}\n${TWIG_GLSL}`)
+      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone; uniform float wet, autumn;\n${DITHER}\n${TWIG_GLSL}`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
-        .replace('#include <color_fragment>', 'diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint), 1.0) * mix(vec3(1.0), ' + WET_LEAVES + ', wet);')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint) * vTone, 1.0) * mix(vec3(1.0), ' + WET_LEAVES + ', wet);')
         .replace('#include <normal_fragment_maps>', `
           vec3 np = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
           normal = normalize((viewMatrix * vec4(vRight * np.x + vec3(0.0, np.y, 0.0) + vToEye * np.z, 0.0)).xyz);`)
@@ -146,13 +154,18 @@ export class Forest {
           'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
           float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * 0.34;
           float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.12;
-          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.2, 1.3, 0.5), vec3(1.0), snow));`));
+          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * ${THROUGH_GLSL});`));
     };
     mesh.frustumCulled = false;
     return mesh;
   }
 
-  set bare(yes: boolean) { for (const { meshes: [, leaf] } of this.casters) leaf.customDepthMaterial = yes ? this.bareShade : undefined; }
+  /** After a change of season: other shadows, other trees as pictures. */
+  turn(): void {
+    this.changing = true;
+    const yes = SEASON.bare.value > 0;
+    for (const { meshes: [, leaf] } of this.casters) leaf.customDepthMaterial = yes ? this.bareShade : undefined;
+  }
 
   /** Moves every tree toward the detail its distance asks for. True while any is still changing. */
   private settle(dt: number, eye: THREE.Vector3): void {
@@ -165,7 +178,8 @@ export class Forest {
       const d = Math.hypot(t.x - eye.x, t.z - eye.z);
       // Half a metre of slack keeps a tree from flickering between two levels.
       const full = toward(t.full, d < NEAR + (t.full > 0.5 ? 0.5 : -0.5));
-      const flat = toward(t.flat, d > MID + (t.flat > 0.5 ? -0.5 : 0.5));
+      // There are no flat pictures of trees in flower: the few there are stay models.
+      const flat = toward(t.flat, !(t.bloom && SEASON.spring.value) && d > MID + (t.flat > 0.5 ? -0.5 : 0.5));
       if (flat !== t.flat) { tile.setW(t.index, 10 + flat); tile.needsUpdate = true; }
       t.full = full; t.flat = flat;
       if ((full > 0 && full < 1) || (flat > 0 && flat < 1)) this.changing = true;
@@ -186,10 +200,10 @@ export class Forest {
         if (part === 0 || (seen && !wedgeSees(wedge, t.x, t.z, 4.5 * t.scale + 1))) continue;
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw);
         matrix.compose(p.set(t.x, t.y - 0.1, t.z), q, s.setScalar(t.scale));
-        for (const mesh of meshes) { mesh.setMatrixAt(n, matrix); (mesh.geometry.attributes.share as THREE.InstancedBufferAttribute).setX(n, part); }
+        for (const mesh of meshes) { mesh.setMatrixAt(n, matrix); (mesh.geometry.attributes.share as THREE.InstancedBufferAttribute).setX(n, part); (mesh.geometry.attributes.bloom as THREE.InstancedBufferAttribute).setX(n, t.bloom); }
         n++;
       }
-      for (const mesh of meshes) { mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; mesh.geometry.attributes.share.needsUpdate = true; }
+      for (const mesh of meshes) { mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; mesh.geometry.attributes.share.needsUpdate = mesh.geometry.attributes.bloom.needsUpdate = true; }
       return n;
     };
     for (const { kind, lod, meshes } of this.levels) {

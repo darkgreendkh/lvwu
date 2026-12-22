@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
-import { installSkyFog, installToneMapping } from '../src/render/tone';
+import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
 import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
 
@@ -42,7 +42,23 @@ describe('changes to three\'s shaders', () => {
 
   it('still finds the tone curve', () => {
     installToneMapping({} as THREE.WebGLRenderer);
-    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('11.6519');
+    const tone = THREE.ShaderChunk.tonemapping_pars_fragment;
+    expect(tone).toContain('11.6519');
+    // Every curve takes the exposure of the spot it draws, and ours softens glare indoors.
+    expect(tone).not.toContain('uniform float toneMappingExposure');
+    expect(tone).not.toContain('toneMappingRatio');
+    expect(tone.slice(tone.indexOf('return toneMappingExposure.x * mix'))).toContain('color *= exposureHere();');
+    expect(tone).toContain('1.0 - toneMappingExposure.y');
+  });
+
+  it('gives the outdoors its own exposure only as seen from indoors', () => {
+    const renderer = { toneMapping: THREE.CustomToneMapping, toneMappingExposure: 1 as unknown, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
+    const seen = (here: number, beyond: number): number[] => { expose(renderer as unknown as THREE.WebGLRenderer, here, beyond); return (renderer.toneMappingExposure as THREE.Vector4).toArray(); };
+    expect(seen(4, 2)).toEqual([4, 0.5, 1920, 1080]);
+    expect(seen(1.9, 1.9)).toEqual([1.9, 1, 1920, 1080]);
+    renderer.toneMapping = THREE.NeutralToneMapping as typeof renderer.toneMapping;
+    expose(renderer as unknown as THREE.WebGLRenderer, 2, 1);
+    expect(renderer.toneMappingExposure).toBe(2);
   });
 
   it('still finds the lines the surfaces and plants replace', () => {

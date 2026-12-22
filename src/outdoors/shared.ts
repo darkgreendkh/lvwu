@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GROUNDS } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
-import { SETTLE_GLSL, SNOW_COLOR, TWIG_GLSL, bindSnow } from '../weather/snow';
+import { THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
+import { SETTLE_GLSL, SNOW_COLOR, TWIG_GLSL } from '../weather/snow';
 import { WEATHER } from '../weather/state';
 
 /** The square covered by the baked ground light: same as the physics ground. */
@@ -140,29 +141,43 @@ export interface LeafySpec {
   low?: boolean;
   /** Pictures already in their final colour (ferns, reeds, flowers). */
   plain?: boolean;
+  /** Fallen leaves and petals: they darken when wet. */
+  loose?: boolean;
+  /** Every instance says whether it flowers in spring (`bloom`, 0 or 1). */
+  blooms?: boolean;
 }
 
 type PlantTextures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
 
 /** Leaves under rain clouds: darker and less yellow, without the sun shining through. */
-export const WET_LEAVES = 'vec3(0.58, 0.68, 0.74)';
+export const WET_LEAVES = 'mix(vec3(0.58, 0.68, 0.74), vec3(0.74, 0.68, 0.66), autumn)';
 
-/** Broadleaf twigs (the first six tiles) lose this share of their number in winter; `color.g` is chance here. */
-export const thinned = (share: number): string => `(uv.y < 0.25 || (uv.y < 0.5 && uv.x < 0.5)) && color.g < ${share.toFixed(2)}`;
+/** The first six tiles. */
+const BROADLEAF = '(uv.y < 0.25 || (uv.y < 0.5 && uv.x < 0.5))';
+/** Whether a broadleaf twig has gone: `part` of the season's missing share (`uniform float bare`); `color.g` is chance here. */
+export const thinned = (part: number): string => `${BROADLEAF} && color.g < bare * ${part.toFixed(2)}`;
+/** Where the flowering cherry's twig lies in the sheet: fourth row, third column. */
+const BLOSSOM = 'vec2(0.5, 0.75)';
 
 /** Bark or leaf cards that sway in the wind, let the sun through, and hand over between detail levels by dithering. */
 export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, surfaces: Surfaces): THREE.MeshStandardMaterial {
   const { to, fade = 1 } = spec;
   const leaf = spec.part === 'leaf';
+  // What the season does to a leaf's colour; ferns, reeds and what lies about have it in their pictures.
+  const turns = leaf && !spec.plain;
   const m = leaf
     ? new THREE.MeshStandardMaterial({ map: tex.cardsColor, normalMap: tex.cardsNormal, normalScale: new THREE.Vector2(0.55, -0.55), vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, alphaTest: 0.38, alphaToCoverage: true, envMapIntensity: 0.28 })
     : new THREE.MeshStandardMaterial({ map: surfaces.texture('bark', 'color'), normalMap: surfaces.texture('bark', 'normal'), normalScale: new THREE.Vector2(1, -1), vertexColors: true, roughness: 0.95, envMapIntensity: 0.5 });
   m.onBeforeCompile = (s) => {
     s.uniforms.time = u.time;
     s.uniforms.eye = u.eye;
-    bindSnow(s);
+    bindSeason(s);
     if (spec.low) bindGround(s, u); else s.uniforms.wet = WEATHER.wet;
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward; uniform float snow;`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward; uniform float snow;
+        ${turns ? `uniform float bare; varying vec3 vTone; varying float vBloom; ${spec.blooms ? 'attribute float bloom;' : ''}\n${TREE_TONE_GLSL}` : ''}`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        ${turns ? `vBloom = ${spec.blooms ? 'bloom * spring' : '0.0'};
+        if (vBloom > 0.5) { vec2 cherry = (mapTransform * vec3(fract(uv * 4.0) / 4.0 + ${BLOSSOM}, 1.0)).xy; vMapUv = cherry; vNormalMapUv = cherry; }` : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 stem = instanceMatrix[3].xyz;
         float dist = length(stem.xz - eye.xz);
@@ -174,17 +189,18 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
         ${leaf ? `transformed.y += gust * ${spec.low ? '0.004' : '0.012'} * sin(time * 4.3 + position.x * 5.0 + position.z * 7.0 + stem.x);` : ''}
         vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;
         vUpward = normalize(mat3(instanceMatrix) * normal).y;
-        ${leaf && !spec.plain ? `// Bare crowns are thinner.
-        if (snow > 0.5 && ${thinned(spec.low ? 0.2 : 0.55)}) transformed = vec3(0.0, -5.0, 0.0);` : ''}`);
+        ${turns ? `vTone = ${BROADLEAF} ? treeTone(stem.xz) : vec3(1.0);
+        // Crowns are thinner outside summer.
+        if (${thinned(spec.low ? 0.36 : 1)}) transformed = vec3(0.0, -5.0, 0.0);` : ''}`);
     let f = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward;\n${DITHER}\n${leaf ? TWIG_GLSL : SETTLE_GLSL}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
+      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward;\n${turns ? `varying vec3 vTone; varying float vBloom;` : ''}\n${leaf ? 'uniform float autumn;' : ''}\n${DITHER}\n${leaf ? TWIG_GLSL : SETTLE_GLSL}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
       // vColor: sway, hue (leaves) or kind of bark (0 reddish pine, 0.5 plain, 1 white birch), how deep inside the crown.
       .replace('#include <color_fragment>', leaf
-        ? (spec.plain ? 'diffuseColor.rgb *= (0.8 + 0.35 * vColor.g) * mix(0.55, 1.0, vColor.b);'
+        ? (spec.plain ? `diffuseColor.rgb *= (0.8 + 0.35 * vColor.g) * mix(0.55, 1.0, vColor.b)${spec.loose ? ' * mix(1.0, 0.6, wet)' : ''};`
           : `vec3 card = normalize(cross(dFdx(vStem), dFdy(vStem)));
-            diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g), card.y)
-              * mix(${spec.low ? '0.8, 1.35' : 'mix(0.42, 0.75, snow), 1.0'}, vColor.b) * mix(vec3(1.0), ${WET_LEAVES}, wet);`)
+            diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g) * vTone, vec3(0.92 + 0.08 * vColor.g), vBloom), card.y)
+              * mix(${spec.low ? '0.8, 1.35' : 'mix(0.42, 0.75, snow), 1.0'}, vColor.b) * mix(vec3(1.0), mix(${WET_LEAVES}, vec3(0.86), vBloom), wet);`)
         : `diffuseColor.rgb *= (0.8 + 0.3 * smoothstep(0.0, 1.2, vPlant.y))
             * (vColor.g < 0.5 ? mix(vec3(1.7, 1.05, 0.7), vec3(1.0), vColor.g * 2.0) : mix(vec3(1.0), vec3(4.5, 4.8, 5.2), (vColor.g - 0.5) * 2.0));
           diffuseColor.rgb *= 1.0 - 0.45 * wet;
@@ -199,7 +215,7 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
           float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * ${spec.plain ? '0.8' : '0.42'};
           // Sun through the leaves: strongest when looking toward it.
           float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.22 + saturate(-dot(geometryNormal, directLight.direction)) * 0.08;
-          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.25, 1.35, 0.5), vec3(1.0), snow));`));
+          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * ${turns ? `mix(${THROUGH_GLSL}, vec3(1.0), vBloom)` : THROUGH_GLSL});`));
     }
     if (spec.low) f = groundLit(f, 'vStem');
     s.fragmentShader = leaf ? softGloss(f) : f;

@@ -22,11 +22,12 @@ const POOLS = {
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
-const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', hush: 'ambience/snowpeak-wind', water: 'ambience/seaside-waves', rain: 'ambience/rain-open', rainIndoors: 'ambience/rain-greenhouse', fire: 'ambience/fireplace' } as const;
+/** Only what the weather and the hearth make: the lake is still, and the user wants no wind. */
+const LOOPS = { rain: 'ambience/rain-open', rainIndoors: 'ambience/rain-greenhouse', fire: 'ambience/fireplace' } as const;
 /** Heard inside the house itself, not through its walls. */
 const INDOORS: ReadonlySet<keyof typeof LOOPS> = new Set(['rainIndoors', 'fire']);
 /** Every file is brought to the same loudness first, then to these. */
-const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, hush: 0.34, water: 0.42, rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
+const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
   doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2,

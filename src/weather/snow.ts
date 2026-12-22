@@ -1,9 +1,5 @@
-import { WEATHER } from './state';
-
 /** Snow on things that grow or lie about outdoors. What is built carries modelled snow instead (blender/snow.py). */
 export const SNOW_COLOR = 'vec3(0.80, 0.815, 0.84)';
-
-export function bindSnow(s: { uniforms: Record<string, { value: unknown }> }): void { s.uniforms.snow = WEATHER.snow; }
 
 /** `winterTwig(c, tint, up)`: a twig picture in its season's colours. `tint` is meant for leaves and needles, not for snow and wood;
  *  `up`: how far the side one sees faces the sky, -1..1. Snow lies on top, so from below a twig shows its dark underside. */

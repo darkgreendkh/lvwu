@@ -25,14 +25,9 @@ export interface Opening { x: number; y: number; z: number; open: number }
 export interface Levels {
   /** 1 under open sky; indoors only what comes through walls and open doors. */
   outside: number;
-  wind: number;
-  high: number;
-  water: number;
   birds: number;
   /** 1: the woods are full of singers; 0: only sparrows stayed for the winter. */
   singers: number;
-  /** The low, hushed air of a snowy valley. */
-  hush: number;
   /** Rain in the open, and the same rain on roof and panes heard from indoors. */
   rain: number;
   rainIndoors: number;
@@ -55,18 +50,12 @@ export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { r
     through += 0.6 * d.open / (1 + (far / 2.6) ** 2);
   }
   const outside = 1 - inside + inside * Math.min(0.8, through);
-  const up = smoothstep(4.6, 6.3, p.y);
   const hearth = Math.hypot(p.x - HEARTH.x, (p.y - HEARTH.y) * 2.2, p.z - HEARTH.z);
   return {
     outside,
-    // No leaves to rustle in winter.
-    wind: outside * (1 - 0.6 * up) * (1 - 0.75 * airs.snow),
-    high: outside * up,
-    water: outside * (1 - smoothstep(0.5, 16, Math.abs(shoreDistance(p.x, p.z)))) * (1 - 0.7 * up) * (1 - 0.8 * airs.snow),
     // Birds keep quiet in the rain, and most are gone in winter.
     birds: outside * (1 - 0.92 * airs.rain) * (1 - 0.7 * airs.snow),
     singers: 1 - airs.snow,
-    hush: outside * airs.snow,
     rain: outside * airs.rain,
     // Loudest right under the roof.
     rainIndoors: inside * airs.rain * (0.7 + 0.3 * smoothstep(2.5, 3.3, p.y)),

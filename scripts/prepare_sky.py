@@ -25,6 +25,9 @@ for name in sys.argv[1:] or scenes:
             src = np.where(up > 0, 90 * (np.maximum(up, 0) / 90) ** bend, up)
             im = cv2.remap(im, np.tile(np.arange(w, dtype=np.float32), (h, 1)), np.tile(((90 - src) / 180 * h - 0.5).astype(np.float32)[:, None], (1, w)), cv2.INTER_LINEAR)
             print(f'  glow from {was:.0f} down to {now} degrees')
+    # Overcast skies may be turned, so that two scenes can share a photo; `gain` (one number or r, g, b) brings a photo to the brightness of the others.
+    if c.get('turn'): im = np.roll(im, round(c['turn'] / 360 * w), 1)
+    if c.get('gain'): im = im * np.broadcast_to(np.array(c['gain'], np.float32), 3)[::-1]
     # Falling snow hides the clouds: the same light, evened out.
     if c.get('flat'):
         rows = im[:h // 2]; soft = cv2.GaussianBlur(np.tile(rows, (1, 3, 1)), (0, 0), h * 0.06)[:, w:2 * w]
@@ -39,4 +42,6 @@ for name in sys.argv[1:] or scenes:
     if not c['sun']['intensity']: im = cv2.resize(im, (2048, 1024), interpolation=cv2.INTER_AREA)
     file = f"public/assets/sky/{c['sky']}.hdr"
     cv2.imwrite(file, im)
+    lat = np.pi * (np.arange(len(im)) + 0.5) / len(im); share = (np.sin(lat) * np.maximum(np.cos(lat), 0))[:, None]
+    print('  light on open ground', ((im.mean(1) * share).sum(0) / share.sum())[::-1].round(3))
     print(name, round(os.path.getsize(file) / 1e6, 1), 'MB', im.max(), 'horizon', im[int(im.shape[0] * 0.46):int(im.shape[0] * 0.495)].mean((0, 1))[::-1].round(3))

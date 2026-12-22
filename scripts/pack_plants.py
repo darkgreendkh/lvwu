@@ -22,13 +22,13 @@ def bleed(im):
 
 season, kind = sys.argv[1:]
 cards = kind == 'cards'
-n, cols, rows, size = (14, 4, 4, 1024) if cards else (30, 6, 5, 512)
+n, cols, rows, size = (16, 4, 4, 1024) if cards else (30, 6, 5, 512)
 
 
 def load(job):
     i, ch = job
     file = f"build/plants/{season}/{'card' if cards else 'far'}{i}_{ch}.png"
-    # Some plants have no picture in winter.
+    # Not every tile is used in every season.
     return i, bleed(Image.open(file).convert('RGBA')) if os.path.exists(file) else 0
 
 

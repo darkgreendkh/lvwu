@@ -47,3 +47,11 @@ export function treeSpots(): TreeSpot[] {
   }
   return out;
 }
+
+/** The few wild cherries: broadleaf trees near the house or the shore, well apart. White in spring, like the others for the rest of the year. */
+export function blossoming(trees: TreeSpot[]): Set<TreeSpot> {
+  const out: TreeSpot[] = [];
+  const near = trees.filter((t) => !t.conifer && t.species !== 'birch' && Math.min(houseDistance(t.x, t.z), shoreDistance(t.x, t.z)) < 10.5 && Math.hypot(t.x - PX, t.z - PZ) < 45);
+  for (const t of near.sort((a, b) => houseDistance(a.x, a.z) - houseDistance(b.x, b.z))) if (out.length < 8 && out.every((o) => Math.hypot(o.x - t.x, o.z - t.z) > 10)) out.push(t);
+  return new Set(out);
+}

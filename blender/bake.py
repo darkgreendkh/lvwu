@@ -1,8 +1,8 @@
 """Models + baked light for the web page.
-blender -b -P blender/bake.py -- <scene> [samples] [group,...]   -> public/assets/scenes/<scene>/<group>.exr, manifest.json
+blender -b -P blender/bake.py -- <scene> [samples] [group,...] [light]   -> public/assets/scenes/<scene>/<group>.exr, manifest.json
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
-light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
+light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
 Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
@@ -12,6 +12,8 @@ from mathutils import kdtree
 import scene
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+LIGHT = 'light' in args
+args = [a for a in args if a != 'light']
 BASE = 'summer-clear'
 WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
@@ -21,7 +23,7 @@ SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
 if not FIRE and scene.weather()['snow']: SIZE['snow'] = 2048
-makes = lambda group: SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
+makes = lambda group: not LIGHT and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 LIT = OUT if FIRE else path('public/assets/scenes', SCENE)
@@ -306,7 +308,7 @@ for g in only:
     if FIRE: stamp[f'fire-{g}'] = stamp[g]
     else: lit[g] = stamp[g]
     note()
-if SCENE == BASE:
+if SCENE == BASE and not LIGHT:
     if 'room' in only:
         import doors
         export('glass', made['glass']); export('doors', doors.build())

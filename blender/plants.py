@@ -10,6 +10,9 @@ SEASON = {'now': 'summer'}
 winter = lambda: SEASON['now'] == 'winter'
 pictures = lambda name: path(OUT, SEASON['now'], name)
 SNOW = (0.80, 0.82, 0.86)
+# The share of broadleaf twigs missing from the crowns: `SHED` in src/weather/season.ts.
+SHED = {'spring': 0.22, 'summer': 0, 'autumn': 0.16, 'winter': 0.55}
+shed = lambda: SHED[SEASON['now']]
 # Leaves in the photos: box in fractions of the picture (from the top left) and where the stalk is.
 def _leaves(boxes, unit, stalk): return [(x0 / unit, y0 / unit, x1 / unit, y1 / unit, stalk) for x0, y0, x1, y1 in boxes]
 PHOTO = {
@@ -17,6 +20,8 @@ PHOTO = {
     'tree_small_02': _leaves([(35, 30, 118, 88), (18, 108, 108, 170), (36, 190, 125, 245), (145, 245, 245, 302), (158, 320, 250, 375), (45, 432, 135, 490), (170, 525, 268, 585), (158, 450, 250, 512)], 600, 'right'),
     'celandine_01': _leaves([(168, 440, 247, 522), (273, 486, 339, 554), (38, 495, 115, 575)], 600, 'bottom'),
 }
+# How bright the leaves in each photo are, for leaves that take on a colour of their own.
+BRIGHT = {'shrub_01': 0.23, 'tree_small_02': 0.135, 'celandine_01': 0.4}
 FILES = {'shrub_01': 'shrub_01_%s_2k.jpg', 'tree_small_02': 'tree_small_02_leaves_%s_2k.jpg', 'celandine_01': 'celandine_01_%s_2k.jpg'}
 SHEET = 4        # card pictures per row and column of the atlas
 FAR = (6, 5)     # columns and rows of the far-tree atlas
@@ -25,7 +30,7 @@ PICTURE = 14.6   # metres shown by a far-tree picture; its bottom edge lies 0.15
 
 # ------------------------------------------------------------- twig cards
 
-def leaf_material(kind, photo):
+def leaf_material(kind, photo, dyed=False):
     m = bpy.data.materials.new(f'twig-{kind}-{photo}'); m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links
     n.remove(n['Principled BSDF'])
@@ -48,6 +53,9 @@ def leaf_material(kind, photo):
     pick = n.new('ShaderNodeMix'); pick.data_type = 'RGBA'
     pick.inputs[6].default_value = (1, 1, 1, 1)
     l.new(vc.outputs['Alpha'], pick.inputs[0]); l.new(c.outputs[0], pick.inputs[7])
+    if dyed:        # only the photo's veins and shading: the colour comes from the corners
+        g, e2 = n.new('ShaderNodeRGBToBW'), n.new('ShaderNodeMath'); e2.operation = 'DIVIDE'; e2.inputs[1].default_value = BRIGHT[photo]
+        l.new(c.outputs[0], g.inputs[0]); l.new(g.outputs[0], e2.inputs[0]); l.new(e2.outputs[0], pick.inputs[7])
     l.new(pick.outputs[2], mix.inputs[6]); l.new(vc.outputs[0], mix.inputs[7])
     if kind == 'color': l.new(mix.outputs[2], e.inputs[0])
     solid = n.new('ShaderNodeMath'); solid.operation = 'SUBTRACT'; solid.inputs[0].default_value = 1
@@ -62,12 +70,13 @@ def leaf_material(kind, photo):
 
 class Twig:
     """Collects quads in picture space: x right, y up the twig, z toward the viewer."""
-    def __init__(self, photo='shrub_01'): self.v, self.f, self.uv, self.c, self.photo = [], [], [], [], photo; self.axes = []
+    def __init__(self, photo='shrub_01'): self.v, self.f, self.uv, self.c, self.photo = [], [], [], [], photo; self.axes = []; self.dyed = False
 
     def quad(self, pts, uvs, color):
         i = len(self.v); self.v += [tuple(p) for p in pts]; self.f.append((i, i + 1, i + 2, i + 3)); self.uv += uvs; self.c += [color] * 4
 
-    def leaf(self, base, direction, size, r, shade, hue=(1, 1, 1)):
+    def leaf(self, base, direction, size, r, shade, hue=(1, 1, 1), dye=None):
+        """`dye`: pairs of colours, at the stalk and at the tip; each leaf takes one pair."""
         x0, y0, x1, y1, stalk = r.choice(PHOTO[self.photo])
         d = Vector(direction).normalized()
         side = d.cross(Vector((0, 0, 1))).normalized()
@@ -75,13 +84,23 @@ class Twig:
         w = size * ((x1 - x0) / (y1 - y0) if stalk == 'bottom' else (y1 - y0) / (x1 - x0))
         tint = shade * r.uniform(0.8, 1.15)
         col = (tint * r.uniform(0.85, 1.1) * hue[0], tint * hue[1], tint * r.uniform(0.75, 1.0) * hue[2], 1)
+        if dye:
+            self.dyed = True; ends = r.choice(dye); g = shade * r.uniform(0.8, 1.2)
         fold, droop = r.uniform(0.15, 0.5), r.uniform(0.1, 0.45)
         at = lambda u, t: Vector(base) + d * size * t + side * w * (u - 0.5) + n * (abs(u - 0.5) * w * fold * 2 - droop * size * t * t)
         tex = (lambda u, t: (x0 + (x1 - x0) * u, 1 - (y1 + (y0 - y1) * t))) if stalk == 'bottom' else (lambda u, t: (x1 + (x0 - x1) * t, 1 - (y0 + (y1 - y0) * u)))
         for u0 in (0, 0.5):
             for k in range(4):
                 q = ((u0, k / 4), (u0 + 0.5, k / 4), (u0 + 0.5, (k + 1) / 4), (u0, (k + 1) / 4))
-                self.quad([at(*p) for p in q], [tex(*p) for p in q], col)
+                self.quad([at(*p) for p in q], [tex(*p) for p in q], (*(g * (a + (b - a) * k / 3) for a, b in zip(*ends)), 1) if dye else col)
+
+    def petal(self, at, ang, length, width, color, lift=0.3):
+        """One rounded petal in plain colour, narrow where it is attached."""
+        d, s = Vector((math.sin(ang), math.cos(ang), lift)).normalized(), Vector((math.cos(ang), -math.sin(ang), 0))
+        shape = ((0, 0.22), (0.35, 0.8), (0.65, 1.0), (0.88, 0.78), (1.0, 0.34))
+        for (t0, w0), (t1, w1) in zip(shape, shape[1:]):
+            g = 0.86 + 0.14 * t1
+            self.quad([at + d * length * t0 - s * width * w0 / 2, at + d * length * t0 + s * width * w0 / 2, at + d * length * t1 + s * width * w1 / 2, at + d * length * t1 - s * width * w1 / 2], [(0, 0)] * 4, (*(v * g for v in color), 0))
 
     def stick(self, a, b, ra, rb, color):
         a, b = Vector(a), Vector(b)
@@ -124,7 +143,7 @@ class Twig:
         return ob
 
 
-def broad_twig(seed, photo='shrub_01', leaf=(0.058, 0.09), size=0.62, spread=1.0, wood=(0.10, 0.075, 0.05), tint=(1, 1, 1), droop=0.0):
+def broad_twig(seed, photo='shrub_01', leaf=(0.058, 0.09), size=0.62, spread=1.0, wood=(0.10, 0.075, 0.05), tint=(1, 1, 1), droop=0.0, dye=None, gaps=0.0):
     r, t, s = random.Random(seed), Twig(photo), size
 
     def shoot(base, ang, length, n, depth):
@@ -136,13 +155,64 @@ def broad_twig(seed, photo='shrub_01', leaf=(0.058, 0.09), size=0.62, spread=1.0
             k = 1 - i / n
             t.stick(p, q, 0.0032 * (0.4 + k) * depth, 0.0032 * (0.4 + k * 0.9) * depth, wood)
             side = 1 if i % 2 else -1
-            if i > 0 or depth < 2:
+            if (i > 0 or depth < 2) and not (gaps and r.random() < gaps):
                 la = a + side * r.uniform(0.7, 1.25) * (1 + droop)
-                t.leaf(q, (math.sin(la), math.cos(la), r.uniform(-0.25, 0.5)), r.uniform(*leaf), r, 0.72 + 0.35 * r.random(), tint)
+                t.leaf(q, (math.sin(la), math.cos(la), r.uniform(-0.25, 0.5)), r.uniform(*leaf), r, 0.72 + 0.35 * r.random(), tint, dye)
             if depth == 2 and 0 < i < n - 1: shoot(q, a + side * r.uniform(0.55, 0.95) * spread, length * (0.34 + 0.22 * k), max(3, int(n * 0.45)), 1)
             p = q
-        for d in (-0.35, 0.05, 0.4): t.leaf(p, (math.sin(a + d), math.cos(a + d), r.uniform(0, 0.4)), r.uniform(*leaf) * 0.95, r, 0.95, tint)
+        for d in (-0.35, 0.05, 0.4): t.leaf(p, (math.sin(a + d), math.cos(a + d), r.uniform(0, 0.4)), r.uniform(*leaf) * 0.95, r, 0.95, tint, dye)
     shoot((0, 0.004, 0), r.uniform(-0.08, 0.08), s * 0.72, 12, 2)
+    return t
+
+
+def blossom_twig(seed, size=0.60):
+    """Wild cherry in flower: white, faintly pink bunches along every shoot, the first small bronze leaves between them."""
+    r, t = random.Random(seed), Twig()
+
+    def flower(at, s):
+        turn, tilt = r.uniform(0, 6.28), Vector((r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3), 0)) * s
+        pink = r.uniform(0.0, 1.0) ** 2; white = (0.86, 0.80 - 0.13 * pink, 0.82 - 0.06 * pink)
+        for k in range(5): t.petal(at, turn + k * 1.2566 + r.uniform(-0.1, 0.1), s * r.uniform(0.48, 0.56), s * 0.46, tuple(v * r.uniform(0.9, 1.03) for v in white), r.uniform(0.1, 0.6))
+        for k in range(7):
+            a = turn + k * 0.9; e = at + Vector((math.sin(a) * s * 0.17, math.cos(a) * s * 0.17, s * 0.3))
+            t.stick(at + Vector((0, 0, s * 0.1)) + tilt * 0.2, e, s * 0.012, s * 0.03, (0.62, 0.42, 0.16))
+        t.stick(at + Vector((0, -s * 0.07, s * 0.12)), at + Vector((0, s * 0.07, s * 0.12)), s * 0.07, s * 0.07, (0.50, 0.30, 0.20))
+
+    def bunch(at, a):
+        for _ in range(r.randint(4, 7)):
+            b = a + r.uniform(-1.5, 1.5); reach = r.uniform(0.012, 0.042)
+            c = at + Vector((math.sin(b) * reach, math.cos(b) * reach, r.uniform(0.0, 0.05)))
+            t.stick(at, c, 0.0009, 0.0009, (0.17, 0.20, 0.06)); flower(c, r.uniform(0.026, 0.034))
+        if r.random() < 0.55:
+            b = a + r.uniform(-0.9, 0.9); t.leaf(at, (math.sin(b), math.cos(b), 0.5), r.uniform(0.022, 0.036), r, 0.9, (1.6, 0.85, 0.9))
+
+    def shoot(base, ang, length, n, depth):
+        p, a = Vector(base), ang
+        for i in range(n):
+            a += r.uniform(-0.12, 0.12) - a * 0.04
+            q = p + Vector((math.sin(a), math.cos(a), r.uniform(-0.04, 0.08))) * length / n; k = 1 - i / n
+            t.stick(p, q, 0.0030 * (0.45 + k) * depth ** 0.8, 0.0030 * (0.45 + 0.9 * k) * depth ** 0.8, (0.085, 0.055, 0.045))
+            side = 1 if i % 2 else -1
+            if depth > 1 and 0 < i < n - 1: shoot(q, a + side * r.uniform(0.5, 0.9), length * (0.30 + 0.24 * k), max(3, int(n * 0.5)), depth - 1)
+            if i > 0 and r.random() < 0.8: bunch(q, a + side * 1.1)
+            p = q
+        bunch(p, a)
+    shoot((0, 0.004, 0), r.uniform(-0.08, 0.08), size * 0.72, 10, 2)
+    return t
+
+
+def loose():
+    """What lies on the ground, four to a tile. Autumn: four single leaves. Spring: three sprinklings of petals and one petal by itself."""
+    r, t = random.Random(12), Twig()
+    for k in range(4):
+        x, y = (k % 2) * 0.1 - 0.05, (k // 2) * 0.1
+        # These the page shows as they are.
+        if SEASON['now'] == 'autumn': t.leaf((x + 0.004, y + 0.008, 0), (r.uniform(-0.12, 0.12), 1, 0.1), 0.082, r, 1.0, dye=[tuple(tuple(v * g for v, g in zip(c, GREENED)) for c in (OAK, BEECH, BIRCH, OAK)[k][(1, 0, 1, 2)[k]])])
+        elif k == 3: t.petal(Vector((x, y + 0.008, 0)), 0, 0.084, 0.072, (0.88, 0.78, 0.81), 0.1)
+        else:
+            for _ in range((9, 13, 6)[k]):
+                a = r.uniform(0, 6.28); d = 0.036 * math.sqrt(r.random()); pink = r.random()
+                t.petal(Vector((x + math.cos(a) * d, y + 0.05 + math.sin(a) * d, r.uniform(0, 0.004))), r.uniform(0, 6.28), r.uniform(0.009, 0.0125), r.uniform(0.007, 0.010), (0.88, 0.82 - 0.12 * pink, 0.84 - 0.07 * pink), 0.2)
     return t
 
 
@@ -245,7 +315,7 @@ def fern_frond(seed):
     """Triangular frond; clear gaps between the side leaves, each cut into small lobes."""
     r, t = random.Random(seed), Twig()
     n = 19
-    green = lambda g: (0.085 * g, 0.155 * g, 0.035 * g)
+    green = (lambda g: (0.34 * g, 0.36 * g * (g - 0.35), 0.045 * g)) if SEASON['now'] == 'autumn' else lambda g: (0.085 * g, 0.155 * g, 0.035 * g)
     bend = lambda k: 0.05 * math.sin(k * 2.4)
     for i in range(n * 2):
         k0, k1 = i / n / 2, (i + 1) / n / 2
@@ -296,7 +366,7 @@ def reed_clump(seed):
     r, t = random.Random(seed), Twig()
     for i in range(46):
         x = r.gauss(0, 0.17); h = r.uniform(0.7, 1.55); lean = x * 0.55 + r.uniform(-0.12, 0.12)
-        g = r.uniform(0.75, 1.2); c = (0.12 * g, 0.175 * g, 0.045 * g) if r.random() > 0.18 and not winter() else (0.36 * g, 0.29 * g, 0.13 * g)
+        g = r.uniform(0.75, 1.2); c = (0.12 * g, 0.175 * g, 0.045 * g) if r.random() > {'summer': 0.18, 'spring': 0.45, 'autumn': 0.72, 'winter': 1}[SEASON['now']] else (0.36 * g, 0.29 * g, 0.13 * g)
         if winter(): h *= 0.62 + 0.38 * r.random(); lean *= 1.6; c = (0.33 * g, 0.255 * g, 0.135 * g)
         p = Vector((x, 0, 0)); w = r.uniform(0.006, 0.0095); bend = r.uniform(0.2, 1.0)
         for k in range(7):
@@ -310,6 +380,13 @@ def reed_clump(seed):
         if winter(): t.snow((x + lean * 0.97, h * 0.975, 0.14), 0.017, r)
     return t
 
+
+# Autumn leaves as (colour at the stalk, colour at the tip). The page still lays its summer green over every leaf: take that out beforehand.
+GREENED = (0.74, 0.81, 0.51)
+def _dyes(*pairs): return [tuple(tuple(v / g for v, g in zip(c, GREENED)) for c in p) for p in pairs]
+OAK = _dyes(((.34, .17, .030), (.40, .12, .020)), ((.42, .20, .030), (.47, .15, .020)), ((.24, .10, .030), (.30, .10, .025)), ((.22, .20, .035), (.38, .20, .030)))
+BEECH = _dyes(((.46, .27, .040), (.42, .19, .030)), ((.50, .34, .050), (.50, .25, .035)), ((.30, .26, .040), (.46, .28, .040)), ((.34, .16, .040), (.36, .15, .035)))
+BIRCH = _dyes(((.56, .42, .045), (.60, .42, .040)), ((.50, .42, .050), (.58, .40, .035)), ((.36, .36, .050), (.52, .42, .045)), ((.48, .30, .040), (.50, .28, .030)))
 
 # tile -> what it shows and how many metres of it
 CARDS = [
@@ -329,6 +406,20 @@ WINTER = [
     (lambda: laden(pine_twig, 1, 0.030, 0.84, 0.32), 0.74), (lambda: laden(pine_twig, 6, 0.030, 0.84, 0.32), 0.74),
     None, None, (lambda: reed_clump(5), 1.7), (lambda: reed_clump(9), 1.7),
 ]
+AUTUMN = [
+    *[((lambda n=n: broad_twig(n, dye=OAK, gaps=0.14)), 0.62) for n in (3, 8)],
+    *[((lambda n=n: broad_twig(n, 'tree_small_02', (0.075, 0.105), 0.66, 1.05, dye=BEECH, gaps=0.10)), 0.66) for n in (21, 26)],
+    *[((lambda n=n: broad_twig(n, 'shrub_01', (0.036, 0.055), 0.56, 0.75, (0.07, 0.05, 0.04), droop=0.3, dye=BIRCH, gaps=0.22)), 0.56) for n in (31, 37)],
+    *CARDS[6:11], None, *CARDS[12:14], None, (loose, 0.2),
+]
+# Young leaves: smaller, paler, and the twigs show between them. Tile 14 is the flowering cherry.
+SPRING = [
+    *[((lambda n=n: broad_twig(n, leaf=(0.036, 0.062), tint=(1.45, 1.22, 1.1), gaps=0.10)), 0.62) for n in (3, 8)],
+    *[((lambda n=n: broad_twig(n, 'tree_small_02', (0.048, 0.076), 0.66, 1.05, tint=(2.2, 1.9, 1.0), gaps=0.08)), 0.66) for n in (21, 26)],
+    *[((lambda n=n: broad_twig(n, 'shrub_01', (0.022, 0.040), 0.56, 0.75, (0.07, 0.05, 0.04), (1.40, 1.24, 0.9), 0.3, gaps=0.10)), 0.56) for n in (31, 37)],
+    *CARDS[6:14], (lambda: blossom_twig(4), 0.60), (loose, 0.2),
+]
+SHEETS = {'spring': SPRING, 'summer': CARDS, 'autumn': AUTUMN, 'winter': WINTER}
 TILES = {'oak': (0, 1), 'beech': (2, 3), 'birch': (4, 5), 'spruce': (6, 7), 'pine': (8, 9), 'fern': (10, 10), 'flower': (11, 11), 'reed': (12, 13)}
 
 
@@ -355,13 +446,13 @@ def shoot_picture(file, raw=False):
 def make_cards(only=()):
     os.makedirs(path('build/plants', SEASON['now']), exist_ok=True)
     bpy.context.scene.cycles.samples = 32
-    for i, entry in enumerate(WINTER if winter() else CARDS):
+    for i, entry in enumerate(SHEETS[SEASON['now']]):
         if not entry or only and str(i) not in only: continue
         make, size = entry
         twig = make(); ob = twig.object()
         c = ortho(size, 0, 1024); c.location = (size / 2 if make is flower_heads else 0, size / 2, 3)
         for k in ('color', 'normal'):
-            ob.data.materials.clear(); ob.data.materials.append(leaf_material(k, twig.photo))
+            ob.data.materials.clear(); ob.data.materials.append(leaf_material(k, twig.photo, twig.dyed))
             shoot_picture(f'card{i}_{k}.png', raw=k == 'normal')
         bpy.data.objects.remove(ob, do_unlink=True); bpy.data.objects.remove(c, do_unlink=True)
 
@@ -660,7 +751,7 @@ TREES = [(s, v) for s in HEIGHT for v in range(3)]
 
 
 def thinned(m, shows):
-    """Bare crowns are thinner: the same share of broadleaf twigs is left out as in src/outdoors/shared.ts. `shows`: 1 where the picture has a twig."""
+    """Crowns are thinner outside summer: the same share of broadleaf twigs is left out as in src/outdoors/shared.ts. `shows`: 1 where the picture has a twig."""
     n, l = m.node_tree.nodes, m.node_tree.links
     def math_(op, a, b, c=None):
         x = n.new('ShaderNodeMath'); x.operation = op
@@ -672,7 +763,7 @@ def thinned(m, shows):
     vc.layer_name = 'Color'; l.new(uv.outputs[0], at.inputs[0]); l.new(vc.outputs[0], hue.inputs[0])
     left = math_('LESS_THAN', at.outputs[0], 0.5)       # the first six tiles: the top row, and the left half of the next
     broad = math_('GREATER_THAN', math_('MULTIPLY_ADD', left.outputs[0], 0.25, at.outputs[1]).outputs[0], 0.75)
-    gone = math_('MULTIPLY', broad.outputs[0], math_('LESS_THAN', hue.outputs[1], 0.55).outputs[0])
+    gone = math_('MULTIPLY', broad.outputs[0], math_('LESS_THAN', hue.outputs[1], shed()).outputs[0])
     keep = math_('SUBTRACT', shows, gone.outputs[0]); keep.use_clamp = True
     return keep.outputs[0]
 
@@ -689,7 +780,7 @@ def foliage_material():
     l.new(t.outputs[0], tr.inputs[0]); mix.inputs[0].default_value = 0.4
     l.new(b.outputs[0], mix.inputs[1]); l.new(tr.outputs[0], mix.inputs[2])
     g = n.new('ShaderNodeMath'); g.operation = 'GREATER_THAN'; g.inputs[1].default_value = 0.4; l.new(t.outputs[1], g.inputs[0])
-    l.new(thinned(m, g.outputs[0]) if winter() else g.outputs[0], cut.inputs[0]); l.new(clear.outputs[0], cut.inputs[1]); l.new(mix.outputs[0], cut.inputs[2]); l.new(cut.outputs[0], out.inputs[0])
+    l.new(thinned(m, g.outputs[0]) if shed() else g.outputs[0], cut.inputs[0]); l.new(clear.outputs[0], cut.inputs[1]); l.new(mix.outputs[0], cut.inputs[2]); l.new(cut.outputs[0], out.inputs[0])
     return m
 
 
@@ -783,7 +874,7 @@ def impostors():
         if alpha:
             ms, clear, g2 = n.new('ShaderNodeMixShader'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.4
             l.new(t.outputs[1], g2.inputs[0]); l.new(g2.outputs[0], ms.inputs[0])
-            if winter(): l.new(thinned(m, g2.outputs[0]), ms.inputs[0])
+            if shed(): l.new(thinned(m, g2.outputs[0]), ms.inputs[0])
             l.new(clear.outputs[0], ms.inputs[1]); l.new(e.outputs[0], ms.inputs[2]); l.new(ms.outputs[0], out.inputs[0])
         else: l.new(e.outputs[0], out.inputs[0])
         return m

@@ -8,7 +8,7 @@ import { Hud } from './ui/Hud';
 import { STILLS, VIEWS, type View } from './views';
 import { World } from './world/World';
 import { loadAssets, loadScene, type Assets } from './render/assets';
-import { installSkyFog, installToneMapping } from './render/tone';
+import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
@@ -197,7 +197,7 @@ async function start(): Promise<void> {
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
-    renderer.toneMappingExposure = world.exposure;
+    expose(renderer, world.exposure, world.view);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
     renderer.render(world.scene, shot);
   };

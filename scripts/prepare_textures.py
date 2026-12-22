@@ -1,8 +1,8 @@
 """assets/raw photos -> public/assets/textures/<name>_{color,normal,arm}.webp, wood grain always along V.
 
-Blender and the web page both read the results, so a reference render and the game use the same surfaces.
+Usage: prepare_textures.py [name ...]. Blender and the web page both read the results, so a reference render and the game use the same surfaces.
 """
-import glob, json, os
+import glob, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageFilter
@@ -56,6 +56,6 @@ def one(item):
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     with ThreadPoolExecutor(6) as pool:
-        photos = [t for t in json.load(open('layout/textures.json')).items() if 'src' in t[1]]     # the rest: make_tiles.py
+        photos = [t for t in json.load(open('layout/textures.json')).items() if 'src' in t[1] and (len(sys.argv) < 2 or t[0] in sys.argv[1:])]     # the rest: make_tiles.py
         for n in pool.map(one, photos): print(n, end=' ', flush=True)
     print(round(sum(os.path.getsize(f) for f in glob.glob(OUT + '/*')) / 1e6, 1), 'MB')

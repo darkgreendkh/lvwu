@@ -73,6 +73,8 @@ export class World {
   shadowsStale = true;
   /** Eye adaptation: how much brighter than daylight the picture is shown. */
   exposure = 1;
+  /** Exposure of everything beyond the walls; the same as `exposure` when one stands out there. */
+  view = 1;
 
   constructor(physics: PhysicsWorld, hooks: SitHooks) {
     const house = expandHouse();
@@ -178,7 +180,7 @@ export class World {
   }
 
   /** Rain, snowflakes and wet panes: left out of mirrors and of the rooms' reflections. */
-  private falling(): THREE.Object3D[] { return [this.rain.group, this.flakes.group, ...this.panes.meshes]; }
+  private falling(): THREE.Object3D[] { return [this.rain.group, this.flakes.group, ...(this.outdoors ? [this.outdoors.litter.falling] : []), ...this.panes.meshes]; }
 
   private aimSun(sun: SceneSpec['sun']): void {
     const az = THREE.MathUtils.degToRad(sun.azimuthDeg);
@@ -209,10 +211,10 @@ export class World {
     if (before?.snow) this.scene.remove(before.snow);
     if (next.snow) { this.scene.add(next.snow); next.snow.updateMatrixWorld(true); }
     WEATHER.snow.value = spec.snow;
-    if (before?.plants !== next.plants) outdoors.wear(next.plants, spec.plants === 'winter');
+    if (before?.plants !== next.plants) outdoors.wear(next.plants, spec.plants);
     outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35);
     WEATHER.wet.value = spec.wet;
-    WEATHER.rain.value = rains ? 1 : 0;
+    WEATHER.rain.value = rains ? spec.drops ?? 1 : 0;
     WEATHER.haze.value.copy(haze);
     WEATHER.mist.value = lit ? 0 : spec.fog.density;
     WEATHER.doors.value = spec.exposure.doors;
@@ -306,8 +308,10 @@ export class World {
       const shade = feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
-      const target = THREE.MathUtils.lerp(EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0)), exposureAt(feet, south, eyes.rooms), inside);
-      this.exposure = dt === 0 ? target : this.exposure * Math.pow(target / this.exposure, 1 - Math.exp(-dt / EXPOSURE.seconds));
+      const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0));
+      const { lerp } = THREE.MathUtils; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
+      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms), inside) / this.exposure) ** settle;
+      this.view *= (lerp(open, open * EXPOSURE.window, inside) / this.view) ** settle;
       const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
     }

@@ -32,8 +32,6 @@ describe('what one hears', () => {
     expect(shut.outside).toBeLessThan(0.15);
     expect(open.outside).toBeGreaterThan(shut.outside + 0.2);
     expect(levelsAt(at(-3, 3.3, 0), slider(1)).outside).toBeLessThan(open.outside);
-    // The lake is heard at the jetty, not in the woods.
-    expect(levelsAt(at(3, -0.55, 18), []).water).toBeGreaterThan(levelsAt(onGround(-35, 25), []).water + 0.2);
   });
 
   it('hears rain in the open, muffled on the roof indoors, and the fire only near it', () => {
@@ -49,11 +47,9 @@ describe('what one hears', () => {
     expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
   });
 
-  it('hushes the valley under snow', () => {
+  it('has fewer birds under snow', () => {
     const spot = at(3, -0.55, 18); const summer = levelsAt(spot, []); const winter = levelsAt(spot, [], { rain: 0, snow: 1, fire: 1 });
-    expect(winter.hush).toBe(1);
-    expect(summer.hush).toBe(0);
-    for (const k of ['wind', 'water', 'birds', 'singers'] as const) expect(winter[k], k).toBeLessThan(summer[k] * 0.5);
+    for (const k of ['birds', 'singers'] as const) expect(winter[k], k).toBeLessThan(summer[k] * 0.5);
   });
 
   it('steps in time with walking, and not when standing, sliding through a jump or sitting', () => {
@@ -93,7 +89,9 @@ describe('what one hears', () => {
     const src = readFileSync('src/audio/Sound.ts', 'utf8') as string;
     const credits = readFileSync('public/audio/CREDITS.md', 'utf8') as string;
     const names = [...src.matchAll(/'((?:steps|sfx|birds|ambience)\/[\w-]+)'/g)].map((m) => m[1]);
-    expect(names.length).toBe(49);
+    expect(names.length).toBe(45);
+    // A still lake and no wind.
+    expect(names.filter((n) => /wind|waves/.test(n))).toEqual([]);
     for (const n of names) { expect(existsSync(`public/audio/${n}.m4a`), n).toBe(true); expect(credits).toContain(`${n}.m4a`); }
   });
 });

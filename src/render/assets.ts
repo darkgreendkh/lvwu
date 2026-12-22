@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
-import { SCENES, type SceneId, type SceneSpec } from '../scenes';
+import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
 import { mergeStatic } from './merge';
 import { loadLight } from './decode';
@@ -96,8 +96,9 @@ export async function loadScene(id: SceneId, stamps: Record<string, number>, sur
     ...[...GROUPS, ...(spec.snow ? ['snow'] : [])].map((n) => loadLight(`${base}/${n}.exr?${made.made}`, manager)),
   ];
   const wears = shown?.spec.plants === spec.plants ? Promise.resolve(shown.plants) : loadPlants(spec.plants, manager);
+  const cover = GROUND_COVER[spec.plants];
   const model = spec.snow ? new GLTFLoader(manager).loadAsync(`/assets/house/snow.glb?${stamps.snow}`) : Promise.resolve(null);
-  const [got, [dressed, settled, covered]] = await Promise.all([Promise.allSettled(wanted), Promise.allSettled([wears, model, spec.snow ? surfaces.ready('snow') : null])]);
+  const [got, [dressed, settled, covered]] = await Promise.all([Promise.allSettled(wanted), Promise.allSettled([wears, model, cover ? surfaces.ready(cover, spec.snow > 0) : null])]);
   const failed = [...got, dressed, settled, covered].find((r) => r.status === 'rejected');
   const textures = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value as THREE.Texture] : []));
   if (failed || dressed.status === 'rejected' || settled.status === 'rejected') {

@@ -2,7 +2,7 @@ import { GROUNDS, JETTY, groundHeight, houseDistance, pathMask, shoreDistance, s
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
-export interface PlantSpot { kind: PlantKind; x: number; z: number; scale: number; yaw: number }
+export interface PlantSpot { kind: PlantKind; x: number; z: number; scale: number; yaw: number; /** There only in spring. */ spring?: true }
 
 const [PX, PZ] = GROUNDS.play.center;
 /** Rocks this big (radius, metres) stop the player. */
@@ -17,9 +17,9 @@ export function undergrowth(): PlantSpot[] {
   const treeGap = (x: number, z: number): number => trees.reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.z - z)), 99);
   const onPath = (x: number, z: number, r: number): boolean => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => pathMask(x + a, z + b) > 0);
   const byJetty = (x: number, z: number): boolean => x > JETTY.x0 - 1.2 && x < JETTY.x1 + 1.2 && z > JETTY.z0 - 1.5 && z < JETTY.z1 + 1;
-  const put = (kind: PlantKind, x: number, z: number, scale: number, r: number): void => {
+  const put = (kind: PlantKind, x: number, z: number, scale: number, r: number, spring?: true): void => {
     if (houseDistance(x, z) < 1 + r || byJetty(x, z) || onPath(x, z, r)) return;
-    out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2 });
+    out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, ...(spring && { spring }) });
   };
 
   // A loose grid with jitter covers the woods evenly without clumps on top of each other.
@@ -67,6 +67,14 @@ export function undergrowth(): PlantSpot[] {
     const patch = Math.sin(x * 0.31 + kind * 2.1) * Math.cos(z * 0.27 + kind * 1.3) + 0.3 * Math.sin((x - z) * 0.6);
     if (patch < 0.15 || shoreDistance(x, z) < 1 || Math.hypot(x - PX, z - PZ) > 41 || treeGap(x, z) < 1.5) continue;
     put(`flower-${kind}` as PlantKind, x, z, 0.75 + 0.5 * chance(i, 3, 6), 0.35);
+  }
+  // Spring: the meadow in full flower, closer to the house and the path as well.
+  for (let i = 0; i < 4200; i++) {
+    const x = PX - 34 + 68 * chance(i, 1, 7); const z = PZ - 40 + 74 * chance(i, 2, 7);
+    const kind = chance(i, 4, 7) < 0.45 ? 1 : i % 3;
+    const patch = Math.sin(x * 0.37 + kind * 2.6 + 1) * Math.cos(z * 0.33 + kind * 1.9) + 0.35 * Math.sin((x + z) * 0.8);
+    if (patch < 0.02 || shoreDistance(x, z) < 1 || Math.hypot(x - PX, z - PZ) > 41 || treeGap(x, z) < 1.2) continue;
+    put(`flower-${kind}` as PlantKind, x, z, 0.75 + 0.55 * chance(i, 3, 7), 0.35, true);
   }
   return out;
 }

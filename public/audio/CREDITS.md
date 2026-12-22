@@ -4,9 +4,6 @@
 
 | 成品文件 | 用途 | 时长 | 体积 | 原始来源与作者（CC0 1.0） |
 | --- | --- | --- | --- | --- |
-| `ambience/grassland-wind.m4a` | 草原微风 | 24.00s | 286.8 KB | [Soft Wind](https://freesound.org/people/florianreichelt/sounds/459977/) by florianreichelt |
-| `ambience/terrace-wind.m4a` | 露台轻风 | 24.00s | 286.4 KB | [Looping Gentle Wind Ambience on an Open Desert Plain.wav](https://freesound.org/people/dhallcomposer/sounds/697217/) by dhallcomposer |
-| `ambience/seaside-waves.m4a` | 海边温柔海浪 | 28.00s | 334.3 KB | [Calm ocean waves](https://freesound.org/people/SamsterBirdies/sounds/578524/) by SamsterBirdies |
 | `birds/bird-1.m4a` | 草原林鸟 | 1.50s | 13.2 KB | [BIRDSong_Blackcap, Recording 9 _JW Audio](https://freesound.org/people/JW_Audio/sounds/827197/) by JW_Audio |
 | `birds/bird-2.m4a` | 草原林鸟 | 0.85s | 8.0 KB | [BIRDSong_Blackcap, Recording 9 _JW Audio](https://freesound.org/people/JW_Audio/sounds/827197/) by JW_Audio |
 | `birds/bird-3.m4a` | 草原林鸟 | 1.60s | 13.9 KB | [Great Tit](https://freesound.org/people/D4XX/sounds/607242/) by D4XX |
@@ -48,7 +45,6 @@
 | `ambience/rain-open.m4a` | 雨中花园树林落雨 | 24.00s | 288.0 KB | [Rain Fall Through Trees](https://freesound.org/people/acollier123/sounds/242956/) by acollier123 + [raindrops falling on leaves.mp3](https://freesound.org/people/J_Bond/sounds/201811/) by J_Bond |
 | `ambience/rain-greenhouse.m4a` | 温室隔玻璃听雨 | 26.00s | 310.8 KB | [Rain On roof window](https://freesound.org/people/Salom%C3%A9_Lubczanski/sounds/733844/) by Salomé_Lubczanski |
 | `sfx/light-2.m4a` | 点亮灯笼/园灯/提灯 | 0.98s | 9.1 KB | [Match strike](https://freesound.org/people/Bertsz/sounds/524306/) by Bertsz |
-| `ambience/snowpeak-wind.m4a` | 雪山高山风 | 26.00s | 310.2 KB | [Chimborazo Volcano First Base Camp Mountain Outdoor Cold Ambience.wav](https://freesound.org/people/RobertWedderburn/sounds/613628/) by RobertWedderburn |
 | `steps/snow-1.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.1 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
 | `steps/snow-2.m4a` | 雪地轻柔压雪脚步 | 0.38s | 3.9 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
 | `steps/snow-3.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.2 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |

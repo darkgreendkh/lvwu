@@ -25,11 +25,16 @@ export interface SceneSpec {
   /** 1: snow lies on everything under the open sky, and the lake freezes along its shore. */
   snow: number;
   fall: 'rain' | 'snow' | null;
+  /** How heavy the rain is, 0..1; left out: 1. */
+  drops?: number;
   /** Whose pictures the plants wear (public/assets/plants/<season>). */
-  plants: 'summer' | 'winter';
+  plants: Season;
   /** Whether the hearth burns when one arrives. */
   fire: boolean;
 }
+
+/** What covers the ground in some seasons: a surface in layout/textures.json. */
+export const GROUND_COVER: Partial<Record<Season, string>> = { winter: 'snow', autumn: 'leaf-litter' };
 
 export const SEASONS: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 /** The scenes made so far. */

@@ -6,12 +6,54 @@ export function installToneMapping(renderer: THREE.WebGLRenderer): void {
   const agx = THREE.ShaderChunk.tonemapping_pars_fragment;
   const body = agx.slice(agx.indexOf('vec3 AgXToneMapping( vec3 color ) {')).split('\n}')[0]
     .replace('AgXToneMapping', 'CustomToneMapping')
+    // Sunlit walls and floors indoors: the eye takes the glare down and still sees their grain. Fades out toward the door.
+    .replace('color *= toneMappingExposure;', `color *= toneMappingExposure;
+      float glare = max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+      float over = max(glare - 1.2, 0.0);
+      color *= mix(1.0, (glare - over + over / (1.0 + over / 2.2)) / glare, smoothstep(0.0, 0.5, 1.0 - toneMappingRatio));`)
     .replace('color = agxDefaultContrastApprox( color );', `
       color = 0.9719 / pow(1.0 + exp(-11.6519 * (color - 0.6381)), vec3(0.914)) + 0.0213;
       color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.0683);`);
   const plain = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
-  if (agx.includes(plain)) THREE.ShaderChunk.tonemapping_pars_fragment = agx.replace(plain, `${body}\n}`);
+  if (agx.includes(plain)) {
+    const [head, rest] = agx.replace(plain, `${body}\n}`).split('uniform float toneMappingExposure;');
+    THREE.ShaderChunk.tonemapping_pars_fragment = head + EXPOSURE_GLSL + rest.replaceAll('toneMappingExposure', 'exposureHere()').replaceAll('toneMappingRatio', 'toneMappingExposure.y');
+  }
   renderer.toneMapping = THREE.CustomToneMapping;
+}
+
+/** Eyes get used to a dim room and to the bright day in its window at the same time; one exposure for the whole picture cannot.
+ *  So everything beyond the walls has its own. x: here, y: beyond the walls, next to x; zw: picture size in pixels. */
+const EXPOSURE_GLSL = /* glsl */`
+uniform vec4 toneMappingExposure;
+uniform mat4 projectionMatrix;
+float exposureHere() {
+  if (toneMappingExposure.y == 1.0) return toneMappingExposure.x;
+  float beyond = 1.0;
+  // The sky is drawn at the very back.
+  if (gl_FragCoord.z < 0.999999) {
+    vec2 at = gl_FragCoord.xy / toneMappingExposure.zw * 2.0 - 1.0;
+    vec3 ray = vec3((at + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
+    vec3 p = ray / gl_FragCoord.w * mat3(viewMatrix) + cameraPosition;
+    float out_ = max(abs(p.x) - 6.0, abs(p.z) - 4.0);
+    // On the roof only the stair hut is indoors.
+    if (p.y > 6.2) out_ = max(max(3.45 - p.x, p.x - 6.0), max(-4.0 - p.z, p.z - 0.6));
+    beyond = smoothstep(0.05, 0.25, out_);
+  }
+  return toneMappingExposure.x * mix(1.0, toneMappingExposure.y, beyond);
+}`;
+
+const size = new THREE.Vector2();
+const exposure = new THREE.Vector4();
+
+/** Sets both exposures for the next picture on the canvas. */
+export function expose(renderer: THREE.WebGLRenderer, here: number, beyond: number): void {
+  // The plain grey model keeps three's own tone curve.
+  if (renderer.toneMapping !== THREE.CustomToneMapping) { renderer.toneMappingExposure = here; return; }
+  renderer.getDrawingBufferSize(size);
+  exposure.set(here, Math.abs(beyond / here - 1) < 1e-3 ? 1 : beyond / here, size.x, size.y);
+  // three hands the value to the shader as it is; the shader above takes four numbers.
+  renderer.toneMappingExposure = exposure as unknown as number;
 }
 
 /** three mixes fog in after the tone curve, at one brightness for every exposure. That suits blue haze on a sunny day; rain and

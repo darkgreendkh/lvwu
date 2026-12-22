@@ -452,6 +452,8 @@ def uppers(w, h, d):
     for i in range(4): p += mug((0.12 + i * 0.115, 0.066, 0.0 + 0.03 * (i % 2)), 'ceramic' if i % 2 else 'ceramic-dark', turn=200 + i * 30, drink=False)
     for i in range(4): p.append(lathe([(0, 0), (0.045, 0), (0.045, 0.13), (0.04, 0.135), (0.04, 0.15), (0, 0.152)], (-0.48 + i * 0.13, 0.436, 0.02), 'ceramic' if i % 2 else 'wicker', segs=24))
     p += pot_plant((0.40, 0.436, 0.02), 0.06, 0.1, seed=12, n=18, reach=0.2)
+    from things import led
+    p += led(w - 0.36, (0, 0.029, -0.06))
     return p
 
 

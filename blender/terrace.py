@@ -273,4 +273,5 @@ def build():
     things = place(MAKE_TOP, {}, (lounger,))
     # Low growth on the lake side; the tall grass stands along the north rail.
     green = [plants_for('planter-w', ('lavender', 'lavender', 'daisies', 'shrub'), 201), plants_for('planter-n', ('grass', 'shrub', 'lavender', 'grass', 'daisies'), 202), plants_for('planter-hut', ('lavender', 'shrub', 'lavender', 'daisies'), 203)] + vine()
-    return {'terrace': things, 'green': green}
+    import things as life
+    return {'terrace': things + [life.terrace_things()], 'green': green}

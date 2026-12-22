@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Surfaces } from '../render/surfaces';
 import { Forest } from './forest';
 import { Grass } from './grass';
@@ -34,8 +35,9 @@ export class Outdoors {
     this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.water);
   }
 
-  /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions. */
-  update(dt: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera | null, gaps: Gap[] | null = null): void {
+  /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
+   *  True when the set of plants that throw shadows may have changed. */
+  update(dt: number, eye: THREE.Vector3, camera: THREE.PerspectiveCamera | null, gaps: Gap[] | null = null): boolean {
     this.uniforms.time.value += dt;
     this.uniforms.eye.value.copy(eye);
     const wedge = viewWedge(camera, eye);
@@ -43,9 +45,16 @@ export class Outdoors {
     const turned = Math.acos(Math.min(1, wedge.dx * this.dx + wedge.dz * this.dz)) > 0.06 || Math.abs(wedge.half - this.half) > 0.04;
     if (turned) { this.dx = wedge.dx; this.dz = wedge.dz; this.half = wedge.half; }
     this.forest.update(dt, eye, wedge, turned);
-    this.undergrowth.update(eye, wedge, turned);
+    const sorted = this.undergrowth.update(eye, wedge, turned);
     this.grass.update(eye, wedge, turned || gaps !== this.gaps, gaps);
     this.gaps = gaps;
+    return sorted;
+  }
+
+  setQuality(lake: [number, number], grass: number): void {
+    (this.water as Reflector).getRenderTarget().setSize(...lake);
+    this.grass.density = grass;
+    this.grass.refresh();
   }
 
   private gaps: Gap[] | null = null;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { undergrowth, type PlantSpot } from '../layout/undergrowth';
 import type { Surfaces } from '../render/surfaces';
+import { behindHouse } from '../world/rooms';
 import { GROUND_LIGHT_GLSL, bindGround, groundLit, leafy, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
 
 /** How far each kind is drawn, metres; small things vanish into the grass first. */
@@ -44,8 +45,9 @@ export class Undergrowth {
     }
   }
 
-  update(eye: THREE.Vector3, wedge: Wedge, turned: boolean): void {
-    if (!turned && this.last.distanceToSquared(eye) < 1) return;
+  /** True when the lists were made anew. */
+  update(eye: THREE.Vector3, wedge: Wedge, turned: boolean): boolean {
+    if (!turned && this.last.distanceToSquared(eye) < 1) return false;
     this.last.copy(eye);
     const matrix = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
     for (const { spots, reach, meshes } of this.batches) {
@@ -53,7 +55,7 @@ export class Undergrowth {
       const near = spots.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) })).filter(({ d }) => d <= reach + 1.5).sort((a, b) => a.d - b.d);
       for (const { t, d } of near) {
         // Those close by stay even when out of view: their shadows may be in it.
-        if (d > 6 && !wedgeSees(wedge, t.x, t.z, 1.5 * t.scale)) continue;
+        if (d > 6 && (!wedgeSees(wedge, t.x, t.z, 1.5 * t.scale) || (wedge.half < Math.PI && behindHouse(eye, t.x, t.z, 1.5 * t.scale)))) continue;
         q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw);
         matrix.compose(p.set(t.x, groundHeight(t.x, t.z) - 0.02, t.z), q, s.setScalar(t.scale));
         for (const m of meshes) m.setMatrixAt(n, matrix);
@@ -62,6 +64,7 @@ export class Undergrowth {
       }
       for (const m of meshes) { m.userData.shadows = shadows; m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; }
     }
+    return true;
   }
 }
 

@@ -1,0 +1,28 @@
+export type Quality = 'high' | 'medium';
+export interface Settings { quality: Quality; volume: number }
+
+const KEY = 'lvwu.settings';
+
+/** What each picture quality costs. */
+export const QUALITY: Record<Quality, { pixelRatio: number; shadowMap: number; lake: [number, number]; mirror: number; grass: number }> = {
+  high: { pixelRatio: 1.5, shadowMap: 4096, lake: [960, 540], mirror: 640, grass: 1 },
+  medium: { pixelRatio: 1, shadowMap: 2048, lake: [480, 270], mirror: 384, grass: 0.5 },
+};
+
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+/** Throws where the browser forbids storage; callers catch. */
+const local = (): Store => localStorage;
+
+export function loadSettings(store: () => Store = local): Settings {
+  const s: Settings = { quality: 'high', volume: 0.8 };
+  try {
+    const saved = JSON.parse(store().getItem(KEY) ?? '{}') as Partial<Settings> | null;
+    if (saved?.quality === 'high' || saved?.quality === 'medium') s.quality = saved.quality;
+    if (typeof saved?.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) s.volume = saved.volume;
+  } catch { /* unreadable: start afresh */ }
+  return s;
+}
+
+export function saveSettings(s: Settings, store: () => Store = local): void {
+  try { store().setItem(KEY, JSON.stringify(s)); } catch { /* not remembered, still in force */ }
+}

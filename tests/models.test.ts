@@ -28,12 +28,12 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   // Small overhangs are fine: cushions, handles, table settings.
   const SLACK = 0.06;
   /** Soft things may hang over more: the plant's leaves, the throw on the sofa arm. */
-  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1, bed: 0.1, 'planter-w': 0.1 };
+  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1, bed: 0.1, 'planter-w': 0.1, 'deck-pot-w': 0.55, 'deck-pot-e': 0.55 };
 
   it('stand where the layout says and stay inside the boxes the player bumps into', () => {
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const g of ['room', 'suite', 'terrace'].map(readModel)) for (const n of g.nodes) {
+    for (const g of ['room', 'suite', 'terrace', 'outside'].map(readModel)) for (const n of g.nodes) {
       const f = items.get(n.name);
       if (!f || n.mesh === undefined) continue;
       seen.add(n.name);

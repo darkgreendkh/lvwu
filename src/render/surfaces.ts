@@ -15,6 +15,9 @@ export interface BakedLight {
   probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
 }
 
+/** Doors have no baked light, only their room's. For those to the outside also what falls on the two faces, told apart by which side of the wall (`z`) they are. */
+export interface LeafLight { z: number; out: 1 | -1; inner: number[]; outer: number[] }
+
 const DEFS = materials as Record<string, SurfaceDef>;
 const TEX = textures as unknown as Record<string, TextureDef>;
 /** The rooms' windows all face the lake (south): fine relief is lit from there. */
@@ -62,7 +65,7 @@ export class Surfaces {
     return t;
   }
 
-  make(name: string, light?: BakedLight): THREE.MeshStandardMaterial {
+  make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors'): THREE.MeshStandardMaterial {
     const d = DEFS[name];
     if (!d) throw new Error(`no surface "${name}" in layout/materials.json`);
     const color = new THREE.Color(...((d.color ?? [1, 1, 1]) as [number, number, number]));
@@ -95,13 +98,13 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light?.probe, d.translucent ?? 0, name === 'deck');
+    patch(m, light?.probe, d.translucent ?? 0, name === 'deck', leaf);
     return m;
   }
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number, boards: boolean): void {
+function patch(m: THREE.MeshStandardMaterial, probe: BakedLight['probe'], translucent: number, boards: boolean, leaf?: LeafLight | 'indoors'): void {
   const baked = m.lightMap !== null;
   m.onBeforeCompile = (s) => {
     s.uniforms.shadowCentre = SHADOW_CENTRE;
@@ -137,6 +140,19 @@ ${probe ? `
           vec3 inRoom = vProbeWorld + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - (probeMin + probeMax) * 0.5;
           vec4 envMapColor = textureLod( envMap, envMapRotation * normalize(inRoom), roughnessToMip( roughness ) );`));
     }
+    if (leaf) {
+      // Same as with the baked light: the forest's green in the window counts for less.
+      f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance = mix(vec3(dot(iblIrradiance, vec3(0.3, 0.6, 0.1))) * vec3(1.05, 1.0, 0.92), iblIrradiance, 0.3);');
+    }
+    if (leaf && leaf !== 'indoors') {
+      s.uniforms.leafSide = { value: new THREE.Vector2(leaf.z, leaf.out) };
+      s.uniforms.leafInner = { value: new THREE.Vector3(...leaf.inner) };
+      s.uniforms.leafOuter = { value: new THREE.Vector3(...leaf.outer) };
+      // The leaf is thinner than the shadow map can tell: keep the sun off its inner face by hand.
+      f = f.replace('#include <common>', '#include <common>\nuniform vec2 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;')
+        .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);')
+        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance += mix(leafInner, leafOuter, step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y));');
+    }
     if (translucent) {
       f = f.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
@@ -149,5 +165,5 @@ ${probe ? `
     }
     s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}-${boards}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}`;
 }

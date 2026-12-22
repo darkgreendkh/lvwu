@@ -1,3 +1,4 @@
+import type { Quality, Settings } from '../settings';
 import { VIEWS } from '../views';
 
 const CSS = `
@@ -8,6 +9,12 @@ const CSS = `
 #hud .veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #2b2a2799; pointer-events: auto; cursor: pointer; text-align: center; }
 #hud h1 { margin: 0; font-size: 30px; font-weight: 500; letter-spacing: .12em; }
 #hud .veil p { margin: 0; max-width: 34em; padding: 0 20px; }
+#hud .set { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 34px; padding: 10px 24px; cursor: default; }
+#hud .set > div { display: flex; align-items: center; gap: 10px; }
+#hud .set button { padding: 3px 14px; border: 1px solid #fff6; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
+#hud .set button[aria-pressed=true] { background: #f3e6cf; border-color: #f3e6cf; color: #2b2a27; }
+#hud .set :focus-visible { outline: 2px solid #ffc070; outline-offset: 2px; }
+#hud .set input { width: 130px; accent-color: #f3e6cf; cursor: pointer; }
 #hud .hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 2px 12px; border-radius: 6px; background: #2b2a2790; font-size: 13px; }
 #hud .hint:empty { display: none; }
 #hud .stats { position: absolute; left: 10px; top: 8px; font: 12px/1.5 Consolas, monospace; text-shadow: 0 1px 2px #000; white-space: pre; }
@@ -20,7 +27,8 @@ export class Hud {
   private readonly hint = document.createElement('div');
   private readonly stats = document.createElement('div');
 
-  constructor(onEnter: () => void) {
+  /** `settings` is changed in place, then `onChange` told. */
+  constructor(onEnter: () => void, settings: Settings, onChange: (what: keyof Settings) => void) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.append(style);
@@ -34,10 +42,25 @@ export class Hud {
     this.hint.className = 'hint';
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
     this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p>
-      <p>WASD 走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>`;
+      <p>WASD 走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>
+      <div class="set"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div><div><label for="volume">音量</label><input id="volume" type="range" min="0" max="100" step="5"></div></div>`;
+    this.wireSettings(settings, onChange);
     this.veil.addEventListener('click', onEnter);
     root.append(this.dot, this.prompt, this.hint, this.stats, this.veil);
     document.body.append(root);
+  }
+
+  private wireSettings(settings: Settings, onChange: (what: keyof Settings) => void): void {
+    const set = this.veil.querySelector<HTMLElement>('.set')!;
+    // The rest of the page enters the scene on a click; this row does not.
+    set.addEventListener('click', (e) => e.stopPropagation());
+    const buttons = [...set.querySelectorAll('button')];
+    const show = (): void => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === settings.quality)));
+    for (const b of buttons) b.addEventListener('click', () => { settings.quality = b.dataset.q as Quality; show(); onChange('quality'); });
+    const volume = set.querySelector('input')!;
+    volume.value = String(Math.round(settings.volume * 100));
+    volume.addEventListener('input', () => { settings.volume = Number(volume.value) / 100; onChange('volume'); });
+    show();
   }
 
   setPrompt(text: string | null): void {

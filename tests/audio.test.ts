@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error Node's types are not installed; only this test reads files.
+import { existsSync, readFileSync } from 'node:fs';
+import { Footsteps } from '../src/audio/Footsteps';
+import { levelsAt, surfaceAt } from '../src/audio/soundscape';
+import { groundHeight } from '../src/layout/grounds';
+import { loadSettings, saveSettings } from '../src/settings';
+import { makeWorld } from './helpers';
+
+const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+const onGround = (x: number, z: number): THREE.Vector3 => at(x, groundHeight(x, z), z);
+
+describe('what one hears', () => {
+  it('sounds like the floor underfoot', () => {
+    expect(surfaceAt(at(0, 0.3, 0)).surface).toBe('wood');
+    expect(surfaceAt(at(1.6, 3.3, -2)).surface).toBe('stone');
+    expect(surfaceAt(at(0, 6.3, 2)).surface).toBe('wood');
+    expect(surfaceAt(at(0, 0.3, 6)).surface).toBe('wood');
+    expect(surfaceAt(at(3, -0.55, 20)).surface).toBe('wood');
+    expect(surfaceAt(onGround(1.5, 10.6)).surface).toBe('gravel');
+    expect(surfaceAt(onGround(-9, 9)).surface).toBe('grass');
+    expect(surfaceAt(onGround(-35, 25)).surface).toBe('earth');
+    expect(surfaceAt(at(-3.3, 0.32, 0), [{ x: -3.3, y: 0.3, z: -0.1, w: 3.4, d: 2.6 }]).soft).toBe(true);
+  });
+
+  it('lets the outdoors in through open doors only', () => {
+    const slider = (open: number) => [{ x: 0, y: 0.3, z: 3.9, open }];
+    const shut = levelsAt(at(0, 0.3, 1), slider(0)); const open = levelsAt(at(0, 0.3, 1), slider(1));
+    expect(levelsAt(at(0, 0.3, 6), slider(0)).outside).toBe(1);
+    expect(shut.outside).toBeLessThan(0.15);
+    expect(open.outside).toBeGreaterThan(shut.outside + 0.2);
+    expect(levelsAt(at(-3, 3.3, 0), slider(1)).outside).toBeLessThan(open.outside);
+    // The lake is heard at the jetty, not in the woods.
+    expect(levelsAt(at(3, -0.55, 18), []).water).toBeGreaterThan(levelsAt(onGround(-35, 25), []).water + 0.2);
+  });
+
+  it('steps in time with walking, and not when standing, sliding through a jump or sitting', () => {
+    let n = 0;
+    const steps = new Footsteps(() => n++);
+    const p = at(0, 0, 0);
+    const go = (speed: number, seconds: number): number => { n = 0; for (let t = 0; t < seconds; t += 1 / 60) { p.x += speed / 60; steps.update(1 / 60, p, true); } return n; };
+    expect(go(0, 2)).toBe(0);
+    expect(go(1.5, 10)).toBeGreaterThanOrEqual(17);
+    expect(go(1.5, 10)).toBeLessThanOrEqual(20);
+    expect(go(3.5, 10)).toBeGreaterThanOrEqual(26);
+    go(0, 1);
+    p.x += 40;
+    expect(go(0, 1)).toBe(0);
+  });
+
+  it('hears a door latch only when it really falls shut', async () => {
+    const w = await makeWorld(true);
+    const door = w.doors.find((d) => d.id === 'entry')!;
+    const heard: string[] = [];
+    door.onMove = (what) => heard.push(what);
+    w.start(0, 0.3, 0);
+    door.interact();
+    for (let i = 0; i < 90; i++) w.tick(0, false);
+    expect(heard).toEqual(['close', 'latch']);
+    door.interact();
+    for (let i = 0; i < 90; i++) w.tick(0, false);
+    // Someone in the doorway: it swings back.
+    w.start(door.threshold.x, 0.3, door.threshold.z);
+    door.interact();
+    for (let i = 0; i < 180; i++) w.tick(0, false);
+    expect(heard).toEqual(['close', 'latch', 'open', 'close']);
+    expect(door.isOpen).toBe(true);
+  });
+
+  it('has every recording it asks for, with its author named', () => {
+    const src = readFileSync('src/audio/Sound.ts', 'utf8') as string;
+    const credits = readFileSync('public/audio/CREDITS.md', 'utf8') as string;
+    const names = [...src.matchAll(/'((?:steps|sfx|birds|ambience)\/[\w-]+)'/g)].map((m) => m[1]);
+    expect(names.length).toBe(40);
+    for (const n of names) { expect(existsSync(`public/audio/${n}.m4a`), n).toBe(true); expect(credits).toContain(`${n}.m4a`); }
+  });
+});
+
+describe('settings', () => {
+  it('are remembered, and survive nonsense or forbidden storage', () => {
+    const kept = new Map<string, string>();
+    const store = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } });
+    saveSettings({ quality: 'medium', volume: 0.25 }, store);
+    expect(loadSettings(store)).toEqual({ quality: 'medium', volume: 0.25 });
+    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7}']) {
+      kept.set('lvwu.settings', bad);
+      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8 });
+    }
+    const forbidden = () => { throw new Error('SecurityError'); };
+    expect(loadSettings(forbidden).quality).toBe('high');
+    expect(() => saveSettings({ quality: 'high', volume: 1 }, forbidden)).not.toThrow();
+  });
+});

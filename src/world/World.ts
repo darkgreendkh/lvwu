@@ -18,10 +18,14 @@ import { groundCover } from '../outdoors/terrain';
 import { captureRooms, type Assets } from '../render/assets';
 import { buildMirror } from '../render/mirror';
 import { SHADOW_CENTRE } from '../render/shadows';
-import { exposureAt, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
+import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { QUALITY, type Quality } from '../settings';
+import { exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
 
 const HORIZON = 0xdfe9ee;
 const SHADOW_HALF = 26;
+/** The shadow box moves in steps of whole texels, at either map size. */
+const SHADOW_STEP = (SHADOW_HALF * 2) / 64;
 
 export interface SitHooks { sit(seat: SeatSpec): void; isSitting(): boolean }
 
@@ -46,6 +50,10 @@ export class World {
   /** Meshes of the furniture, and whether they cast shadows right now. */
   private indoors: THREE.Mesh[] = [];
   private casting = true;
+  private shown = '';
+  private mirror: Reflector | null = null;
+  /** The sun's shadow picture is out of date. Whoever draws it clears this. */
+  shadowsStale = true;
   /** Eye adaptation: how much brighter than daylight the picture is shown. */
   exposure = 1;
 
@@ -86,10 +94,11 @@ export class World {
     for (const d of this.doors) this.scene.add(d.object);
     this.interactables.push(...this.doors);
 
-    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), material('soft'));
     const end = jettySeat();
+    const cushion = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), material('soft')));
     cushion.position.set(end.position[0], end.position[1] - 0.03, end.position[2]);
-    cushion.castShadow = true;
+    cushion.children[0].castShadow = true;
+    items.set(end.id, cushion);
     this.scene.add(cushion);
     for (const s of house.seats) this.addSeat(s, items.get(s.id)!, hooks);
     this.addSeat(end, cushion, hooks);
@@ -98,7 +107,7 @@ export class World {
   /** Ids of the furniture the player can use: seats and lamps. */
   usable(): Set<string> {
     const house = expandHouse();
-    return new Set([...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp).map((f) => f.id)]);
+    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp).map((f) => f.id)]);
   }
 
   /** Swaps the whitebox for the finished models. Interactions and collisions stay as they are. */
@@ -110,7 +119,7 @@ export class World {
     this.sun.color.setRGB(...SUNLIGHT.color);
     this.sun.intensity = SUNLIGHT.intensity;
     const { models } = assets;
-    const nodes = [models.room, models.suite, models.terrace].flatMap((g) => [...g.children]);
+    const nodes = [models.room, models.suite, models.terrace, models.outside].flatMap((g) => [...g.children]);
     // Things to use keep an object each; all the rest already stands merged in the models.
     for (const [id, item] of this.items) {
       const node = nodes.find((n) => n.name === id);
@@ -146,16 +155,33 @@ export class World {
       disc.removeFromParent();
       const near = (): boolean => this.feet.y > 3 && this.feet.y < 4 && this.feet.x > -0.3 && this.feet.x < 3.5 && this.feet.z < 0.7;
       const mirror = buildMirror(disc, near, () => [this.outdoors!.grass.group, this.outdoors!.water]);
+      this.mirror = mirror;
       this.scene.add(mirror);
       this.storeys.first.push(mirror);
     }
+  }
+
+  setQuality(q: Quality): void {
+    const { shadowMap, lake, mirror, grass } = QUALITY[q];
+    const { shadow } = this.sun;
+    if (shadow.mapSize.x !== shadowMap) {
+      shadow.mapSize.set(shadowMap, shadowMap);
+      shadow.map?.dispose();
+      shadow.map = null;
+      // Coarser texels need more clearance, and the same softness in metres.
+      shadow.normalBias = 0.018 * (4096 / shadowMap);
+      shadow.radius = 2.5 * (shadowMap / 4096);
+    }
+    this.mirror?.getRenderTarget().setSize(mirror, mirror);
+    this.outdoors?.setQuality(lake, grass);
+    this.shadowsStale = true;
   }
 
   private readonly doorShut = (id: string): boolean => this.doors.some((d) => d.id === id && d.shut);
 
   /** From the corridor and the bathroom the lake shows only through the doors to the south rooms. Drawing it costs a second view. */
   private lakeHidden(feet: THREE.Vector3): boolean {
-    if (insideness(feet) < 0.9 || feet.y < 3.2 || feet.y > 4.6) return false;
+    if (Math.abs(feet.x) > 5.75 || Math.abs(feet.z) > 3.75 || feet.y < 3.2 || feet.y > 4.6) return false;
     const room = roomAt(feet.x, feet.y, feet.z);
     return room === 'bath' && this.doorShut('bath') || (room === 'bath' || room === 'landing') && this.doorShut('study') && this.doorShut('bedroom');
   }
@@ -188,7 +214,8 @@ export class World {
       const inside = insideness(feet);
       // Eyes open a little under the trees too.
       const shade = feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
-      const target = THREE.MathUtils.lerp(EXPOSURE.outside * (1 + 0.9 * shade), exposureAt(feet, camera ? camera.getWorldDirection(this.gaze).z : 1), inside);
+      const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
+      const target = THREE.MathUtils.lerp(EXPOSURE.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0)), exposureAt(feet, south), inside);
       this.exposure = dt === 0 ? target : this.exposure * Math.pow(target / this.exposure, 1 - Math.exp(-dt / EXPOSURE.seconds));
       const reflections = inside > 0.5 && this.reflections ? this.reflections[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
@@ -197,15 +224,21 @@ export class World {
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet) : { ground: true, first: true, roof: true };
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
+    const shown = `${seen.ground}${seen.first}${seen.roof}`;
+    const was = this.casting;
     const cast = !camera || !farFromHouse(feet);
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet);
-    this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null);
-    for (const d of this.doors) d.update(dt, feet);
+    const resorted = this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null) ?? false;
+    let moving = false;
+    for (const d of this.doors) { const t = d.openness; d.update(dt, feet); moving ||= d.openness !== t; }
     // The shadow box follows in whole texels, so edges do not crawl.
-    const step = (SHADOW_HALF * 2) / 4096 * 64;
+    const step = SHADOW_STEP;
     const t = this.sun.target.position.set(Math.round(feet.x / step) * step, Math.round(feet.y / step) * step, Math.round(feet.z / step) * step);
     this.sun.position.copy(t).addScaledVector(this.toSun, 60);
+    // Plants throw still shadows, so the map only needs drawing when something in it has changed.
+    if (resorted || cast !== was || moving || !t.equals(SHADOW_CENTRE.value) || shown !== this.shown) this.shadowsStale = true;
+    this.shown = shown;
     SHADOW_CENTRE.value.copy(t);
   }
 }

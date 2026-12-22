@@ -17,7 +17,9 @@ export class Door implements Interactable {
   private readonly toggle: Toggle;
   private readonly barrier: DoorShut;
   private readonly leaves: Leaf[] = [];
-  private readonly threshold: THREE.Vector3;
+  readonly threshold: THREE.Vector3;
+  /** Hook for sound: setting off open or shut, and falling shut. */
+  onMove?: (what: 'open' | 'close' | 'latch', door: Door) => void;
 
   /** `makeLeaf` builds a panel of the given width and height, centred on x, standing on y = 0. */
   constructor(readonly spec: DoorSpec, physics: PhysicsWorld, makeLeaf: (width: number, height: number, glazed: boolean) => THREE.Object3D, open = false) {
@@ -73,11 +75,17 @@ export class Door implements Interactable {
   get isOpen(): boolean { return this.toggle.open; }
   /** Fully closed: nothing can be seen through the doorway. */
   get shut(): boolean { return !this.toggle.open && !this.toggle.moving; }
+  /** 0 shut .. 1 open. */
+  get openness(): number { return this.toggle.t; }
+  get moving(): boolean { return this.toggle.moving; }
   get id(): string { return this.spec.id; }
   get blocking(): boolean { return this.barrier.blocking; }
 
   prompt(): string { return `${this.toggle.open ? '关上' : '打开'}${this.spec.name}`; }
-  interact(): void { this.toggle.toggle(); }
+  interact(): void {
+    this.toggle.toggle();
+    this.onMove?.(this.toggle.open ? 'open' : 'close', this);
+  }
 
   update(dt: number, feet: THREE.Vector3): void {
     const occupied = inDoorClearance(feet, this.threshold, this.spec.height);
@@ -86,6 +94,7 @@ export class Door implements Interactable {
     this.barrier.bounce(this.toggle, occupied);
     this.barrier.sync(!this.toggle.open && !this.toggle.moving, occupied);
     if (this.toggle.t !== was) this.pose();
+    if (was > 0 && this.toggle.t === 0) this.onMove?.('latch', this);
   }
 
   private pose(): void {

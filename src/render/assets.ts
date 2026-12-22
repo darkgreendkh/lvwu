@@ -5,13 +5,18 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import type { OutdoorAssets } from '../outdoors/Outdoors';
 import { ROOMS, type RoomId } from '../world/rooms';
 import { mergeStatic } from './merge';
-import { Surfaces, type BakedLight } from './surfaces';
+import { Surfaces, type BakedLight, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
 const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
 const PLAIN = ['glass', 'doors', 'green'] as const;
 type Group = (typeof GROUPS)[number];
 export type ModelName = Group | (typeof PLAIN)[number];
+/** Light on the two outside doors, indoors and out, matched by eye to the baked walls beside them. */
+const LEAF: Record<string, LeafLight> = {
+  entry: { z: -3.87, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44] },
+  terrace: { z: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
+};
 /** Which room's reflections a door shows. */
 const DOOR_ROOM: Record<string, RoomId> = { bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
 
@@ -102,7 +107,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       let m = cache.get(key);
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined } : undefined;
-        cache.set(key, m = surfaces.make(name, light));
+        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
         // A slider's panes look out on the lake too; World switches theirs.
         if (room && !(n === 'doors' && name === 'glass')) result.reflecting[room].push(m);
       }

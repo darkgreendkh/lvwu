@@ -40,6 +40,13 @@ export function insideness(p: THREE.Vector3): number {
   return THREE.MathUtils.smoothstep(d, -0.4, 1.2);
 }
 
+/** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`. */
+export function facingShade(p: THREE.Vector3, south: number): number {
+  if (p.y > 2 || p.z > -3) return 0;
+  const { smoothstep } = THREE.MathUtils;
+  return (1 - smoothstep(-p.z, 7, 11)) * (1 - smoothstep(Math.abs(p.x), 5.5, 8)) * smoothstep(south, -0.1, 0.7);
+}
+
 /** `south`: how far the eyes look south, -1..1. */
 export function exposureAt(p: THREE.Vector3, south: number): number {
   const r = ROOMS[roomAt(p.x, p.y, p.z)];
@@ -77,14 +84,19 @@ const GAPS = ((): Record<RoomId, Gap[]> => {
   return gaps;
 })();
 
-/** The openings through which the ground outside can be seen, or null where that could be from anywhere (outdoors, on the stairs, by an open door). */
+/** Behind an open door upstairs, or on the way up there. Which of them really show is not worth reckoning. */
+const UPSTAIRS: Gap[] = [...GAPS.bed, ...GAPS.bath, ...GAPS.study, ...GAPS.landing];
+const BOTH: Gap[] = [...GAPS.hall, ...UPSTAIRS];
+
+/** The openings through which the ground outside can be seen, or null where that could be from anywhere (outdoors, up by the terrace). */
 export function gapsInSight(p: THREE.Vector3, shut: (door: string) => boolean): Gap[] | null {
   if (Math.abs(p.x) > 5.75 || Math.abs(p.z) > 3.75 || p.y < 0.2) return null;
   if (p.y < 0.6) return GAPS.hall;
-  if (p.y < 3.2 || p.y > 3.6) return null;
+  if (p.y < 3.2) return BOTH;
+  if (p.y > 3.6) return null;
   const id = roomAt(p.x, p.y, p.z);
-  if (id !== 'landing') return shut(id === 'bed' ? 'bedroom' : id) ? GAPS[id] : null;
-  if (!shut('bath') || !shut('study') || !shut('bedroom')) return null;
+  if (id !== 'landing') return shut(id === 'bed' ? 'bedroom' : id) ? GAPS[id] : UPSTAIRS;
+  if (!shut('bath') || !shut('study') || !shut('bedroom')) return UPSTAIRS;
   // The stair window hides behind the bathroom wall until one comes near the stairs.
   return p.x > 1 ? GAPS.landing : [];
 }
@@ -102,5 +114,20 @@ export function gapsSee(gaps: Gap[], ex: number, ez: number, x: number, z: numbe
     // Half a metre to spare, as lists are only renewed after such a step.
     const spare = 0.5 + r * t;
     return along > -spare && along < long + spare;
+  });
+}
+
+/** Whether, for somebody standing outside on the ground, the house hides a low round thing of radius r at (x, z): the line to it meets a wall away from any window. */
+export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number): boolean {
+  if (eye.y > 2) return false;
+  const e = [eye.x, eye.z]; const p = [x, z]; const half = [6, 4];
+  return [0, 1].some((a) => {
+    const side = Math.sign(e[a]); const wall = side * half[a]; const b = 1 - a;
+    // Outside this wall, and the thing wholly behind it.
+    if (side * (e[a] - wall) < 0.3 || side * (wall - p[a]) < r) return false;
+    const t = (wall - e[a]) / (p[a] - e[a]);
+    // As in gapsSee: half a metre to spare.
+    if (Math.abs(e[b] + (p[b] - e[b]) * t) > half[b] - 0.5 - r * t) return false;
+    return !gapsSee(GAPS.hall.filter((g) => Math.abs(g[a] - g[a + 2]) < 0.01 && g[a] * side > 0), eye.x, eye.z, x, z, r);
   });
 }

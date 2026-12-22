@@ -7,7 +7,7 @@ const CENTER = new THREE.Vector2(0, 0);
 
 interface SavedEmissive {
   material: THREE.MeshStandardMaterial;
-  color: number;
+  color: THREE.Color;
   intensity: number;
 }
 
@@ -17,6 +17,9 @@ export class InteractionSystem {
   private readonly saved: SavedEmissive[] = [];
   private current: Interactable | null = null;
   private lastPrompt: string | null | undefined = undefined;
+
+  /** How far the eyes have opened: the highlight is dimmed by as much, so it looks alike in sun and in dark rooms. */
+  exposure = 1;
 
   constructor(
     private readonly hud: { setPrompt(text: string | null): void },
@@ -114,11 +117,11 @@ export class InteractionSystem {
         if (pm.isMeshStandardMaterial) {
           this.saved.push({
             material: pm,
-            color: pm.emissive.getHex(),
+            color: pm.emissive.clone(),
             intensity: pm.emissiveIntensity,
           });
           pm.emissive.setHex(INTERACT.highlightColor);
-          pm.emissiveIntensity = INTERACT.highlightIntensity;
+          pm.emissiveIntensity = INTERACT.highlightIntensity / this.exposure;
         }
       }
     });
@@ -127,7 +130,7 @@ export class InteractionSystem {
   private restoreHighlight(): void {
     for (let i = 0; i < this.saved.length; i++) {
       const s = this.saved[i];
-      s.material.emissive.setHex(s.color);
+      s.material.emissive.copy(s.color);
       s.material.emissiveIntensity = s.intensity;
     }
     this.saved.length = 0;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { expandHouse } from '../src/layout/house';
 import { VIEWS } from '../src/views';
-import { ROOMS, exposureAt, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
+import { ROOMS, behindHouse, exposureAt, facingShade, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
 
 const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const spot = (id: string): THREE.Vector3 => at(...VIEWS.find((v) => v.id === id)!.feet);
@@ -13,7 +13,8 @@ describe('rooms', () => {
     expect(ids).toEqual({ living: 'hall', kitchen: 'hall', bedroom: 'bed', study: 'study', bath: 'bath' });
     expect(roomAt(2, 3.3, 0)).toBe('landing');
     for (const f of expandHouse().furniture) {
-      if (f.level === 'f3') continue;
+      // The terrace and the deck are outdoors.
+      if (f.level === 'f3' || f.base[2] > 4) continue;
       const r = ROOMS[roomAt(f.base[0], f.base[1], f.base[2])];
       expect(f.base[0] >= r.min.x && f.base[0] <= r.max.x && f.base[2] >= r.min.z && f.base[2] <= r.max.z, f.id).toBe(true);
     }
@@ -45,7 +46,11 @@ describe('rooms', () => {
   it('reckons what of the ground shows through the windows', () => {
     const shut = (): boolean => true;
     expect(gapsInSight(at(0, 0, 10), shut)).toBeNull();
-    expect(gapsInSight(at(1.5, 3.3, -1.5), () => false)).toBeNull();
+    expect(gapsInSight(at(4, 7, 0), shut)).toBeNull();
+    // An open door shows other rooms' windows as well.
+    const open = gapsInSight(at(1.5, 3.3, -1.5), () => false)!;
+    expect(open.length).toBeGreaterThan(gapsInSight(at(1.5, 3.3, -1.5), shut)!.length);
+    expect(gapsSee(open, 1.5, -1.5, 1.5, 14, 0.5)).toBe(true);
     expect(gapsInSight(at(0.2, 3.3, 0), shut)).toEqual([]);
     const bath = gapsInSight(at(1.5, 3.3, -1.5), shut)!;
     expect(bath).toHaveLength(1);
@@ -57,5 +62,21 @@ describe('rooms', () => {
     expect(hall).toHaveLength(7);
     expect(gapsSee(hall, 0, 0, 0, 12, 0.5)).toBe(true);
     expect(gapsSee(hall, 0, 0, 14, -12, 0.5)).toBe(false);
+  });
+
+  it('hides the grass behind the house, but not what shows through its windows', () => {
+    const north = at(-3.5, 0, -8);
+    expect(behindHouse(north, -3.5, 10, 0.5)).toBe(true);
+    expect(behindHouse(north, -3.5, -5, 0.5)).toBe(false);
+    expect(behindHouse(north, -14, 10, 0.5)).toBe(false);
+    // Through the kitchen window and out at the lake side.
+    expect(behindHouse(at(1.5, 0, -8), 1.5, 10, 0.5)).toBe(false);
+    expect(behindHouse(at(0, 6.3, 0), 0, 10, 0.5)).toBe(false);
+  });
+
+  it('opens the eyes before the shaded front door only', () => {
+    expect(facingShade(at(-1.1, 0, -6.6), 1)).toBeGreaterThan(0.9);
+    expect(facingShade(at(-1.1, 0, -6.6), -1)).toBe(0);
+    expect(facingShade(at(0, 0, 12), 1)).toBe(0);
   });
 });

@@ -448,15 +448,17 @@ def build():
     fixed['landing'] += stairs('f2')
     fixed['bed'].append(chimney[0])
     import upstairs
-    for room, parts in upstairs.hangings().items(): fixed[room] += flat(parts)
+    import things
+    for more in (upstairs.hangings(), things.upstairs_things()):
+        for room, parts in more.items(): fixed[room] += flat(parts)
     rooms = []
     for r in ROOMS:
         rooms += [upper[r], join(f'fixed-{r}', flat(fixed[r]))]
         for o in rooms[-2:]: o['room'] = r
     return {
         'shell-f1': [f1],
-        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains()]))],
+        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains(), things.hall()]))],
         'upper': rooms,
-        'outside': [rest, join('fixed-rest', flat([frames(False), chimney[1:], rail_parts, facade()])), join('deck', deck())],
+        'outside': [rest, join('fixed-rest', flat([frames(False), chimney[1:], rail_parts, facade()])), join('deck', deck()), *things.yard()],
         'glass': [glass(), rail_glass],
     }

@@ -97,6 +97,9 @@
     { "id": "chair-s2", "type": "chair", "level": "f1", "pos": [3.0, 2.45], "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
     { "id": "chair-s3", "type": "chair", "level": "f1", "pos": [3.7, 2.45], "size": [0.48, 0.85, 0.5], "seat": { "h": 0.46, "stand": [0, 0.6] } },
 
+    { "id": "deck-pot-w", "type": "planter", "level": "f1", "pos": [-5.1, 4.5], "size": [0.44, 0.42, 0.44] },
+    { "id": "deck-pot-e", "type": "planter", "level": "f1", "pos": [5.1, 4.5], "size": [0.44, 0.42, 0.44] },
+
     { "id": "rug-bed", "type": "rug", "level": "f2", "pos": [-3.4, -1.2], "size": [2.8, 0.02, 1.8], "solid": false },
     { "id": "bed", "type": "bed", "level": "f2", "pos": [-3.4, -2.65], "rot": 180, "size": [1.8, 0.55, 2.15] },
     { "id": "nightstand-w", "type": "cabinet", "level": "f2", "pos": [-4.6, -3.5], "rot": 180, "size": [0.5, 0.5, 0.4] },

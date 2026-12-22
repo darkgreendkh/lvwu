@@ -10,6 +10,12 @@ import { World } from './world/World';
 import { loadAssets } from './render/assets';
 import { installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
+import { Footsteps } from './audio/Footsteps';
+import { Sound, type Cue } from './audio/Sound';
+import { levelsAt, surfaceAt } from './audio/soundscape';
+import { expandHouse } from './layout/house';
+import { QUALITY, loadSettings, saveSettings } from './settings';
+import { Lamp } from './world/Lamp';
 
 const rad = THREE.MathUtils.degToRad;
 
@@ -24,17 +30,44 @@ async function start(): Promise<void> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  const settings = loadSettings();
+  const asked = params.get('quality');
+  if (asked === 'high' || asked === 'medium') settings.quality = asked;
+  const sharpness = (): number => Math.min(devicePixelRatio, QUALITY[settings.quality].pixelRatio);
+  renderer.setPixelRatio(sharpness());
 
   const camera = new THREE.PerspectiveCamera(PLAYER.fovDeg, 1, 0.05, 1200);
   const physics = new PhysicsWorld();
   const player = new PlayerController(camera);
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
   const input = new Input(canvas);
-  const hud = new Hud(() => input.requestLock());
-  const interaction = new InteractionSystem(hud);
+  const sound = new Sound(settings.volume);
+  const hud = new Hud(() => { sound.unlock(); input.requestLock(); }, settings, (what) => {
+    if (what === 'volume') sound.setVolume(settings.volume);
+    else { renderer.setPixelRatio(sharpness()); world.setQuality(settings.quality); }
+    saveSettings(settings);
+  });
+  const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
+  for (const d of world.doors) {
+    const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
+    d.onMove = (what) => {
+      if (d.spec.type === 'slider') { if (what !== 'latch') sound.play('slide', { at }); }
+      else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', { at });
+    };
+  }
+  player.onSitChange = ({ sitting, seatId }) => {
+    const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
+    sound.play(cue, { gain: sitting ? 1 : 0.6 });
+  };
+  const rugs = [
+    ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
+    // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
+    { x: 3.1, y: 3.3, z: 2.45, w: 2.3, d: 1.5 }, { x: 2.6, y: 3.3, z: 0.06, w: 3.4, d: 0.72 },
+  ];
+  const steps = new Footsteps((weight) => { const { surface, soft } = surfaceAt(player.position, rugs); sound.step(surface, soft, weight); });
   input.onLockChange((on) => {
     hud.setPaused(!on);
+    sound.setPaused(!on);
     hud.setHint(on && input.dragLook ? '这个浏览器不能锁定鼠标：按住左键拖动转视角，Esc 暂停' : null);
   });
 
@@ -76,6 +109,8 @@ async function start(): Promise<void> {
       installToneMapping(renderer);
       installSoftShadows();
       world.dress(assets, renderer);
+      world.setQuality(settings.quality);
+      renderer.shadowMap.autoUpdate = false;
     } catch (err) {
       console.error(err);
       hud.setHint('精装素材缺失或损坏，先显示白模。运行 npm run assets 可重新生成');
@@ -102,6 +137,7 @@ async function start(): Promise<void> {
 
   renderer.info.autoReset = false;
   let first = true;
+  const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace'].includes(d.id));
   const frame = (dt: number): void => {
     // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
     renderer.info.reset();
@@ -117,9 +153,13 @@ async function start(): Promise<void> {
       player.update(dt, input.moveInput(), input.consumeMouseDelta(), active);
       world.update(dt, player.position, camera);
       physics.step(dt);
+      if (!player.sitting) steps.update(dt, player.position, player.onGround);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness }))), camera);
+      interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
     renderer.toneMappingExposure = world.exposure;
+    if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
     renderer.render(world.scene, shot);
   };
 
@@ -141,7 +181,7 @@ async function start(): Promise<void> {
     const pixel = new Uint8Array(4);
     Object.assign(window, {
       __lvwu: {
-        player, world, camera, go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
+        player, world, camera, sound, go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
         /** Moves the fixed camera of a `?view=` page without reloading. */
         look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
         /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
@@ -155,7 +195,7 @@ async function start(): Promise<void> {
           };
           run(5);
           const ms = run(n);
-          renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+          renderer.setPixelRatio(sharpness());
           resize();
           return ms;
         },

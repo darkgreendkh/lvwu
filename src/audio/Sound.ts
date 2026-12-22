@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import { glide, rampTo } from './ramp';
+import type { Levels, Surface } from './soundscape';
+
+const POOLS = {
+  wood: ['steps/wood-1', 'steps/wood-2', 'steps/wood-3', 'steps/wood-4'],
+  stone: ['steps/stone-1', 'steps/stone-2', 'steps/stone-3', 'steps/stone-4'],
+  gravel: ['steps/gravel-1', 'steps/gravel-2', 'steps/gravel-3', 'steps/gravel-4'],
+  grass: ['steps/grass-1', 'steps/grass-2', 'steps/grass-3', 'steps/grass-4'],
+  earth: ['steps/earth-1', 'steps/earth-2', 'steps/earth-3', 'steps/earth-4'],
+  doorOpen: ['sfx/door-open-1', 'sfx/door-open-2'],
+  doorClose: ['sfx/door-close'],
+  slide: ['sfx/glass-door'],
+  switch: ['sfx/switch-1', 'sfx/switch-2'],
+  chair: ['sfx/chair'],
+  cloth: ['sfx/cloth-1', 'sfx/cloth-2'],
+  cushion: ['sfx/pillow'],
+  woodBird: ['birds/bird-1', 'birds/bird-2', 'birds/bird-3', 'birds/bird-4'],
+  sparrow: ['birds/sparrow-1', 'birds/sparrow-2', 'birds/sparrow-3'],
+} satisfies Record<string, string[]>;
+export type Cue = keyof typeof POOLS;
+
+const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', water: 'ambience/seaside-waves' } as const;
+/** Every file is brought to the same loudness first, then to these. */
+const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, water: 0.42 };
+const CUE_GAIN: Record<Cue, number> = {
+  wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3,
+  doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, woodBird: 0.3, sparrow: 0.2,
+};
+const LOOP_RMS = 0.1;
+const CUE_PEAK = 0.8;
+const MASTER = 0.9;
+const PAUSED = 0.35;
+/** Seconds between bird calls. */
+const CALLS: [number, number] = [2.2, 8];
+const OPEN_AIR = 18000;
+const MUFFLED = 700;
+
+const url = (name: string): string => `${import.meta.env.BASE_URL}audio/${name}.m4a`;
+
+/**
+ * All sound of the place. Silent until `unlock()` (browsers want a click first), and silent for good about any file
+ * that will not load. Outdoor sounds share one filter that closes as the player goes indoors.
+ */
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private outside!: BiquadFilterNode;
+  private readonly loops = new Map<keyof typeof LOOPS, GainNode>();
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly files = new Map<string, Promise<ArrayBuffer | null>>();
+  private readonly lastPick = new Map<Cue, number>();
+  private paused = true;
+  private hidden = false;
+  private volume: number;
+  private nextCall = 0;
+  private birds = 0;
+  private suspend: ReturnType<typeof setTimeout> | undefined;
+  private readonly ear = new THREE.Vector3();
+
+  constructor(volume = 1) {
+    this.volume = volume;
+    for (const name of [...Object.values(LOOPS), ...Object.values(POOLS).flat()]) this.files.set(name, fetchBytes(url(name)));
+    document.addEventListener('visibilitychange', () => this.hide(document.visibilityState === 'hidden'));
+  }
+
+  /** Call from a click or key press. */
+  unlock(): void {
+    if (this.ctx) { if (!this.hidden) void this.ctx.resume().catch(() => {}); return; }
+    let ctx: AudioContext;
+    try { ctx = new AudioContext(); } catch (err) { console.warn('Audio unavailable:', err); return; }
+    this.ctx = ctx;
+    const limiter = new DynamicsCompressorNode(ctx, { threshold: -8, knee: 8, ratio: 8, attack: 0.005, release: 0.3 });
+    const rumble = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 40, Q: 0.7 });
+    this.master = new GainNode(ctx, { gain: 0 });
+    this.master.connect(rumble).connect(limiter).connect(ctx.destination);
+    this.outside = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_AIR, Q: 0.3 });
+    this.outside.connect(this.master);
+    for (const key of Object.keys(LOOPS) as (keyof typeof LOOPS)[]) {
+      const gain = new GainNode(ctx, { gain: 0 });
+      gain.connect(this.outside);
+      this.loops.set(key, gain);
+    }
+    this.nextCall = ctx.currentTime + 3;
+    void this.decode(ctx);
+    this.level(2.5);
+  }
+
+  private async decode(ctx: AudioContext): Promise<void> {
+    await Promise.all([...this.files].map(async ([name, file]) => {
+      const bytes = await file;
+      if (!bytes) return;
+      try {
+        const buffer = await ctx.decodeAudioData(bytes);
+        const key = (Object.keys(LOOPS) as (keyof typeof LOOPS)[]).find((k) => LOOPS[k] === name);
+        even(buffer, key !== undefined);
+        this.buffers.set(name, buffer);
+        if (key) {
+          const src = new AudioBufferSourceNode(ctx, { buffer, loop: true });
+          src.connect(this.loops.get(key)!);
+          src.start(0, Math.random() * buffer.duration);
+        }
+      } catch (err) { console.warn(`Sound ${name} could not be read:`, err); }
+    }));
+    this.files.clear();
+  }
+
+  setVolume(v: number): void { this.volume = v; this.level(0.1); }
+  setPaused(paused: boolean): void { this.paused = paused; this.level(0.8); }
+
+  private hide(hidden: boolean): void {
+    this.hidden = hidden;
+    if (!this.ctx) return;
+    clearTimeout(this.suspend);
+    if (hidden) this.suspend = setTimeout(() => void this.ctx?.suspend().catch(() => {}), 1200);
+    else void this.ctx.resume().catch(() => {});
+    this.level(1);
+  }
+
+  private level(seconds: number): void {
+    if (!this.ctx) return;
+    // The slider follows the ear: half way sounds half as loud.
+    rampTo(this.master.gain, this.hidden ? 0 : MASTER * this.volume ** 2 * (this.paused ? PAUSED : 1), seconds, this.ctx.currentTime);
+  }
+
+  /** Follows the player. `camera` is where the ears are. */
+  update(levels: Levels, camera: THREE.Camera): void {
+    const { ctx } = this;
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    for (const [key, gain] of this.loops) glide(gain.gain, LOOP_GAIN[key] * levels[key], now, 0.25);
+    glide(this.outside.frequency, MUFFLED * (OPEN_AIR / MUFFLED) ** THREE.MathUtils.clamp((levels.outside - 0.1) / 0.9, 0, 1), now, 0.25);
+    this.birds = levels.birds;
+    const e = camera.matrixWorld.elements;
+    this.ear.setFromMatrixPosition(camera.matrixWorld);
+    const l = ctx.listener;
+    l.positionX.value = e[12]; l.positionY.value = e[13]; l.positionZ.value = e[14];
+    l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10];
+    l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6];
+    if (this.paused || now < this.nextCall) return;
+    this.nextCall = now + CALLS[0] + Math.random() * (CALLS[1] - CALLS[0]);
+    this.call();
+  }
+
+  /** One bird somewhere in the trees around. */
+  private call(): void {
+    const a = Math.random() * Math.PI * 2; const r = 9 + Math.random() * 22;
+    const at = new THREE.Vector3(this.ear.x + Math.cos(a) * r, this.ear.y + 3 + Math.random() * 6, this.ear.z + Math.sin(a) * r);
+    this.play(Math.random() < 0.7 ? 'woodBird' : 'sparrow', { at, gain: this.birds * (0.6 + Math.random() * 0.4), outdoors: true });
+  }
+
+  step(surface: Surface, soft: boolean, weight: number): void {
+    this.play(surface, { gain: weight * (soft ? 0.45 : 1), dull: soft ? 1400 : undefined });
+  }
+
+  play(cue: Cue, o: { at?: THREE.Vector3Like; gain?: number; dull?: number; outdoors?: boolean } = {}): void {
+    const { ctx } = this;
+    if (!ctx || ctx.state !== 'running' || this.hidden) return;
+    const pool = POOLS[cue];
+    // Never the same take twice running.
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && i === this.lastPick.get(cue)) i = (i + 1) % pool.length;
+    this.lastPick.set(cue, i);
+    const buffer = this.buffers.get(pool[i]);
+    if (!buffer) return;
+    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: 0.95 + Math.random() * 0.1 });
+    const gain = new GainNode(ctx, { gain: CUE_GAIN[cue] * (o.gain ?? 1) * (0.88 + Math.random() * 0.24) });
+    const chain: AudioNode[] = [src, gain];
+    if (o.dull) chain.push(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: o.dull }));
+    if (o.at) chain.push(new PannerNode(ctx, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: o.outdoors ? 12 : 1.5, rolloffFactor: 1, positionX: o.at.x, positionY: o.at.y, positionZ: o.at.z }));
+    chain.push(o.outdoors ? this.outside : this.master);
+    chain.reduce((a, b) => a.connect(b));
+    src.onended = () => chain[chain.length - 2].disconnect();
+    src.start();
+  }
+
+  /** What is loaded and how loud it is, for the debug page. */
+  info(): { state: string; loaded: number; master: number; cutoff: number; loops: Record<string, number> } {
+    return {
+      state: this.ctx?.state ?? 'locked', loaded: this.buffers.size, master: this.ctx ? this.master.gain.value : 0, cutoff: this.ctx ? this.outside.frequency.value : 0,
+      loops: Object.fromEntries([...this.loops].map(([k, g]) => [k, g.gain.value])),
+    };
+  }
+}
+
+/** Scales a recording to a common loudness: loops by their average, single sounds by their peak. */
+function even(buffer: AudioBuffer, loop: boolean): void {
+  let peak = 0; let sum = 0; let n = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) for (const v of buffer.getChannelData(c)) { peak = Math.max(peak, Math.abs(v)); sum += v * v; n++; }
+  if (peak === 0) return;
+  const k = loop ? Math.min(LOOP_RMS / Math.sqrt(sum / n), 1 / peak) : CUE_PEAK / peak;
+  for (let c = 0; c < buffer.numberOfChannels; c++) { const d = buffer.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; }
+}
+
+async function fetchBytes(file: string): Promise<ArrayBuffer | null> {
+  try {
+    const res = await fetch(file);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.arrayBuffer();
+  } catch (err) { console.warn(`Sound ${file} could not be loaded:`, err); return null; }
+}

@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
-import { gapsSee, type Gap } from '../world/rooms';
+import { behindHouse, gapsSee, type Gap } from '../world/rooms';
 import { groundCover } from './terrain';
 
 /** Tufts per level: patch size in metres, blades in it, bend steps, reach from the player, blade width factor. */
 const LEVELS = [
-  { size: 2, blades: 3900, steps: 3, from: 0, to: 8, width: 1 },
-  { size: 4, blades: 5200, steps: 2, from: 8, to: 20, width: 1.95 },
-  { size: 8, blades: 5400, steps: 1, from: 20, to: 44, width: 3.5 },
+  { size: 2, blades: 3900, steps: 3, from: 0, to: 6, width: 1 },
+  { size: 4, blades: 5200, steps: 2, from: 6, to: 14.5, width: 1.95 },
+  { size: 8, blades: 5400, steps: 1, from: 14.5, to: 44, width: 3.5 },
 ];
 const MAP = 512;
 /** Seen from upstairs even the nearest blades are far off. Turns the height of the feet into that extra distance. */
@@ -94,6 +94,8 @@ export class Grass {
   private readonly grows: (x: number, z: number, size: number) => boolean;
   /** 1 = full; the medium quality setting thins it. */
   density = 1;
+  /** Makes the lists anew at the next update, after `density` changed. */
+  refresh(): void { this.last.set(1e9, 0, 0); }
 
   constructor(private readonly u: OutdoorUniforms, noise: THREE.Texture, surfaces: Surfaces) {
     const maps = fieldMaps();
@@ -178,12 +180,15 @@ export class Grass {
         const up = eye.y * RISE;
         if (Math.hypot(Math.max(0, d - r), up) > spec.to + 1 || Math.hypot(d + r, up) < spec.from - 2.7) continue;
         if (Math.max(Math.abs(mx - cx), Math.abs(mz - cz)) > FIELD.size / 2 + r || !wedgeSees(wedge, mx, mz, r + 0.7) || !this.grows(x, z, spec.size)) continue;
-        if (gaps && !gapsSee(gaps, eye.x, eye.z, mx, mz, r + 0.7)) continue;
+        if (gaps ? !gapsSee(gaps, eye.x, eye.z, mx, mz, r + 0.7) : wedge.half < Math.PI && behindHouse(eye, mx, mz, r + 0.7)) continue;
         if (n >= cells.count) break;
         cells.setXY(n++, x, z);
       }
       cells.needsUpdate = true;
-      (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+      const { geometry } = mesh;
+      // Tufts lie in random order, so the first part of them is an even thinning.
+      geometry.setDrawRange(0, Math.floor((spec.blades * this.density) / 7) * 7 * (spec.steps * 2 - 1) * 3);
+      (geometry as THREE.InstancedBufferGeometry).instanceCount = n;
       mesh.visible = n > 0;
     }
     void this.u;

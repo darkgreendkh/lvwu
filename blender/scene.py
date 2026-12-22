@@ -22,7 +22,8 @@ def light(sky=True, sun=True):
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
     bpy.data.lights['Sun'].energy = SUN_STRENGTH if sun else 0.0
     # Lamps count once: with the sky.
-    if 'glow' in bpy.data.materials: bpy.data.materials['glow'].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
+    for m in bpy.data.materials:
+        if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
 
 
 def terrain():
@@ -43,12 +44,23 @@ def terrain():
     return [ground, water]
 
 
+def shut_doors():
+    """The outside doors stand closed while light is baked, or daylight lands on their jambs and looks like a leak."""
+    out = []
+    for d in HOUSE['doors']:
+        if d['id'] not in ('entry', 'terrace'): continue
+        (x, y, z), w, h = d['center'], d['width'], d['height']
+        out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
+        out[-1].name = f"shut-{d['id']}"
+    return out
+
+
 def assemble(what):
     out = {}
     MATS.setdefault('ground', {'tex': 'grass'})
     MATS.setdefault('water', {'color': [0.02, 0.035, 0.03], 'rough': 0.05})
     if 'house' in what:
-        import house; out.update(house.build())
+        import house; out.update(house.build()); shut_doors()
     if 'room' in what:
         import furniture; out.update(furniture.build())
     if 'suite' in what:

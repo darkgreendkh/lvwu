@@ -32,5 +32,11 @@ export const STILLS: View[] = [
   { id: 'vanity', name: '洗手台', feet: [1.5, 3.3, -1.5], yaw: 278, pitch: -14 },
   { id: 'landing', name: '走廊', feet: [0.2, 3.3, 0.06], yaw: 274, pitch: -8 },
   { id: 'worktop', name: '厨房台面', feet: [1.5, 0.3, -2.5], yaw: 335, pitch: -20 },
+  { id: 'entry', name: '门厅', feet: [-1.5, 0.3, -1.5], yaw: 8, pitch: -10 },
+  { id: 'porch', name: '门廊', feet: [-1.1, 0, -6.6], yaw: 180, pitch: -16 },
+  { id: 'ledge', name: '走廊搁板', feet: [2.0, 3.3, -0.25], yaw: 228, pitch: -6 },
+  { id: 'jetty-end', name: '栈桥尽头', feet: [3, -0.55, 20], yaw: 183, pitch: -30 },
+  { id: 'loungers', name: '躺椅', feet: [1.9, 6.3, 0.2], yaw: 142, pitch: -24 },
+  { id: 'deck-side', name: '平台西侧', feet: [-1.2, 0.3, 6.6], yaw: 62, pitch: -12 },
   { id: 'pergola', name: '棚架', feet: [-2.0, 6.3, 0.9], yaw: 32, pitch: -4 },
 ];

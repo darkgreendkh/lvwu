@@ -85,9 +85,21 @@ SHINE = {'drum': ('POINT', 0.09, 60, 0.0, 0), 'dome': ('POINT', 0.03, 24, 0.045,
          'sconce': ('POINT', 0.04, 9, 0.02, 0.09), 'bulb': ('POINT', 0.04, 9, 0.0, 0), 'arm': ('DISK', 0.035, 8, -0.09, ARM + 0.02)}
 
 
+# The lamps that stand or hang as furniture, by item: watts, radius, height above the item's foot, and x and z beside it.
+STANDING = {'floor-lamp': (40, 0.03, 1.46, ((0, 0),)), 'dining-pendant': (45 / 3, 0.02, 0.095, ((-0.28, 0), (0, 0), (0.28, 0))), 'bed-lamp': (18, 0.025, 0.325, ((0, 0),)), 'desk-lamp': (18, 0.02, 0.375, ((0, -0.02),))}
+
+
 def shine(circuits):
     """Only these circuits give light: {id: (r, g, b)}."""
     for o in [o for o in bpy.data.objects if o.name.startswith('Lamp-')]: bpy.data.objects.remove(o, do_unlink=True)
+    for f in HOUSE['furniture']:
+        if f['id'] not in circuits or f['id'] not in STANDING: continue
+        watts, r, up, spots = STANDING[f['id']]
+        for k, (dx, dz) in enumerate(spots):
+            d = bpy.data.lights.new(f"Lamp-{f['id']}-{k}", 'POINT'); d.energy = watts; d.color = circuits[f['id']]; d.shadow_soft_size = r
+            o = bpy.data.objects.new(d.name, d); bpy.context.scene.collection.objects.link(o)
+            c, s = math.cos(f['rotY']), math.sin(f['rotY']); x, y, z = f['base']
+            o.location = V(x + dx * c + dz * s, y + up, z - dx * s + dz * c)
     for g in LIGHTS:
         if g['id'] not in circuits: continue
         for i, f in enumerate(g['fixtures']):
@@ -104,6 +116,14 @@ def prepare():
     for m in bpy.data.materials:
         if not m.node_tree or not (b := m.node_tree.nodes.get('Principled BSDF')): continue
         n, l = m.node_tree.nodes, m.node_tree.links
+        if m.name.split('@')[0].split('.')[0] in ('shade', 'lamp-shade'):
+            # Light that has to find its way out of a small bright shade by chance leaves blotches on every wall. So the shade only dims what passes through it
+            # (each of its two skins a little), and is cloth to nothing but the picture of its own light.
+            glass = n.new('ShaderNodeBsdfTransparent'); glass.inputs[0].default_value = (0.68, 0.68, 0.68, 1) if m.name.startswith('shade') else (1, 1, 1, 1)
+            seen, either, mix = n.new('ShaderNodeLightPath'), n.new('ShaderNodeMath'), n.new('ShaderNodeMixShader'); either.operation = 'MAXIMUM'
+            l.new(seen.outputs['Is Shadow Ray'], either.inputs[0]); l.new(seen.outputs['Is Diffuse Ray'], either.inputs[1]); l.new(either.outputs[0], mix.inputs[0])
+            cloth = n.new('ShaderNodeBsdfDiffuse'); cloth.inputs[0].default_value = (0.8, 0.8, 0.8, 1)
+            l.new(cloth.outputs[0], mix.inputs[1]); l.new(glass.outputs[0], mix.inputs[2]); l.new(mix.outputs[0], n['Material Output'].inputs['Surface']); continue
         if m.name.startswith('lamp'):
             l.new(n.new('ShaderNodeBsdfTransparent').outputs[0], n['Material Output'].inputs['Surface']); continue
         c = b.inputs['Base Color']; bw = n.new('ShaderNodeRGBToBW')
@@ -117,6 +137,10 @@ def prepare():
 
 
 RGB = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-# What one group of meshes is lit by. The hall has four circuits, and the corridor's lamps shine down the stairwell into it: those two share a second picture.
-PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1]})] for g in ('shell', 'room')}
-PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}
+# What one group of meshes is lit by. The hall has six circuits, and the corridor's lamps shine down the stairwell into it: three pictures there.
+# `channel` in layout/house.json and STANDING_CHANNEL in src/world/Circuit.ts say where to find each.
+PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1], 'floor-lamp': RGB[2]}), ('-b', {'dining-pendant': RGB[0]})] for g in ('shell', 'room')}
+PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'bed-lamp': RGB[1], 'desk-lamp': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}
+# What the lamps throw on everything out of doors, through the windows and from the lamps out there: five pictures, in the order of GLOW in src/render/glow.ts.
+GLOW_PASSES = [('-a', {'living': RGB[0], 'dining-pendant': RGB[1], 'kitchen': RGB[2]}), ('-b', {'bedroom': RGB[0], 'study': RGB[1], 'stairs': RGB[2], 'corridor': RGB[2]}),
+               ('-c', {'porch': RGB[0], 'garden': RGB[1], 'roof': RGB[2]}), ('-d', {'entry': RGB[0], 'bath': RGB[1], 'fire': RGB[2]}), ('-e', {'floor-lamp': RGB[0], 'bed-lamp': RGB[1], 'desk-lamp': RGB[2]})]

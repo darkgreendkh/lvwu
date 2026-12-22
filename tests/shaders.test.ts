@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
-import { Surfaces, underCloth, type BakedLight } from '../src/render/surfaces';
+import { Surfaces, familyOf, tint, underCloth, type BakedLight } from '../src/render/surfaces';
 import { SPILL } from '../src/world/Circuit';
+import { NEAR_LAMPS } from '../src/render/warmth';
 import { AWNING } from '../src/weather/awning';
 import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
@@ -43,6 +44,25 @@ describe('changes to three\'s shaders', () => {
     expect(lit.indexOf('float glitter(')).toBeLessThan(lit.indexOf('void main() {'));
   });
 
+  it('draws surfaces of one family with colour, gloss and nap from the corners', () => {
+    expect(familyOf('sofa')).toBe(familyOf('linen-rust'));
+    expect(familyOf('brass')).toBe(familyOf('ceramic'));
+    for (const own of ['glass', 'lamp', 'glow-strip', 'curtain', 'deck', 'mirror', 'snow']) expect(familyOf(own), own).toBeNull();
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)).setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));
+    tint(g, 'brass');
+    expect(g.getAttribute('tint').getX(1) * 1.5).toBeCloseTo(0.72, 3);
+    expect(g.getAttribute('tint').getW(1)).toBeCloseTo(0.3, 3);
+    expect(g.getAttribute('gloss').getX(1)).toBe(1);
+    expect(g.hasAttribute('uv')).toBe(false);
+    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
+    const s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    surfaces.make(familyOf('sofa')!, { map: new THREE.Texture() }).onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    expect(s.vertexShader).toContain('vGloss = gloss.xy;');
+    for (const line of ['diffuseColor.rgb *= vTint.rgb;', 'roughnessFactor *= vTint.a;', 'metalnessFactor = vGloss.x;', 'material.sheenColor = mix(vTint.rgb']) expect(s.fragmentShader).toContain(line);
+    // Dry colour and gloss first, then what rain makes of them.
+    expect(s.fragmentShader.indexOf('roughnessFactor *= vTint.a;')).toBeLessThan(s.fragmentShader.indexOf('soaked = wet'));
+  });
+
   it('still finds where lamp light, the cloth\'s shade and melting snow go in', () => {
     const surfaces = new Surfaces(new THREE.LoadingManager(), 1); const map = new THREE.Texture();
     const compiled = (name: string, light: BakedLight): { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string } => {
@@ -57,13 +77,18 @@ describe('changes to three\'s shaders', () => {
     expect(inside.fragmentShader).toContain('dot(texture2D(lampMap, vLightMapUv), lampLevels)');
     expect(inside.fragmentShader).not.toContain('spillMap');
     const spill = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.6, spill: { map, level: SPILL } } });
-    expect(spill.fragmentShader).toContain('texture2D(spillMap, vLightMapUv).g * spillLevel');
+    expect(spill.fragmentShader).toContain('dot(texture2D(spillMap, vLightMapUv), spillLevel)');
     expect(spill.uniforms.spillLevel).toBe(SPILL);
     expect(inside.fragmentShader.indexOf('lampGlow.g')).toBeGreaterThan(inside.fragmentShader.indexOf('vec3 lampGlow'));
     expect(compiled('ceramic', { map, probe: room }).fragmentShader).not.toContain('lampMap');
     const outside = compiled('ceramic', { map });
     expect(outside.fragmentShader).toContain('lightMapIrradiance *= clothShade(vProbeWorld)');
     expect(outside.uniforms.awningState).toBe(AWNING.state);
+    // Whatever has no baked light of its own takes some from the lamps near it.
+    expect(outside.fragmentShader).not.toContain('lampsNear');
+    const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    surfaces.make('ceramic').onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    expect(s.fragmentShader).toContain('iblIrradiance += lampsNear(vProbeWorld);'); expect(s.uniforms.nearLamps).toBe(NEAR_LAMPS);
     const snow = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader };
     underCloth(snow as unknown as THREE.WebGLProgramParametersWithUniforms);
     expect(snow.vertexShader).toContain('transformed.y -=');

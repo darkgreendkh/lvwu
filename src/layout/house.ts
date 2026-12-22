@@ -28,8 +28,27 @@ export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; 
 /** Lamps that go on and off together. `channel`: where their light sits in the baked picture of each of `rooms`. */
 export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
 export const LIGHTS = data.lights as unknown as LightGroup[];
+/** A lamp out of doors (blender/lanterns.py): on a wall or a table, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
+export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
+  | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
+  | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
+export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }
+/** They have a model of their own, so the house and the light baked for it stay as they are. */
+export const OUTDOOR_LIGHTS = data.outdoorLights as unknown as OutdoorGroup[];
+
+/** Where the bulbs of an outdoor lamp hang: the same points as `bulbs` in blender/lanterns.py. */
+export function bulbsOf(f: OutdoorFixture, groundAt: (x: number, z: number) => number): Vec3[] {
+  if (f.type === 'string') return Array.from({ length: f.bulbs }, (_, i) => {
+    const t = (i + 0.5) / f.bulbs; const at = (k: number): number => f.from[k] + (f.to[k] - f.from[k]) * t;
+    return [at(0), at(1) - 4 * f.sag * t * (1 - t) - 0.075, at(2)];
+  });
+  if (f.type === 'post') return [[f.at[0], (f.ground ? groundAt(...f.at) : f.base ?? 0) + 0.485, f.at[1]]];
+  const [fx, fz] = f.face ?? [0, 0]; const y = (data.levels as Record<LevelId, number>)[f.level] + f.y;
+  return [[f.at[0] + fx * 0.13, y, f.at[1] + fz * 0.13]];
+}
+
 /** Every wall switch, with the name its model carries. */
-export const SWITCHES = LIGHTS.flatMap((g) => g.switches.map((s, i) => ({ ...s, id: `switch-${g.id}-${i}`, group: g.id })));
+export const SWITCHES = [...LIGHTS, ...OUTDOOR_LIGHTS].flatMap((g) => g.switches.map((s, i) => ({ ...s, id: `switch-${g.id}-${i}`, group: g.id })));
 
 const levels = data.levels as Record<LevelId, number>;
 const GLASS = 0.03;

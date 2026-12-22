@@ -17,7 +17,7 @@ const CASTS = 28;
 /** What is not there to see: under the snow in winter, over by autumn but for the last scabious. */
 const GONE: Partial<Record<SceneSpec['plants'], readonly string[]>> = { winter: ['fern', 'flower-0', 'flower-1', 'flower-2'], autumn: ['flower-0', 'flower-1'] };
 
-interface Batch { kind: string; spots: PlantSpot[]; reach: number; meshes: THREE.InstancedMesh[] }
+interface Batch { kind: string; spots: PlantSpot[]; places: Float32Array; near: { t: PlantSpot; i: number; d: number }[]; reach: number; meshes: THREE.InstancedMesh[]; casters: THREE.InstancedMesh[] }
 
 /** Shrubs, ferns, reeds, wild flowers, stones and fallen trunks. */
 export class Undergrowth {
@@ -34,6 +34,7 @@ export class Undergrowth {
       const family = kind.split('-')[0];
       const reach = REACH[family];
       const spots = all.filter((p) => p.kind === kind);
+      const casters: THREE.InstancedMesh[] = [];
       const meshes = (['bark', 'leaf'] as const).flatMap((part) => {
         const source = plants.getObjectByName(`${kind}-${part}`) as THREE.Mesh | undefined;
         if (!source) return [];
@@ -41,41 +42,68 @@ export class Undergrowth {
         const mesh = new THREE.InstancedMesh(source.geometry, material, spots.length);
         mesh.frustumCulled = false;
         mesh.receiveShadow = true;
-        mesh.castShadow = family !== 'flower';
-        // The nearest come first in the list, so the sun can stop early.
-        let all = 0;
-        mesh.onBeforeShadow = () => { all = mesh.count; mesh.count = mesh.userData.shadows as number; };
-        mesh.onAfterShadow = () => { mesh.count = all; };
+        if (family !== 'flower') {
+          // Another set only for the sun, as with the trees: what throws shadows does not depend on where one looks.
+          const caster = new THREE.InstancedMesh(source.geometry, material, spots.length);
+          caster.frustumCulled = false;
+          caster.castShadow = caster.receiveShadow = true;
+          caster.visible = false;
+          caster.onBeforeShadow = () => { caster.count = caster.userData.shadows as number; };
+          caster.onAfterShadow = () => { caster.count = 0; };
+          this.group.add(caster);
+          casters.push(caster);
+        }
         this.group.add(mesh);
         return [mesh];
       });
-      this.batches.push({ kind, spots, reach, meshes });
+      this.batches.push({ kind, spots, places: placesOf(spots, (x, z) => groundHeight(x, z) - 0.02), near: [], reach, meshes, casters });
     }
   }
 
-  /** True when the lists were made anew. */
+  /** As `Forest.shading`. */
+  set shading(on: boolean) { for (const { casters } of this.batches) for (const m of casters) m.visible = on && (m.userData.shadows as number) > 0; }
+
+  /** True when other plants throw shadows than before. */
   update(eye: THREE.Vector3, wedge: Wedge, turned: boolean): boolean {
-    if (!turned && this.last.distanceToSquared(eye) < 1) return false;
-    this.last.copy(eye);
-    const matrix = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
-    for (const { kind, spots, reach, meshes } of this.batches) {
-      if (GONE[this.season]?.includes(kind)) { for (const m of meshes) { m.count = m.userData.shadows = 0; m.visible = false; } continue; }
-      let n = 0; let shadows = 0;
-      const near = spots.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) })).filter(({ d }) => d <= reach + 1.5).sort((a, b) => a.d - b.d);
-      for (const { t, d } of near) {
-        if (t.spring && this.season !== 'spring') continue;
-        // Those close by stay even when out of view: their shadows may be in it.
-        if (d > 6 && (!wedgeSees(wedge, t.x, t.z, 1.5 * t.scale) || (wedge.half < Math.PI && behindHouse(eye, t.x, t.z, 1.5 * t.scale)))) continue;
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw);
-        matrix.compose(p.set(t.x, groundHeight(t.x, t.z) - 0.02, t.z), q, s.setScalar(t.scale));
-        for (const m of meshes) m.setMatrixAt(n, matrix);
-        n++;
-        if (d < CASTS) shadows = n;
+    const moved = this.last.distanceToSquared(eye) >= 1;
+    if (!turned && !moved) return false;
+    if (moved) this.last.copy(eye);
+    for (const b of this.batches) {
+      const { kind, spots, places, reach, meshes, casters } = b;
+      if (GONE[this.season]?.includes(kind)) { for (const m of [...meshes, ...casters]) { m.count = m.userData.shadows = 0; m.visible = false; } continue; }
+      if (moved) {
+        b.near = spots.map((t, i) => ({ t, i, d: Math.hypot(t.x - eye.x, t.z - eye.z) })).filter(({ t, d }) => d <= reach + 1.5 && (!t.spring || this.season === 'spring')).sort((p, q) => p.d - q.d);
+        let n = 0;
+        for (const { i, d } of b.near) { if (d >= CASTS) break; for (const m of casters) (m.instanceMatrix.array as Float32Array).set(places.subarray(i * 16, i * 16 + 16), n * 16); n++; }
+        for (const m of casters) { m.count = 0; m.userData.shadows = n; send(m, n); }
       }
-      for (const m of meshes) { m.userData.shadows = shadows; m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; }
+      let n = 0;
+      for (const { t, i, d } of b.near) {
+        if (d > 3 && (!wedgeSees(wedge, t.x, t.z, 1.5 * t.scale) || (wedge.half < Math.PI && behindHouse(eye, t.x, t.z, 1.5 * t.scale)))) continue;
+        for (const m of meshes) (m.instanceMatrix.array as Float32Array).set(places.subarray(i * 16, i * 16 + 16), n * 16);
+        n++;
+      }
+      for (const m of meshes) { m.count = n; m.visible = n > 0; send(m, n); }
     }
-    return true;
+    return moved;
   }
+}
+
+/** Uploads the places of the first `n` only. */
+export function send(m: THREE.InstancedMesh, n: number): void {
+  const { instanceMatrix: a } = m;
+  a.clearUpdateRanges();
+  if (!n) return;
+  a.addUpdateRange(0, n * 16);
+  a.needsUpdate = true;
+}
+
+/** Where things stand, once for all, as the matrices the graphics card wants. */
+export function placesOf(spots: { x: number; z: number; yaw: number; scale: number }[], y: (x: number, z: number, i: number) => number): Float32Array {
+  const out = new Float32Array(spots.length * 16);
+  const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
+  spots.forEach((t, i) => m.compose(p.set(t.x, y(t.x, t.z, i), t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw), s.setScalar(t.scale)).toArray(out, i * 16));
+  return out;
 }
 
 /** Grey field stone: mottled, mossy on top in the woods, dark and wet at the waterline. */

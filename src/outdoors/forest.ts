@@ -5,6 +5,7 @@ import type { Surfaces } from '../render/surfaces';
 import { SEASON, THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
 import { TWIG_GLSL } from '../weather/snow';
 import { WEATHER } from '../weather/state';
+import { placesOf, send } from './undergrowth';
 import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge, thinned } from './shared';
 
 /** Species in the order of the picture sheet's rows, with the height of their models (blender/plants.py). */
@@ -75,11 +76,15 @@ export class Forest {
   private readonly far: THREE.InstancedMesh;
   /** The trees that can come close, by kind. */
   private readonly near: Tree[][];
+  private readonly places: Float32Array[];
   private changing = true;
+  /** Whether the shadow picture is about to be drawn anew. The trees that only throw shadows are left out of every other frame. */
+  set shading(on: boolean) { for (const { meshes } of this.casters) for (const m of meshes) m.visible = on && (m.userData.shadows as number) > 0; }
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>, surfaces: Surfaces, private readonly u: OutdoorUniforms) {
     const reach = GROUNDS.play.radius + MID + 2;
     this.near = SPECIES.flatMap((_, s) => [0, 1, 2].map((v) => this.trees.filter((t) => t.kind === s * 3 + v && Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach)));
+    this.places = this.near.map((trees) => placesOf(trees, (_x, _z, i) => trees[i].y - 0.1));
     const make = (kind: number, lod: number, mats: Record<'bark' | 'leaf', THREE.Material>): THREE.InstancedMesh[] => (['bark', 'leaf'] as const).map((part) => {
       const source = plants.getObjectByName(`${SPECIES[Math.floor(kind / 3)]}-${kind % 3}-${lod}-${part}`) as THREE.Mesh;
       const count = this.near[kind].length;
@@ -104,6 +109,8 @@ export class Forest {
       const meshes = make(kind, 1, mats);
       for (const m of meshes) {
         m.castShadow = true;
+        // Never drawn into the view itself; but like the others here, or three would change programs for them.
+        m.receiveShadow = true;
         m.onBeforeShadow = (_r, _o, _c, _sc, _g, depth) => {
           m.count = m.userData.shadows as number;
           if (depth === this.bareShade) depth.alphaTest = SEASON.bare.value > 0.5 ? 0.3 : 0.38;
@@ -189,28 +196,28 @@ export class Forest {
   /** Re-sorts trees into detail levels once the player has moved or turned a little. */
   update(dt: number, eye: THREE.Vector3, wedge: Wedge, turned: boolean): void {
     if (!turned && !this.changing && this.last.distanceToSquared(eye) < 0.25) return;
+    // Only looking elsewhere changes no shadow.
+    const recast = this.changing || this.last.distanceToSquared(eye) >= 0.25;
     this.settle(dt, eye);
-    this.last.copy(eye);
-    const matrix = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
+    if (recast) this.last.copy(eye);
     /** `share` says how much of a tree this level shows; 0 leaves it out. */
     const fill = (kind: number, meshes: THREE.InstancedMesh[], seen: boolean, share: (t: Tree) => number): number => {
       let n = 0;
-      for (const t of this.near[kind]) {
+      const places = this.places[kind];
+      for (const [i, t] of this.near[kind].entries()) {
         const part = share(t);
         if (part === 0 || (seen && !wedgeSees(wedge, t.x, t.z, 4.5 * t.scale + 1))) continue;
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw);
-        matrix.compose(p.set(t.x, t.y - 0.1, t.z), q, s.setScalar(t.scale));
-        for (const mesh of meshes) { mesh.setMatrixAt(n, matrix); (mesh.geometry.attributes.share as THREE.InstancedBufferAttribute).setX(n, part); (mesh.geometry.attributes.bloom as THREE.InstancedBufferAttribute).setX(n, t.bloom); }
+        for (const mesh of meshes) { (mesh.instanceMatrix.array as Float32Array).set(places.subarray(i * 16, i * 16 + 16), n * 16); (mesh.geometry.attributes.share as THREE.InstancedBufferAttribute).setX(n, part); (mesh.geometry.attributes.bloom as THREE.InstancedBufferAttribute).setX(n, t.bloom); }
         n++;
       }
-      for (const mesh of meshes) { mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; mesh.geometry.attributes.share.needsUpdate = mesh.geometry.attributes.bloom.needsUpdate = true; }
+      for (const mesh of meshes) { if (seen) mesh.visible = n > 0; send(mesh, n); if (n) mesh.geometry.attributes.share.needsUpdate = mesh.geometry.attributes.bloom.needsUpdate = true; }
       return n;
     };
     for (const { kind, lod, meshes } of this.levels) {
       const n = fill(kind, meshes, true, lod === 0 ? (t) => t.full : (t) => (t.full === 1 || t.flat === 1 ? 0 : t.flat > 0 ? 1 - t.flat : 11 - t.full));
       for (const mesh of meshes) mesh.count = n;
     }
-    for (const { kind, meshes } of this.casters) {
+    if (recast) for (const { kind, meshes } of this.casters) {
       const n = fill(kind, meshes, false, (t) => (Math.hypot(t.x - eye.x, t.z - eye.z) < this.casts ? 1 : 0));
       for (const mesh of meshes) { mesh.count = 0; mesh.userData.shadows = n; }
     }

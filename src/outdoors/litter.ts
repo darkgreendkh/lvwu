@@ -4,6 +4,7 @@ import type { Surfaces } from '../render/surfaces';
 import type { SceneSpec } from '../scenes';
 import { isOpen } from '../weather/shelter';
 import { WEATHER } from '../weather/state';
+import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import { leafy, type OutdoorUniforms } from './shared';
 
 type Pictures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
@@ -34,7 +35,7 @@ export class Litter {
   /** Leaves and petals on their way down; left out of mirrors. */
   readonly falling = new THREE.Group();
   private readonly made = new Map<string, { lying: THREE.Group; falling: THREE.Mesh }>();
-  private readonly light = { haze: WEATHER.haze, mist: WEATHER.mist };
+  private readonly light = { haze: WEATHER.haze, mist: WEATHER.mist, nearLamps: NEAR_LAMPS };
 
   constructor(private tex: Pictures, private readonly surfaces: Surfaces, private readonly u: OutdoorUniforms, private readonly toSun: THREE.Vector3, private readonly sun: THREE.Color) {
     this.group.add(this.falling);
@@ -91,7 +92,8 @@ export class Litter {
       side: THREE.DoubleSide,
       uniforms: { ...this.light, clock: WEATHER.clock, map: { value: this.tex.cardsColor }, toSun: { value: this.toSun }, sun: { value: this.sun } },
       vertexShader: /* glsl */`
-        attribute vec4 way; uniform float clock; varying vec2 vAt; varying vec3 vNormalW; varying float vFar;
+        attribute vec4 way; uniform float clock; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps;
+        ${NEAR_LAMPS_GLSL}
         void main() {
           float a = fract(sin(way.x * 91.3 + way.z * 47.7) * 4375.5); float b = fract(a * 57.31); float c = fract(a * 173.7);
           float speed = ${petals ? '0.42 + 0.25 * b' : '0.62 + 0.45 * b'};
@@ -108,21 +110,23 @@ export class Litter {
           float s1 = sin(turn.x), c1 = cos(turn.x), s2 = sin(turn.y), c2 = cos(turn.y);
           mat3 spin = mat3(c2, 0.0, -s2, s2 * s1, c1, c2 * s1, s2 * c1, -s1, c2 * c1);
           float size = ${petals ? '0.016 + 0.006 * a' : '0.070 + 0.040 * a'};
-          vec3 p = at + spin * (position * size);
+          vFar = length(cameraPosition - at);
+          // One right before the eye would be a big flat blot.
+          vec3 p = at + spin * (position * size * smoothstep(0.4, 1.6, vFar));
           vNormalW = spin * vec3(0.0, 0.0, 1.0);
           float quarter = ${petals ? '3.0' : 'floor(b * 4.0)'};
           vAt = (vec2(mod(quarter, 2.0), floor(quarter / 2.0)) + 0.01 + 0.98 * uv) / 8.0 + vec2(${TILE.toFixed(2)}, 0.0);
-          vFar = length(cameraPosition - at);
+          vLamps = lampsNear(at) * 0.318;
           bool gone = t > falls + 3.0 || vFar > 60.0;
           gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform sampler2D map; uniform vec3 haze, sun, toSun; uniform float mist; varying vec2 vAt; varying vec3 vNormalW; varying float vFar;
+        uniform sampler2D map; uniform vec3 haze, sun, toSun; uniform float mist; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps;
         void main() {
           vec4 c = texture2D(map, vAt);
           if (c.a < 0.4) discard;
           // Lit from either side, half of the time in the shade of its tree.
-          vec3 light = haze * 1.15 + sun * 0.318 * (0.12 + 0.5 * abs(dot(normalize(vNormalW), toSun)));
+          vec3 light = haze * 1.15 + sun * 0.318 * (0.12 + 0.5 * abs(dot(normalize(vNormalW), toSun))) + vLamps;
           gl_FragColor = vec4(mix(haze, c.rgb * light, exp(-mist * vFar)), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
+import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 
 /** Clouds of flakes round the eye. The near ones can be told apart; the far ones are specks that thicken the haze. */
 const CLOUDS = [
@@ -27,11 +28,12 @@ export class Flakes {
       this.all.push(g);
       const m = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false,
-        uniforms: { clock: WEATHER.clock, haze: WEATHER.haze, mist: WEATHER.mist, ...shelterUniforms(), pixel: { value: 0.001 } },
+        uniforms: { clock: WEATHER.clock, haze: WEATHER.haze, mist: WEATHER.mist, nearLamps: NEAR_LAMPS, ...shelterUniforms(), pixel: { value: 0.001 } },
         vertexShader: /* glsl */`
           attribute vec4 seed; uniform float clock; uniform float pixel; uniform float mist;
-          varying vec2 vAt; varying float vAlpha; varying float vSeed;
+          varying vec2 vAt; varying float vAlpha; varying float vSeed; varying vec3 vLamps;
           ${SHELTER_GLSL}
+          ${NEAR_LAMPS_GLSL}
           void main() {
             vec3 box = vec3(${c.box.map((n) => n.toFixed(1)).join(', ')});
             float own = 6.2831853 * seed.w; float lazy = 0.65 + 0.7 * fract(seed.w * 7.31);
@@ -47,7 +49,7 @@ export class Flakes {
             float edge = 1.0 - smoothstep(0.38, 0.5, max(max(abs(p.x - cameraPosition.x) / box.x, abs(p.z - cameraPosition.z) / box.z), abs(p.y - cameraPosition.y) / box.y));
             vAlpha = min(1.0, size * size / (drawn * drawn) * 1.5) * edge * smoothstep(${(c.near * 0.7).toFixed(2)}, ${(c.near * 1.5).toFixed(2)}, far) * exp(-mist * far);
             if (p.y < roofAt(p.xz) + 0.03) vAlpha = 0.0;
-            vAt = position.xy; vSeed = seed.w;
+            vAt = position.xy; vSeed = seed.w; vLamps = lampsNear(p) * 0.30;
             float turn = own + clock * (fract(seed.w * 5.1) - 0.5) * 2.0;
             vec2 q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * vec2(1.0, 0.72 + 0.28 * sin(clock * 1.7 + own));
             vec4 v = viewMatrix * vec4(p, 1.0);
@@ -55,14 +57,14 @@ export class Flakes {
             gl_Position = vAlpha > 0.004 ? projectionMatrix * v : vec4(2.0, 2.0, 2.0, 1.0);
           }`,
         fragmentShader: /* glsl */`
-          uniform vec3 haze; varying vec2 vAt; varying float vAlpha; varying float vSeed;
+          uniform vec3 haze; varying vec2 vAt; varying float vAlpha; varying float vSeed; varying vec3 vLamps;
           void main() {
             // A clump of crystals: a soft, uneven little star.
             float r = length(vAt); float a = atan(vAt.y, vAt.x);
             float rim = 0.72 + 0.13 * sin(a * 3.0 + vSeed * 40.0) + 0.10 * sin(a * 5.0 + vSeed * 90.0);
             float alpha = (1.0 - smoothstep(rim * 0.45, rim, r)) * vAlpha * ${c.strength.toFixed(2)};
             if (alpha < 0.004) discard;
-            gl_FragColor = vec4(haze * 1.12, alpha);
+            gl_FragColor = vec4(haze * 1.12 + vLamps, alpha);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`,

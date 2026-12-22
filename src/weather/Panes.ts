@@ -1,5 +1,13 @@
 import * as THREE from 'three';
+import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import { WEATHER } from './state';
+
+/** Three numbers a corner, however tightly the model file has them packed. */
+export function plain(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array {
+  const out = new Float32Array(a.count * 3);
+  for (let i = 0; i < a.count; i++) out.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+  return out;
+}
 
 /** For every corner of every separate pane in one mesh: the pane's lowest and highest y, and its two ends along the wall.
  *  `framed`: how much of the rim sits hidden in a frame. */
@@ -44,7 +52,7 @@ export class Panes {
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-      uniforms: { behind: { value: this.behind }, screen: { value: this.size }, clock: WEATHER.clock, amount: WEATHER.rain },
+      uniforms: { behind: { value: this.behind }, screen: { value: this.size }, clock: WEATHER.clock, amount: WEATHER.rain, day: WEATHER.day },
       vertexShader: /* glsl */`
         varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace; varying float vFar;
         void main() {
@@ -55,7 +63,7 @@ export class Panes {
           gl_Position = projectionMatrix * v;
         }`,
       fragmentShader: /* glsl */`
-        uniform sampler2D behind; uniform vec2 screen; uniform float clock; uniform float amount;
+        uniform sampler2D behind; uniform vec2 screen; uniform float clock; uniform float amount; uniform float day;
         varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace; varying float vFar;
         vec3 hash3(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
         // xy: where in the drop (-1..1), z: how solid it is
@@ -107,24 +115,25 @@ export class Panes {
           vec3 c = texture2D(behind, clamp(uv + bend, 0.002, 0.998)).rgb;
           // Dark toward the top rim, a spark of sky low inside.
           c *= 1.0 - 0.42 * smoothstep(0.25, 1.0, len) * smoothstep(-0.5, 0.9, d.y);
-          c += 0.16 * smoothstep(0.35, 0.0, length(d.xy - vec2(0.15, -0.5)));
+          c += mix(0.012, 0.16, day) * smoothstep(0.35, 0.0, length(d.xy - vec2(0.15, -0.5)));
           gl_FragColor = vec4(c, a);
         }`,
     });
     this.frost = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-      uniforms: { haze: WEATHER.haze },
+      uniforms: { haze: WEATHER.haze, nearLamps: NEAR_LAMPS },
       vertexShader: /* glsl */`
-        attribute vec4 pane; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
+        ${NEAR_LAMPS_GLSL}
+        attribute vec4 pane; varying vec3 vLamps; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
         void main() {
           vAt = position; vFace = normal; vPane = pane;
           vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz;
-          vOut = normalize(mat3(modelMatrix) * normal);
+          vOut = normalize(mat3(modelMatrix) * normal); vLamps = lampsNear(vWorld) * 0.318;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 haze; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
+        uniform vec3 haze; varying vec3 vLamps; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
         float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -149,7 +158,7 @@ export class Panes {
           float a = max(snow, ice);
           if (a < 0.01) discard;
           float body = 0.86 + 0.2 * smoothstep(0.0, deep, up) + 0.06 * noise(at * 160.0);
-          gl_FragColor = vec4(haze * mix(1.05, 1.5 * body, snow), a);
+          gl_FragColor = vec4((haze + vLamps) * mix(1.05, 1.5 * body, snow), a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -162,7 +171,7 @@ export class Panes {
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh && isGlass(o as THREE.Mesh)) panes.push(o as THREE.Mesh); });
     for (const p of panes) {
       const g = p.geometry;
-      if (!g.getAttribute('pane') && g.index) g.setAttribute('pane', new THREE.BufferAttribute(paneEdges(g.getAttribute('position').array as Float32Array, g.getAttribute('normal').array as Float32Array, g.index.array, framed), 4));
+      if (!g.getAttribute('pane') && g.index) g.setAttribute('pane', new THREE.BufferAttribute(paneEdges(plain(g.getAttribute('position')), plain(g.getAttribute('normal')), g.index.array, framed), 4));
       const skin = new THREE.Mesh(p.geometry, this.material);
       skin.renderOrder = 6;
       skin.raycast = () => {};

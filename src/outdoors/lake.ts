@@ -3,6 +3,7 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { GROUNDS, WATER_Y, groundHeight, shoreRadius } from '../layout/grounds';
 import { WEATHER } from '../weather/state';
 import { RINGS_GLSL } from '../weather/wet';
+import { withTwins } from '../render/twins';
 import { FIELD, type OutdoorUniforms } from './shared';
 
 /** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
@@ -44,7 +45,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse; uniform vec2 fieldCorner; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist; uniform float snow; uniform sampler2D groundLight; uniform sampler2D groundSun;
+      uniform sampler2D tDiffuse; uniform vec2 fieldCorner; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist; uniform float snow; uniform float day; uniform sampler2D groundLight; uniform sampler2D groundSun;
       varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
       #include <common>
       #include <fog_pars_fragment>
@@ -70,7 +71,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         // Ripples stretch reflections up and down far more than sideways.
         vec3 mirror = texture2D(tDiffuse, uv + vec2(s.x * 0.25, s.y * 0.8) * clamp(5.0 / far + 0.12, 0.0, 0.6)).rgb;
         float clear = exp(-max(vDepth, 0.0) * 1.5);
-        vec3 body = mix(vec3(0.016, 0.040, 0.030), vec3(0.011, 0.018, 0.019), snow) * (0.35 * sunColor.g + 0.9);
+        vec3 body = mix(vec3(0.016, 0.040, 0.030), vec3(0.011, 0.018, 0.019), snow) * (0.35 * sunColor.g + 0.9 * day);
         float glint = pow(max(dot(reflect(-v, n), toSun), 0.0), 900.0) * 60.0;
         float alpha = 1.0 - (1.0 - f) * clear * step(0.0, vDepth);
         float veil = 1.0 - exp(-mist * far);
@@ -104,16 +105,23 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   };
   const water = new Reflector(g, { textureWidth: 960, textureHeight: 540, clipBias: 0.02, multisample: 0, shader });
   const mat = water.material as THREE.ShaderMaterial;
-  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
+  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, day: WEATHER.day, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);
   water.renderOrder = 2;
   const mirror = water.onBeforeRender;
+  // Drawing all that is mirrored costs a second view. The waves never let one see that it is a frame old, so it is done every other frame, and not in one that draws shadows anew.
+  const drawn = { at: new THREE.Vector3(1e9, 0, 0), gaze: new THREE.Vector3(), age: 0 }; const at = new THREE.Vector3(); const gaze = new THREE.Vector3();
   water.onBeforeRender = function (...args) {
+    const camera = args[2] as THREE.PerspectiveCamera;
+    at.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(gaze);
+    const jumped = at.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
+    if (!jumped && ++drawn.age < (water.userData.busy ? 3 : 2)) return;
+    drawn.at.copy(at); drawn.gaze.copy(gaze); drawn.age = 0;
     const hidden = hide().filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
-    mirror.apply(this, args);
+    withTwins(args[1], () => mirror.apply(this, args));
     for (const o of hidden) o.visible = true;
   };
   return water;

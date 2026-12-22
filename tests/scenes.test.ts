@@ -1,23 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST, SCENES, SEASONS, isMade, sceneId, sceneName, weatherName, type Season } from '../src/scenes';
+import { FIRST, SCENES, SEASONS, isMade, sceneId, sceneName, weatherName, type SceneId, type Season } from '../src/scenes';
 import * as THREE from 'three';
 import { paneEdges } from '../src/weather/Panes';
 import { SQUARE, isOpen, withoutNarrow } from '../src/weather/shelter';
 
 describe('seasons and weather', () => {
-  it('make eight scenes, with snow in place of winter rain', () => {
-    const ids = (Object.keys(SEASONS) as Season[]).flatMap((s) => [sceneId(s, 'clear'), sceneId(s, 'wet')]);
-    expect(new Set(ids).size).toBe(8);
+  it('make sixteen scenes by day and night, with snow in place of winter rain', () => {
+    const ids = (Object.keys(SEASONS) as Season[]).flatMap((s) => (['day', 'night'] as const).flatMap((t) => [sceneId(s, 'clear', t), sceneId(s, 'wet', t)]));
+    expect(new Set(ids).size).toBe(16);
     expect(sceneId('winter', 'wet')).toBe('winter-snow');
     expect(sceneId('autumn', 'wet')).toBe('autumn-rain');
     expect(weatherName('winter', 'wet')).toBe('雪');
     expect(sceneName('summer', 'wet')).toBe('夏天的雨');
+    expect(sceneName('summer', 'clear', 'night')).toBe('夏天的晴夜'); expect(sceneName('winter', 'wet', 'night')).toBe('冬天的雪夜');
     expect(Object.keys(SCENES).filter((id) => !ids.includes(id as never))).toEqual([]);
   });
 
   it('start on a sunny summer day, which exists', () => {
-    expect(sceneId(FIRST.season, FIRST.weather)).toBe('summer-clear');
+    expect(sceneId(FIRST.season, FIRST.weather, FIRST.time)).toBe('summer-clear');
     expect(isMade(FIRST.season, FIRST.weather)).toBe(true);
+  });
+
+  it('keep a night like its day in everything but the light', () => {
+    for (const [id, s] of Object.entries(SCENES)) {
+      expect(s.night ?? false, id).toBe(id.endsWith('-night'));
+      if (!s.night) continue;
+      const day = SCENES[id.replace('-night', '') as SceneId]!;
+      for (const k of ['plants', 'wet', 'snow', 'fall', 'drops'] as const) expect(s[k], `${id} ${k}`).toEqual(day[k]);
+      expect(s.sun.intensity, id).toBeLessThan(0.5);
+      expect(Math.max(...s.fog.color), id).toBeLessThan(0.1);
+    }
   });
 
   it('are described sensibly', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
+import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 
 /** Two clouds of streaks round the eye: fine ones close by, longer faint ones filling the middle distance. Beyond that rain is haze. */
 const CLOUDS = [
@@ -9,7 +10,7 @@ const CLOUDS = [
 ] as const;
 const SPLASHES = 900;
 
-const uniforms = (): Record<string, THREE.IUniform> => ({ clock: WEATHER.clock, haze: WEATHER.haze, ...shelterUniforms(), amount: WEATHER.rain, pixel: { value: 0.001 } });
+const uniforms = (): Record<string, THREE.IUniform> => ({ clock: WEATHER.clock, haze: WEATHER.haze, ...shelterUniforms(), amount: WEATHER.rain, nearLamps: NEAR_LAMPS, pixel: { value: 0.001 } });
 
 function seeds(g: THREE.InstancedBufferGeometry, count: number): void {
   const v = new Float32Array(count * 4);
@@ -36,10 +37,11 @@ export class Rain {
       const g = quad();
       seeds(g, c.count);
       const m = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: uniforms(),
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, uniforms: uniforms(),
         vertexShader: /* glsl */`
-          attribute vec4 seed; uniform float clock; uniform float pixel; varying vec2 vAcross; varying float vAlpha;
+          attribute vec4 seed; uniform float clock; uniform float pixel; varying vec2 vAcross; varying float vAlpha; varying vec3 vLamps;
           ${SHELTER_GLSL}
+          ${NEAR_LAMPS_GLSL}
           void main() {
             vec3 box = vec3(${c.box.map((n) => n.toFixed(1)).join(', ')});
             vec3 fall = vec3(0.09, -1.0, 0.05) * ${c.speed.toFixed(1)} * (0.85 + 0.3 * seed.w);
@@ -54,15 +56,15 @@ export class Rain {
             float edge = 1.0 - smoothstep(0.38, 0.5, max(abs(p.x - cameraPosition.x) / box.x, abs(p.z - cameraPosition.z) / box.z));
             vAlpha = min(1.0, real / wide * 1.6) * edge * smoothstep(${(c.near * 0.6).toFixed(2)}, ${(c.near * 1.6).toFixed(2)}, far) * (0.5 + 0.5 * fract(seed.w * 7.3));
             if (p.y < tall) vAlpha = 0.0;
-            vAcross = position.xy;
+            vAcross = position.xy; vLamps = lampsNear(p) * 0.22;
             vec3 w = p + side * position.x * wide - along * position.y * ${c.long.toFixed(2)} * (0.7 + 0.6 * fract(seed.w * 3.7));
             gl_Position = vAlpha > 0.0 ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
           }`,
         fragmentShader: /* glsl */`
-          uniform vec3 haze; uniform float amount; varying vec2 vAcross; varying float vAlpha;
+          uniform vec3 haze; uniform float amount; varying vec2 vAcross; varying float vAlpha; varying vec3 vLamps;
           void main() {
             float a = vAlpha * (1.0 - vAcross.x * vAcross.x) * smoothstep(0.0, 0.25, vAcross.y) * smoothstep(1.0, 0.55, vAcross.y);
-            gl_FragColor = vec4(haze * 1.7, a * amount * ${c.strength.toFixed(2)});
+            gl_FragColor = vec4(haze * 1.7 + vLamps, a * amount * ${c.strength.toFixed(2)});
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`,
@@ -74,8 +76,9 @@ export class Rain {
     this.add(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: uniforms(),
       vertexShader: /* glsl */`
-        attribute vec4 seed; uniform float clock; varying vec2 vAt; varying float vAge; varying float vSeed;
+        attribute vec4 seed; uniform float clock; varying vec2 vAt; varying float vAge; varying float vSeed; varying vec3 vLamps;
         ${SHELTER_GLSL}
+        ${NEAR_LAMPS_GLSL}
         void main() {
           float beat = clock * 4.5 + seed.w * 37.0; float turn = floor(beat);
           vAge = fract(beat); vSeed = fract(seed.x * 91.7 + turn * 0.37);
@@ -86,12 +89,12 @@ export class Rain {
           vec3 toEye = cameraPosition - p; float far = length(toEye);
           float size = (0.012 + 0.016 * seed.z) * (0.5 + vAge);
           vec3 side = normalize(vec3(toEye.z, 0.0, -toEye.x));
-          vAt = position.xy;
+          vAt = position.xy; vLamps = lampsNear(p) * 0.22;
           p += side * position.x * size + vec3(0.0, position.y * size * 1.5, 0.0);
           gl_Position = far < 8.0 && p.y > -50.0 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 haze; uniform float amount; varying vec2 vAt; varying float vAge; varying float vSeed;
+        uniform vec3 haze; uniform float amount; varying vec2 vAt; varying float vAge; varying float vSeed; varying vec3 vLamps;
         void main() {
           // A crown of a few droplets thrown up and falling back.
           float a = 0.0;
@@ -101,7 +104,7 @@ export class Rain {
             a += 1.0 - smoothstep(0.05, 0.13, length((vAt - at) * vec2(1.0, 1.5)));
           }
           a += (1.0 - smoothstep(0.0, 0.5, length(vAt * vec2(1.0, 5.0)))) * 0.7 * (1.0 - vAge);
-          gl_FragColor = vec4(haze * 1.6, min(a, 1.0) * (1.0 - vAge * vAge) * 0.55 * amount);
+          gl_FragColor = vec4(haze * 1.6 + vLamps, min(a, 1.0) * (1.0 - vAge * vAge) * 0.55 * amount);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

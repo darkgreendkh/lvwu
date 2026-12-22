@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { withTwins } from './twins';
 
 /** A live round mirror in place of the modelled disc. It only redraws while `active()`: every redraw is a whole extra view. */
 export function buildMirror(disc: THREE.Object3D, active: () => boolean, hide: () => THREE.Object3D[]): Reflector {
@@ -14,7 +15,7 @@ export function buildMirror(disc: THREE.Object3D, active: () => boolean, hide: (
     if (!active()) return;
     const hidden = hide().filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
-    draw.apply(this, args);
+    withTwins(args[1], () => draw.apply(this, args));
     for (const o of hidden) o.visible = true;
   };
   return mirror;

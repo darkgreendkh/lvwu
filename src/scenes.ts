@@ -4,16 +4,20 @@ import type { RoomId } from './world/rooms';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 /** `wet` is rain, or snow in winter. */
 export type Weather = 'clear' | 'wet';
-export type SceneId = `${Season}-clear` | `${Exclude<Season, 'winter'>}-rain` | 'winter-snow';
+export type Time = 'day' | 'night';
+type DayId = `${Season}-clear` | `${Exclude<Season, 'winter'>}-rain` | 'winter-snow';
+export type SceneId = DayId | `${DayId}-night`;
 
 type Rgb = [number, number, number];
-/** One season and weather: what layout/scenes.json says about it. The Blender scripts read the same file. */
+/** One season, weather and time of day: what layout/scenes.json says about it. The Blender scripts read the same file. */
 export interface SceneSpec {
   /** Picture in public/assets/sky. */
   sky: string;
   /** How much brighter the sky is shown than it lights: a pale winter sky. Left out: as it is. */
   glow?: number;
-  /** Intensity 0: overcast, no sun and no shadows. */
+  /** Moonlight in place of sunlight, stars, lamps; the baked light is stored KEEP times as strong as it is. */
+  night?: boolean;
+  /** Intensity 0: overcast, no sun and no shadows. At night this is the moon. */
   sun: { azimuthDeg: number; elevationDeg: number; color: Rgb; intensity: number };
   /** Without sun the colour is light from the sky's rim and dims with the picture; with sun it is a fixed tint. */
   fog: { color: Rgb; density: number };
@@ -39,15 +43,21 @@ export const GROUND_COVER: Partial<Record<Season, string>> = { winter: 'snow', a
 export const SEASONS: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 /** The scenes made so far. */
 export const SCENES = data as unknown as Partial<Record<SceneId, SceneSpec>>;
-export const FIRST: { season: Season; weather: Weather } = { season: 'summer', weather: 'clear' };
+/** What one picks on the pause page. */
+export interface Pick { season: Season; weather: Weather; time: Time }
+export const FIRST: Pick = { season: 'summer', weather: 'clear', time: 'day' };
+/** Night light is so weak that its files hold it this many times stronger (blender/bake.py). */
+export const KEEP = 16;
 
 export const isSeason = (v: unknown): v is Season => typeof v === 'string' && Object.hasOwn(SEASONS, v);
 export const isWeather = (v: unknown): v is Weather => v === 'clear' || v === 'wet';
+export const isTime = (v: unknown): v is Time => v === 'day' || v === 'night';
 
-export function sceneId(season: Season, weather: Weather): SceneId {
-  if (weather === 'clear') return `${season}-clear`;
-  return season === 'winter' ? 'winter-snow' : `${season}-rain`;
+export function sceneId(season: Season, weather: Weather, time: Time = 'day'): SceneId {
+  const day: DayId = weather === 'clear' ? `${season}-clear` : season === 'winter' ? 'winter-snow' : `${season}-rain`;
+  return time === 'night' ? `${day}-night` : day;
 }
-export const isMade = (season: Season, weather: Weather): boolean => sceneId(season, weather) in SCENES;
-export const weatherName = (season: Season, weather: Weather): string => (weather === 'clear' ? '晴' : season === 'winter' ? '雪' : '雨');
-export const sceneName = (season: Season, weather: Weather): string => `${SEASONS[season]}天的${{ 晴: '晴天', 雨: '雨', 雪: '雪' }[weatherName(season, weather)]}`;
+export const isMade = (season: Season, weather: Weather, time: Time = 'day'): boolean => sceneId(season, weather, time) in SCENES;
+export const weatherName = (season: Season, weather: Weather): '晴' | '雨' | '雪' => (weather === 'clear' ? '晴' : season === 'winter' ? '雪' : '雨');
+export const sceneName = (season: Season, weather: Weather, time: Time = 'day'): string =>
+  `${SEASONS[season]}天的${(time === 'night' ? { 晴: '晴夜', 雨: '雨夜', 雪: '雪夜' } : { 晴: '晴天', 雨: '雨', 雪: '雪' })[weatherName(season, weather)]}`;

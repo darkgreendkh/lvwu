@@ -192,5 +192,31 @@
         { "type": "arm", "level": "f2", "at": [4.5, 0.72], "y": 2.56, "face": [0, 1] },
         { "type": "arm", "level": "f2", "at": [6.3, 0.72], "y": 2.56, "face": [0, 1] } ],
       "switches": [{ "level": "f2", "at": [1.14, 0.72], "y": 1.15, "face": [0, 1] }] }
+  ],
+  "outdoorLights": [
+    { "id": "porch", "name": "门廊灯", "rooms": [], "channel": 9, "on": false,
+      "fixtures": [
+        { "type": "downlight", "level": "f1", "at": [-1.85, -5.07], "y": 1.637 },
+        { "type": "downlight", "level": "f1", "at": [-0.35, -5.07], "y": 1.637 } ],
+      "switches": [{ "level": "f1", "at": [-1.97, -4.75], "y": 1.15, "face": [0, 1] }] },
+    { "id": "garden", "name": "平台灯", "rooms": [], "channel": 10, "on": false,
+      "fixtures": [
+        { "type": "lantern", "level": "f1", "at": [-5.55, 4.0], "y": 1.85, "face": [0, 1] },
+        { "type": "lantern", "level": "f1", "at": [7.05, 4.0], "y": 1.85, "face": [0, 1] },
+        { "type": "post", "ground": true, "at": [1.55, 8.7] },
+        { "type": "post", "ground": true, "at": [0.75, 11.5] },
+        { "type": "post", "ground": true, "at": [4.35, 13.0] },
+        { "type": "post", "base": -0.55, "at": [2.2, 18.0] },
+        { "type": "post", "base": -0.55, "at": [3.8, 22.6] } ],
+      "switches": [
+        { "level": "f1", "at": [7.25, 3.35], "y": 1.15, "face": [-1, 0] },
+        { "level": "f1", "at": [-5.55, 4.0], "y": 1.15, "face": [0, 1] } ] },
+    { "id": "roof", "name": "露台串灯", "rooms": [], "channel": 11, "on": false,
+      "fixtures": [
+        { "type": "string", "from": [-2.42, 8.62, -4.45], "to": [4.1, 8.62, -3.6], "sag": 0.3, "bulbs": 9 },
+        { "type": "string", "from": [-2.42, 8.62, -1.75], "to": [4.1, 8.62, 0.55], "sag": 0.32, "bulbs": 10 },
+        { "type": "string", "from": [4.1, 8.62, 0.68], "to": [0.9, 8.69, 3.6], "sag": 0.24, "bulbs": 6 },
+        { "type": "candle", "level": "f3", "at": [-4.0, -3.1], "y": 1.9 } ],
+      "switches": [{ "level": "f3", "at": [5.81, 0.62], "y": 1.15, "face": [0, 1] }] }
   ]
 }

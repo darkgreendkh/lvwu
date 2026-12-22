@@ -61,12 +61,16 @@ export function facingShade(p: THREE.Vector3, south: number): number {
   return (1 - smoothstep(north, 3, 7)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 2)) * smoothstep(south, -0.1, 0.7);
 }
 
+/** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */
+const LAMPS_AT_NIGHT: Record<RoomId, [number, number]> = { hall: [0.74, 0.98], bed: [0.9, 1.05], bath: [0.6, 0.6], study: [1.1, 1.15], landing: [0.7, 0.7] };
+
 /** `south`: how far the eyes look south, -1..1. `eyes`: what the scene makes of it (SceneSpec.exposure.rooms). `lit`: 0..1, how far lamps light the room; they burn alike on a dull day, so eyes need not open as wide. */
-export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Partial<Record<RoomId, [number, number]>> = 1, lit = 0): number {
+export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Partial<Record<RoomId, [number, number]>> = 1, lit = 0, night = false): number {
   const id = roomAt(p.x, p.y, p.z); const r = ROOMS[id];
   const { lerp } = THREE.MathUtils; const toward = THREE.MathUtils.smoothstep(south, -0.7, 0.5);
   const own = typeof eyes === 'number' ? eyes : eyes[id] ? lerp(...eyes[id], toward) : 1;
-  return lerp(r.exposure[0], r.exposure[1], toward) * lerp(own, Math.min(1, own), 0.8 * lit);
+  const wide = lerp(r.exposure[0], r.exposure[1], toward);
+  return wide * (night ? lerp(own, lerp(...LAMPS_AT_NIGHT[id], toward), lit) : lerp(own, Math.min(1, own), 0.8 * lit));
 }
 
 /** Storeys whose furniture can be in sight. From outdoors all of them; indoors a storey hides the others. */

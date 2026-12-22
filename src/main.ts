@@ -10,12 +10,14 @@ import { World } from './world/World';
 import { loadAssets, loadScene, type Assets } from './render/assets';
 import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
+import { compileAll } from './render/twins';
+import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
-import { isMade, isSeason, isWeather, sceneId, sceneName, type Season, type Weather } from './scenes';
+import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season, type Time, type Weather } from './scenes';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 
@@ -36,10 +38,11 @@ async function start(): Promise<void> {
   const asked = params.get('quality');
   if (asked === 'high' || asked === 'medium') settings.quality = asked;
   // The address can name a scene for this visit; it is not remembered.
-  const now = { season: settings.season, weather: settings.weather };
-  const [season, weather] = [params.get('season') ?? now.season, params.get('weather') ?? now.weather];
-  if (isSeason(season) && isWeather(weather) && isMade(season, weather)) Object.assign(now, { season, weather });
-  const sharpness = (): number => Math.min(devicePixelRatio, QUALITY[settings.quality].pixelRatio);
+  const now: Pick = { season: settings.season, weather: settings.weather, time: settings.time };
+  const [season, weather, time] = [params.get('season') ?? now.season, params.get('weather') ?? now.weather, params.get('time') ?? now.time];
+  if (isSeason(season) && isWeather(weather) && isTime(time) && isMade(season, weather, time)) Object.assign(now, { season, weather, time });
+  const pace = new Pace();
+  const sharpness = (): number => Math.min(devicePixelRatio, QUALITY[settings.quality].pixelRatio) * pace.share;
   renderer.setPixelRatio(sharpness());
 
   const camera = new THREE.PerspectiveCamera(PLAYER.fovDeg, 1, 0.05, 1200);
@@ -55,21 +58,27 @@ async function start(): Promise<void> {
     saveSettings(settings);
   });
   let assets: Assets | null = null;
+  const named = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+  if (named && isWeak(String(renderer.getContext().getParameter(named.UNMASKED_RENDERER_WEBGL)))) hud.setNote('浏览器现在用的是集成显卡，画面会卡。电脑若有独立显卡：Windows 设置 → 系统 → 屏幕 → 显示卡，把浏览器设为“高性能”，再重开浏览器。');
   let order = 0;
-  /** Brings in the season and weather picked on the pause page. The last pick wins; a failure leaves everything as it was. */
+  /** While a new scene gets ready behind the pause page the picture stands still. */
+  let getting = false;
+  /** Brings in the season, weather and time of day picked on the pause page. The last pick wins; a failure leaves everything as it was. */
   const change = async (): Promise<void> => {
     const mine = ++order;
     if (!assets) return;
     const wish = { ...now };
-    const showing = { season: settings.season, weather: settings.weather };
-    hud.setLoading(`正在换成${sceneName(wish.season, wish.weather)}…`);
+    const showing: Pick = { season: settings.season, weather: settings.weather, time: settings.time };
+    hud.setLoading(`正在换成${sceneName(wish.season, wish.weather, wish.time)}…`);
     try {
-      const next = await loadScene(sceneId(wish.season, wish.weather), assets.stamps, assets.surfaces, world.sceneAssets);
+      const next = await loadScene(sceneId(wish.season, wish.weather, wish.time), assets.stamps, assets.surfaces, world.sceneAssets);
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       // Let the message show before the picture stands still for a moment.
       await new Promise((r) => setTimeout(r, 30));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
+      getting = true;
       world.enter(next, renderer);
+      await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
       hud.setHint(null);
@@ -78,8 +87,9 @@ async function start(): Promise<void> {
       console.error(err);
       Object.assign(now, showing);
       hud.showScene();
-      hud.setHint(`${sceneName(wish.season, wish.weather)}没能加载，先留在原来的天气`);
+      hud.setHint(`${sceneName(wish.season, wish.weather, wish.time)}没能加载，先留在原来的样子`);
     }
+    getting = false;
     hud.setLoading(null);
   };
   world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
@@ -142,7 +152,7 @@ async function start(): Promise<void> {
     // Downloads still running after a failure must not bring the message back.
     let loading = true;
     try {
-      const got = await loadAssets(renderer, world.usable(), sceneId(now.season, now.weather), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
+      const got = await loadAssets(renderer, world.usable(), sceneId(now.season, now.weather, now.time), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
       installToneMapping(renderer);
       installSkyFog();
       installSoftShadows();
@@ -155,9 +165,6 @@ async function start(): Promise<void> {
       hud.setHint('精装素材缺失或损坏，先显示白模。运行 npm run assets 可重新生成');
     }
     loading = false;
-    hud.setLoading(null);
-    // Another scene may have been picked while the first one came in.
-    if (assets && world.sceneId !== sceneId(now.season, now.weather)) void change();
   }
 
   const resize = (): void => {
@@ -199,16 +206,32 @@ async function start(): Promise<void> {
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
-    expose(renderer, world.exposure, world.view);
+    expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
     renderer.render(world.scene, shot);
   };
+
+  /** Compiles everything, then draws the main spots once out of sight: whatever the graphics card does only at first sight of a thing is done before one walks up to it. */
+  async function lookRound(): Promise<void> {
+    await compileAll(renderer, world.scene, camera);
+    if (still || plan) return;
+    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north'];
+    for (const id of spots) { still = [...VIEWS, ...STILLS].find((v) => v.id === id)!; first = true; frame(0); }
+    still = undefined;
+    world.update(0, player.position);
+  }
+  if (assets) await lookRound();
+  hud.setLoading(null);
+  // Another scene may have been picked while the first one came in.
+  if (assets && world.sceneId !== sceneId(now.season, now.weather, now.time)) void change();
 
   let last = performance.now();
   let smooth = 16;
   renderer.setAnimationLoop((now) => {
     const ms = now - last;
     last = now;
+    if (getting) return;
+    if (!still && !plan && pace.frame(ms)) renderer.setPixelRatio(sharpness());
     frame(Math.min(FRAME.maxDt, Math.max(0, ms / 1000)));
     if (!debug) return;
     smooth += (ms - smooth) * 0.05;
@@ -224,7 +247,7 @@ async function start(): Promise<void> {
       __lvwu: { surfaces: assets?.surfaces,
         player, world, camera, sound, renderer,
         /** Same as picking it on the pause page. */
-        pick(season: Season, weather: Weather): Promise<void> { Object.assign(now, { season, weather }); hud.showScene(); return change(); },
+        pick(season: Season, weather: Weather, time: Time = now.time): Promise<void> { Object.assign(now, { season, weather, time }); hud.showScene(); return change(); },
         go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
         /** Moves the fixed camera of a `?view=` page without reloading. */
         look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
@@ -258,6 +281,25 @@ async function start(): Promise<void> {
           renderer.setPixelRatio(sharpness());
           resize();
           return ms;
+        },
+        /** Walks from spot to spot at 1920x1080, `n` frames for each stretch, and tells how long frames took: `cpu` until everything was handed over, `all` until the GPU was done. The slowest ones are named by their number. */
+        walk(ids: (string | View)[], n = 90): Record<string, unknown> {
+          const spots = ids.map((id) => (typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id));
+          renderer.setPixelRatio(1);
+          renderer.setSize(1920, 1080, false);
+          const before = still; const cpu: number[] = []; const all: number[] = [];
+          still = spots[0]; first = true; frame(0); frame(1 / 60);
+          for (let s = 1; s < spots.length; s++) for (let i = 1; i <= n; i++) {
+            const [a, b] = [spots[s - 1], spots[s]]; const k = i / n; const mix = (x: number, y: number): number => x + (y - x) * k;
+            still = { id: 'walk', name: '', feet: [0, 1, 2].map((c) => mix(a.feet[c], b.feet[c])) as [number, number, number], yaw: a.yaw + ((((b.yaw - a.yaw) % 360) + 540) % 360 - 180) * k, pitch: mix(a.pitch ?? 0, b.pitch ?? 0) };
+            const t = performance.now(); frame(1 / 60); cpu.push(performance.now() - t);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); all.push(performance.now() - t);
+          }
+          still = before; first = true;
+          renderer.setPixelRatio(sharpness());
+          resize();
+          const tell = (v: number[]): Record<string, number> => { const s = [...v].sort((x, y) => x - y); const at = (q: number): number => Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))] * 10) / 10; return { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }; };
+          return { cpu: tell(cpu), all: tell(all), slowest: all.map((ms, i) => [i, Math.round(ms * 10) / 10, Math.round(cpu[i] * 10) / 10]).sort((x, y) => y[1] - x[1]).slice(0, 8) };
         },
         info: () => ({ ...renderer.info.render }),
         /** A repeatable picture from a named spot: same size, wind and rain at a fixed moment. */

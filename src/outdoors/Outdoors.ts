@@ -9,6 +9,9 @@ import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { Litter } from './litter';
 import { COVER, buildRidges, buildTerrain } from './terrain';
 import { Undergrowth } from './undergrowth';
+import { NightSky, buildFireflies } from './nightsky';
+import { undergrowth } from '../layout/undergrowth';
+import { groundHeight } from '../layout/grounds';
 import { setSeason } from '../weather/season';
 import { WEATHER } from '../weather/state';
 import type { Gap } from '../world/rooms';
@@ -31,6 +34,9 @@ export class Outdoors {
   readonly undergrowth: Undergrowth;
   readonly litter: Litter;
   readonly water: THREE.Mesh;
+  readonly night: NightSky;
+  /** On warm clear nights; left out of the rooms' reflections. */
+  readonly fireflies: THREE.Points;
   readonly uniforms: OutdoorUniforms;
 
   constructor(a: OutdoorAssets, ground: { light: THREE.Texture; sun: THREE.Texture }, private readonly surfaces: Surfaces, toSun: THREE.Vector3, sun: THREE.Color, shadowCentre: THREE.Vector3, hideInWater: () => THREE.Object3D[]) {
@@ -42,7 +48,11 @@ export class Outdoors {
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
     this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
     this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, ...hideInWater()]);
-    this.group.add(buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.water);
+    this.night = new NightSky(toSun, noise);
+    // Where flowers and ferns grow.
+    const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34).filter((_, i) => i % 7 === 0);
+    this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
+    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.water);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -60,6 +70,9 @@ export class Outdoors {
     this.gaps = gaps;
     return sorted;
   }
+
+  /** Whether the shadow picture is about to be drawn anew: the plants that are there only to throw shadows are left out of every other frame. */
+  shade(on: boolean): void { this.forest.shading = this.undergrowth.shading = this.water.userData.busy = on; }
 
   /** Another season: new pictures on the same plants, other things on the ground. */
   wear(tex: PlantPictures, plants: SceneSpec['plants']): void {

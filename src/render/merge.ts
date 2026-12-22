@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-/** Joins every mesh under `group` that shares a material into one, except below the named top nodes. Emptied nodes go. */
-export function mergeStatic(group: THREE.Group, keep: ReadonlySet<string>): void {
+/** Joins every mesh under `group` that shares a material into one. The named top nodes stay objects of their own, joined up only within. Emptied nodes go. */
+export function mergeStatic(group: THREE.Object3D, keep: ReadonlySet<string>): void {
   group.updateMatrixWorld(true);
+  for (const n of group.children) if (keep.has(n.name) && n.children.length > 1) mergeStatic(n, new Set());
   const lots = new Map<string, THREE.Mesh[]>();
   const nodes = group.children.filter((n) => !keep.has(n.name));
   for (const node of nodes) {

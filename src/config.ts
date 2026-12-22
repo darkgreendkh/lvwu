@@ -9,4 +9,4 @@ export const DOOR = { swingSeconds: 0.9, slideSeconds: 1.4, openAngle: 1.55, lea
 export const FRAME = { maxDt: 0.1 };
 /** Indoors: per room, in src/world/rooms.ts. Each scene in layout/scenes.json shifts both.
  *  `window`: how much brighter the outdoors looks from a room than from outside. */
-export const EXPOSURE = { outside: 1, window: 1.5, seconds: 0.7 };
+export const EXPOSURE = { outside: 1, window: 1.5, night: 0.7, seconds: 0.7 };

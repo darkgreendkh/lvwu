@@ -12,18 +12,20 @@ const trees = treeSpots();
 const cherries = [...blossoming(trees)];
 const leaves = fallenLeaves();
 
-describe('the eight scenes', () => {
+describe('the scenes', () => {
   it('are all there, each season in its own plants', () => {
-    for (const s of Object.keys(SEASONS) as Season[]) for (const w of ['clear', 'wet'] as const) expect(isMade(s, w), `${s} ${w}`).toBe(true);
+    for (const s of Object.keys(SEASONS) as Season[]) for (const w of ['clear', 'wet'] as const) for (const t of ['day', 'night'] as const) expect(isMade(s, w, t), `${s} ${w} ${t}`).toBe(true);
     for (const [id, s] of Object.entries(SCENES)) expect(s.plants, id).toBe(id.split('-')[0]);
   });
 
   it('keep the sun in the same quarter, lower in spring and lower still in autumn', () => {
     const at = (id: keyof typeof SCENES): number => SCENES[id]!.sun.elevationDeg;
-    expect(new Set(Object.values(SCENES).map((s) => s.sun.azimuthDeg)).size).toBe(1);
+    for (const night of [false, true]) expect(new Set(Object.values(SCENES).filter((s) => !!s.night === night).map((s) => s.sun.azimuthDeg)).size).toBe(1);
     expect(at('summer-clear')).toBeGreaterThan(at('spring-clear'));
     expect(at('spring-clear')).toBeGreaterThan(at('autumn-clear'));
     expect(at('autumn-clear')).toBeGreaterThan(at('winter-clear'));
+    // The full moon runs the other way round.
+    expect(at('winter-clear-night')).toBeGreaterThan(at('summer-clear-night'));
     // Spring rain is finer than summer's.
     expect(SCENES['spring-rain']!.drops!).toBeLessThan(SCENES['summer-rain']!.drops ?? 1);
   });

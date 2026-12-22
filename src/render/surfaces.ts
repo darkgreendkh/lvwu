@@ -5,7 +5,8 @@ import { WEATHER } from '../weather/state';
 import { sparkle } from '../weather/snow';
 import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
-import { SHADOW_CENTRE, withDarkRooms } from './shadows';
+import { MOON_INDOORS, SHADOW_CENTRE, withDarkRooms } from './shadows';
+import { LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
@@ -20,7 +21,7 @@ export interface BakedLight {
   /** The hearth's glow in the same layout, in the hall only. */
   fire?: THREE.Texture;
   /** Light of the fixed lamps in the same layout, one circuit per channel, and how far each is on. */
-  lamps?: { map: THREE.Texture; levels: { value: THREE.Vector4 }; /** Light from lamps upstairs, in the green of another picture. */ spill?: { map: THREE.Texture; level: { value: number } }; /** Eases off where it would burn out: more in rooms the eyes open wide for. */ ease: number };
+  lamps?: { map: THREE.Texture; levels: { value: THREE.Vector4 }; /** Further circuits in a second picture. */ spill?: { map: THREE.Texture; level: { value: THREE.Vector4 } }; /** Eases off where it would burn out: more in rooms the eyes open wide for. */ ease: number };
 }
 
 /** The deck's own reflections when it is wet: the house front, trees and sky seen from the middle of it, fitted to the front wall. */
@@ -90,7 +91,9 @@ export class Surfaces {
 
   make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors'): THREE.MeshStandardMaterial {
     // What follows an @ tells which circuit lights it (src/world/Circuit.ts).
-    const d = DEFS[name.split('@')[0]];
+    const [, tex, normal, nap] = name.startsWith('family:') ? name.split(':') : [];
+    const family = tex !== undefined;
+    const d: SurfaceDef = family ? { tex: tex || undefined, normal: Number(normal), sheen: Number(nap) } : DEFS[name.split('@')[0]];
     if (!d) throw new Error(`no surface "${name}" in layout/materials.json`);
     const color = new THREE.Color(...((d.color ?? [1, 1, 1]) as [number, number, number]));
     const m = d.sheen ? new THREE.MeshPhysicalMaterial({ sheen: d.sheen, sheenRoughness: 0.55, sheenColor: color.clone().lerp(new THREE.Color(1, 1, 1), 0.4) }) : new THREE.MeshStandardMaterial();
@@ -124,9 +127,37 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow');
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family);
     return m;
   }
+}
+
+/** Tints reach a little above 1; they are stored as a share of this. */
+const TINT_MAX = 1.5;
+
+/** Surfaces that differ only in colour, gloss and nap are one material, and can be drawn in one go: what tells them apart is written into their corners by `tint`.
+ *  Null for those that shine, let light through or have rules of their own. */
+export function familyOf(name: string): string | null {
+  const d = DEFS[name];
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror'].includes(name)) return null;
+  return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
+}
+
+/** Writes a surface's colour, roughness, metal and nap into every corner of a mesh, for its family's material. */
+export function tint(g: THREE.BufferGeometry, name: string): void {
+  const d = DEFS[name]; const n = g.getAttribute('position').count; const [r, gr, b] = d.color ?? [1, 1, 1];
+  const own = d.vertexColor ? g.getAttribute('color') : null;
+  const colors = new Uint16Array(n * 4); const gloss = new Uint8Array(n * 4);
+  const share = (v: number): number => Math.round((Math.min(v, TINT_MAX) / TINT_MAX) * 65535);
+  for (let i = 0; i < n; i++) {
+    colors.set([share(r * (own?.getX(i) ?? 1)), share(gr * (own?.getY(i) ?? 1)), share(b * (own?.getZ(i) ?? 1)), Math.round((d.rough ?? 1) * 65535)], i * 4);
+    gloss.set([Math.round((d.metal ?? 0) * 255), Math.round((d.sheen ?? 0) * 255)], i * 4);
+  }
+  g.setAttribute('tint', new THREE.BufferAttribute(colors, 4, true));
+  g.setAttribute('gloss', new THREE.BufferAttribute(gloss, 4, true));
+  g.deleteAttribute('color');
+  // Without a photo there is nothing to lay out.
+  if (!d.tex) g.deleteAttribute('uv');
 }
 
 /** Snow under the terrace cloth melts away: it sinks into what it lies on, unevenly, and is gone before it could come out below. */
@@ -144,7 +175,7 @@ export function underCloth(s: THREE.WebGLProgramParametersWithUniforms): void {
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false): void {
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false): void {
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
   const outdoors = baked && !probe;
@@ -152,9 +183,10 @@ function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, tra
   m.onBeforeCompile = (s) => {
     if (sparkles) underCloth(s);
     s.uniforms.shadowCentre = SHADOW_CENTRE;
+    s.uniforms.moonIndoors = MOON_INDOORS;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;')
+    let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;\nuniform float moonIndoors;')
       .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld'));
     if (baked) {
       f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
@@ -169,7 +201,7 @@ ${fire ? `
           vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
           lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${lamps ? `
-          vec3 lampGlow = vec3(1.0, 0.77, 0.54) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + texture2D(spillMap, vLightMapUv).g * spillLevel' : ''}) * PI;
+          vec3 lampGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + dot(texture2D(spillMap, vLightMapUv), spillLevel)' : ''}) * PI;
           lightMapIrradiance += lampGlow / (1.0 + ${lamps.ease.toFixed(2)} * dot(lampGlow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
@@ -192,7 +224,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       if (lamps.spill) {
         s.uniforms.spillMap = { value: lamps.spill.map };
         s.uniforms.spillLevel = lamps.spill.level;
-        f = f.replace('#include <common>', '#include <common>\nuniform sampler2D spillMap;\nuniform float spillLevel;');
+        f = f.replace('#include <common>', '#include <common>\nuniform sampler2D spillMap;\nuniform vec4 spillLevel;');
       }
     }
     if (probe || outdoors && boards) {
@@ -222,7 +254,13 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       // The leaf is thinner than the shadow map can tell: keep the sun off its inner face by hand.
       f = f.replace('#include <common>', '#include <common>\nuniform vec2 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;\nuniform float doorLight;\nuniform vec3 leafFire;\nuniform float fireLight;')
         .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);')
-        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer);');
+        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer) + lampsNear(vProbeWorld) * outer;');
+    }
+    if (leaf !== 'indoors' && !baked) {
+      // Things out of doors without baked light still catch some from the lamps round about.
+      s.uniforms.nearLamps = NEAR_LAMPS;
+      f = f.replace('#include <common>', `#include <common>\n${NEAR_LAMPS_GLSL}`);
+      if (!leaf) f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance += lampsNear(vProbeWorld);');
     }
     if (overhead) {
       // Seen from below: the sky glows through the cloth, and it hangs over grey boards, not over the meadow's green.
@@ -240,7 +278,17 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
     if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
+    // After the rain's own changes, so that these come first in the shader.
+    if (family) {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 gloss;\nvarying vec4 vTint;\nvarying vec2 vGloss;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvTint = vec4(tint.rgb * ${TINT_MAX.toFixed(2)}, tint.a);\nvGloss = gloss.xy;`);
+      f = f.replace('#include <common>', '#include <common>\nvarying vec4 vTint;\nvarying vec2 vGloss;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint.rgb;')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vTint.a;')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vGloss.x;')
+        .replace('#include <lights_physical_fragment>', THREE.ShaderChunk.lights_physical_fragment.replace('material.sheenColor = sheenColor;', 'material.sheenColor = mix(vTint.rgb, vec3(1.0), 0.4) * vGloss.y;'));
+    }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}`;
 }

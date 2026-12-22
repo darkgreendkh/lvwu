@@ -56,7 +56,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   });
 
   it('have every wall switch where the layout puts it', () => {
-    const nodes = ['room', 'upper'].flatMap((m) => readModel(m).nodes);
+    const nodes = ['room', 'upper', 'lanterns'].flatMap((m) => readModel(m).nodes);
     const { levels } = expandHouse();
     for (const s of SWITCHES) {
       const at = nodes.find((n) => n.name === s.id)?.translation ?? [];
@@ -71,7 +71,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     // Made along with the rest, asked for by no surface.
     const UNUSED = new Set(['forest-floor_arm.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
     for (const [id, spec] of Object.entries(SCENES)) {
-      const bytes = steps + weigh(DIR, (f) => !!spec.snow || f !== 'snow.glb') + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
+      const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (!!spec.night || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
         + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdr`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
       expect(bytes / 1e6, id).toBeLessThan(150);
     }
@@ -84,7 +84,8 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     }
     for (const name of ['shell', 'room']) { expect(manifest[`fire-${name}`]).toBe(manifest[name]); expect(existsSync(`${DIR}/fire-${name}.exr`)).toBe(true); }
     for (const name of ['shell', 'room', 'upper', 'suite']) { expect(manifest[`lamps-${name}`], `lamps-${name}`).toBe(manifest[name]); expect(existsSync(`${DIR}/lamps-${name}.exr`)).toBe(true); }
-    for (const name of ['shell', 'room']) expect(existsSync(`${DIR}/lamps-${name}-a.exr`)).toBe(true);
+    for (const name of ['shell', 'room']) for (const p of 'ab') expect(existsSync(`${DIR}/lamps-${name}-${p}.exr`)).toBe(true);
+    for (const name of ['outside', 'terrace', 'ground', 'snow']) { expect(manifest[`glow-${name}`], `glow-${name}`).toBe(manifest[name === 'ground' ? 'outside' : name]); for (const p of 'abcde') expect(existsSync(`${DIR}/glow-${name}-${p}.exr`)).toBe(true); }
     for (const [id, spec] of Object.entries(SCENES)) {
       const dir = `public/assets/scenes/${id}`;
       const lit = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as Record<string, number>;

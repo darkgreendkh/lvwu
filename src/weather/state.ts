@@ -21,6 +21,8 @@ export const WEATHER = {
   doors: { value: 1 },
   /** Light coming from the sky's rim: what rain and mist look like. */
   haze: { value: new THREE.Color() },
+  /** 1 by day; at night next to nothing: what is left of light that shaders make up without measuring it. */
+  day: { value: 1 },
   /** How fast it swallows things, per metre; 0 on clear days. */
   mist: { value: 0 },
 };

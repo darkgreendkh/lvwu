@@ -1,7 +1,7 @@
-import { FIRST, isMade, isSeason, isWeather, type Season, type Weather } from './scenes';
+import { FIRST, isMade, isSeason, isTime, isWeather, type Pick as ScenePick } from './scenes';
 
 export type Quality = 'high' | 'medium';
-export interface Settings { quality: Quality; volume: number; season: Season; weather: Weather }
+export interface Settings extends ScenePick { quality: Quality; volume: number }
 
 const KEY = 'lvwu.settings';
 
@@ -21,7 +21,7 @@ export function loadSettings(store: () => Store = local): Settings {
     const saved = JSON.parse(store().getItem(KEY) ?? '{}') as Partial<Settings> | null;
     if (saved?.quality === 'high' || saved?.quality === 'medium') s.quality = saved.quality;
     if (typeof saved?.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) s.volume = saved.volume;
-    if (isSeason(saved?.season) && isWeather(saved?.weather) && isMade(saved.season, saved.weather)) { s.season = saved.season; s.weather = saved.weather; }
+    if (isSeason(saved?.season) && isWeather(saved?.weather) && isMade(saved.season, saved.weather)) { s.season = saved.season; s.weather = saved.weather; if (isTime(saved.time) && isMade(saved.season, saved.weather, saved.time)) s.time = saved.time; }
   } catch { /* unreadable: start afresh */ }
   return s;
 }

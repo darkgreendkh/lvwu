@@ -13,8 +13,8 @@ const STEPS = {
   textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py']],
   sky: [['python', 'scripts/prepare_sky.py']],
   plants: [blend('plants', 'summer', 'models'), ...SEASONS.flatMap((s) => ['cards', 'far'].flatMap((k) => [blend('plants', s, k), ['python', 'scripts/pack_plants.py', s, k]]))],
-  // The first scene makes the models, so it has to come before the others.
-  bake: [...Object.keys(SCENES).map((s) => blend('bake', s, '256')), blend('bake', 'fire', '256'), blend('bake', 'lamps', '384')],
+  // The first scene makes the models, so it has to come before the others. Nights only light them. What the lamps throw outside is shared by all nights.
+  bake: [...Object.entries(SCENES).map(([s, { night }]) => blend('bake', s, '256', ...(night ? ['light'] : []))), blend('bake', 'fire', '256'), blend('bake', 'lamps', '768'), blend('lanterns'), blend('bake', 'glow', '192'), blend('bake', 'glow-snow', '192')],
 };
 
 const wanted = process.argv.slice(2);

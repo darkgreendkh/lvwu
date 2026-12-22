@@ -1,4 +1,4 @@
-import { SEASONS, isMade, weatherName, type Season, type Weather } from '../scenes';
+import { SEASONS, isMade, weatherName, type Pick, type Season, type Time, type Weather } from '../scenes';
 import type { Quality, Settings } from '../settings';
 import { VIEWS } from '../views';
 
@@ -10,6 +10,7 @@ const CSS = `
 #hud .veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #2b2a2799; pointer-events: auto; cursor: pointer; text-align: center; }
 #hud h1 { margin: 0; font-size: 30px; font-weight: 500; letter-spacing: .12em; }
 #hud .veil p { margin: 0; max-width: 34em; padding: 0 20px; }
+#hud .veil .note { font-size: 13px; color: #ffd9a0; }
 #hud .set { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 34px; padding: 10px 24px; cursor: default; }
 #hud .set > div { display: flex; align-items: center; gap: 10px; }
 #hud .set button { padding: 3px 14px; border: 1px solid #fff6; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
@@ -30,8 +31,8 @@ export class Hud {
   private readonly hint = document.createElement('div');
   private readonly stats = document.createElement('div');
 
-  /** `settings` and `scene` (what is asked for right now) are changed in place, then `onChange` told; 'season' stands for both season and weather. */
-  constructor(onEnter: () => void, settings: Settings, private readonly scene: { season: Season; weather: Weather }, onChange: (what: 'quality' | 'volume' | 'season') => void) {
+  /** `settings` and `scene` (what is asked for right now) are changed in place, then `onChange` told; 'season' stands for season, weather and time of day. */
+  constructor(onEnter: () => void, settings: Settings, private readonly scene: Pick, onChange: (what: 'quality' | 'volume' | 'season') => void) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.append(style);
@@ -46,7 +47,7 @@ export class Hud {
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
     this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p>
       <p>WASD 走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>
-      <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div></div>
+      <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 <button data-time="day">白天</button><button data-time="night">夜晚</button></div></div>
       <div class="set play"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div><div><label for="volume">音量</label><input id="volume" type="range" min="0" max="100" step="5"></div></div>`;
     this.wireScene(onChange);
     this.wireSettings(settings, onChange);
@@ -55,17 +56,17 @@ export class Hud {
     document.body.append(root);
   }
 
-  /** Marks the season and weather asked for, and greys out what has not been made yet. */
+  /** Marks the season, weather and time asked for, and greys out what has not been made yet. */
   showScene(): void {
     const { scene } = this;
     for (const b of this.veil.querySelectorAll<HTMLButtonElement>('.scene button')) {
-      const season = (b.dataset.season ?? scene.season) as Season; const weather = (b.dataset.weather ?? scene.weather) as Weather;
+      const season = (b.dataset.season ?? scene.season) as Season; const weather = (b.dataset.weather ?? scene.weather) as Weather; const time = (b.dataset.time ?? scene.time) as Time;
       if (b.dataset.weather) b.textContent = weatherName(season, weather);
       // A season counts as made with either weather: picking it takes the one there is.
-      const made = b.dataset.season ? isMade(season, 'clear') || isMade(season, 'wet') : isMade(season, weather);
+      const made = b.dataset.season ? isMade(season, 'clear') || isMade(season, 'wet') : isMade(season, weather, time);
       b.disabled = !made;
       b.title = made ? '' : '还没做好';
-      b.setAttribute('aria-pressed', String(b.dataset.season ? season === scene.season : weather === scene.weather));
+      b.setAttribute('aria-pressed', String(b.dataset.season ? season === scene.season : b.dataset.time ? time === scene.time : weather === scene.weather));
     }
   }
 
@@ -79,7 +80,9 @@ export class Hud {
       if (b.dataset.season) {
         scene.season = b.dataset.season as Season;
         if (!isMade(scene.season, scene.weather)) scene.weather = scene.weather === 'clear' ? 'wet' : 'clear';
-      } else scene.weather = b.dataset.weather as Weather;
+      } else if (b.dataset.time) scene.time = b.dataset.time as Time;
+      else scene.weather = b.dataset.weather as Weather;
+      if (!isMade(scene.season, scene.weather, scene.time)) scene.time = 'day';
       this.showScene();
       onChange('season');
     });
@@ -109,6 +112,8 @@ export class Hud {
     this.veil.querySelector('.enter')!.textContent = text ?? '点击画面进入';
     this.veil.style.pointerEvents = text === null ? '' : 'none';
   }
+  /** A lasting remark on the pause page. */
+  setNote(text: string): void { const p = document.createElement('p'); p.className = 'note'; p.textContent = text; this.veil.append(p); }
   setPaused(paused: boolean): void { this.veil.hidden = !paused; }
   setHint(text: string | null): void { this.hint.textContent = text ?? ''; }
   setStats(text: string): void { this.stats.textContent = text; }

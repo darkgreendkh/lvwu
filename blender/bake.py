@@ -3,8 +3,9 @@ blender -b -P blender/bake.py -- <scene> [samples] [group,...] [light]   -> publ
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
 light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, `lamps` that of the lamps on every room; all scenes share both.
+`glow` bakes what every lamp, indoors and out, throws on the outside of the house, the terrace and the ground, `glow-snow` the same on the settled snow; the nights share these.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
-Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
+Stored as Cycles' colourless diffuse light, i.e. irradiance / pi; at night KEEP times that, for the file's sake."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
 from lib import *
 import subprocess
@@ -17,15 +18,17 @@ args = [a for a in args if a != 'light']
 BASE = 'summer-clear'
 WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
-FIRE, LAMPS = SCENE == 'fire', SCENE == 'lamps'
-SHARED = FIRE or LAMPS
+FIRE, LAMPS, SPILT = SCENE == 'fire', SCENE == 'lamps', SCENE in ('glow', 'glow-snow')
+SHARED = FIRE or LAMPS or SPILT
 if not SHARED: scene.NOW['scene'] = SCENE; scene.weather()
+if SCENE == 'glow-snow': scene.NOW['scene'] = WINTER
+KEEP = 16 if not SHARED and scene.weather().get('night') else 1      # src/render/assets.ts divides by it
 SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
-if not SHARED and scene.weather()['snow']: SIZE['snow'] = 2048
+if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
 makes = lambda group: not LIGHT and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
-only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else [*SIZE, 'ground']
+only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'ground'] if SPILT else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 LIT = OUT if SHARED else path('public/assets/scenes', SCENE)
 for d in (OUT, LIT, path('build/uv')): os.makedirs(d, exist_ok=True)
@@ -94,12 +97,12 @@ def spread(a, r):
     return a
 
 
-def tidy(rgb, pos, nor):
+def tidy(rgb, pos, nor, wide=False):
     """Smooths the light in space, then grows every patch outward so filtering at its rim never picks up black."""
     work, done = path('build', 'light.npz'), path('build', 'light.npy')
     np.savez(work, light=rgb, pos=pos, nor=nor)
     env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
-    print(subprocess.run(['python', path('scripts/smooth_light.py'), work, done], check=True, capture_output=True, text=True, env=env).stdout)
+    print(subprocess.run(['python', path('scripts/smooth_light.py'), work, done, *(['wide'] if wide else [])], check=True, capture_output=True, text=True, env=env).stdout)
     rgb = np.load(done)
     m = (rgb.sum(2, keepdims=True) > 0).astype(np.float32)
     for _ in range(10):
@@ -183,15 +186,19 @@ def bake(group, obs, name=None):
         s.cycles.samples = 1
         select([whole]); bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **more)
         a = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(size, size, 4)[..., :3].copy()
-    total = total.reshape(size, size, 4)
+    total = total.reshape(size, size, 4) * KEEP
     pos = look('POSITION')
     nor = look('NORMAL', normal_space='OBJECT')
     # Surfaces no lamp reaches are dark, not empty: their neighbours' light must not flow into them.
-    if LAMPS: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
+    if LAMPS or SPILT: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
     lit = total[..., :3].sum(2) > 0
-    total[..., :3] = tidy(total[..., :3], pos, nor)
+    total[..., :3] = tidy(total[..., :3], pos, nor, LAMPS and group in ('upper', 'suite'))
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
     moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit) if SCENE == BASE else 0
+    if SPILT:
+        # Soft enough for half the resolution.
+        total = total.reshape(size // 2, 2, size // 2, 2, 4).mean((1, 3)); img = bpy.data.images.new(f'half-{group}', size // 2, size // 2, float_buffer=True); img.colorspace_settings.name = 'Non-Color'
+    if LAMPS and (name or group).endswith('-b'): total[..., 1:3] = 0   # one circuit in here; the page reads only red
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
     for o in obs: o.hide_render = False
@@ -214,7 +221,7 @@ def denoise(img, file):
     t.links.new(i.outputs['Image'], d.inputs['Image']); t.links.new(d.outputs[0], o.inputs[0])
     s.compositing_node_group = t; s.render.use_compositing = True
     f = s.render.image_settings
-    f.file_format = 'OPEN_EXR'; f.color_mode = 'RGB'; f.color_depth = '16'; f.exr_codec = 'DWAA'; f.quality = 90
+    f.file_format = 'OPEN_EXR'; f.color_mode = 'RGB'; f.color_depth = '16'; f.exr_codec = 'DWAA'; f.quality = 80 if FIRE or LAMPS else 90
     s.view_settings.view_transform = 'Raw'
     s.render.filepath = file
     bpy.ops.render.render(write_still=True, scene=s.name)
@@ -241,12 +248,19 @@ def bake_ground(ground, water):
         a = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(a)
         return img, a
 
+    if SPILT:
+        for part, circuits in fixtures.GLOW_PASSES:
+            kindle(circuits)
+            img, _ = pass_(1024, False, False, {'DIRECT', 'INDIRECT'}, 256)
+            denoise(img, path(OUT, f'glow-ground{part}.exr')); say('ground', part)
+        water.hide_render = False; return
     shines = scene.weather()['sun']['intensity'] > 0
-    img, sky = pass_(1024, True, False, {'DIRECT', 'INDIRECT'}, 48)
+    img, sky = pass_(1024, True, False, {'DIRECT', 'INDIRECT'}, 48); sky *= KEEP
     say('ground sky')
     if shines:
         img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
-        img.pixels.foreach_set(sky + bounce); img.update()
+        sky += bounce * KEEP
+    img.pixels.foreach_set(sky); img.update()
     denoise(img, path(LIT, 'ground.exr'))
     if not shines: water.hide_render = False; return
     face, sun = pass_(2048, False, True, {'DIRECT'}, 16)
@@ -296,9 +310,16 @@ for m in bpy.data.materials:
     if m.node_tree and (b := m.node_tree.nodes.get('Principled BSDF')):
         for l in list(b.inputs['Normal'].links): m.node_tree.links.remove(l)
 if FIRE: scene.firelight()
-if LAMPS:
-    import fixtures
-    scene.light(False, False); scene.shut_doors(('bedroom', 'bath', 'study')); fixtures.prepare()
+if LAMPS or SPILT:
+    import fixtures, lanterns
+    scene.light(False, False); scene.shut_doors(('bedroom', 'bath', 'study'))
+    if SPILT: lanterns.build()
+    fixtures.prepare()
+
+
+def kindle(circuits):
+    fixtures.shine(circuits); lanterns.shine(circuits)
+    if 'fire' in circuits: scene.firelight(circuits['fire'])
 
 
 def note():
@@ -323,13 +344,13 @@ for g in only:
         for o in groups[g]: o['build'] = stamp[g]
         # Kept as unwrapped, before `rescue` moves the smallest faces: in every later bake they must still cover the texels others now borrow from them.
         keep_layout(g, groups[g])
-    for part, circuits in fixtures.PASSES[g] if LAMPS else (('', None),):
-        if LAMPS: fixtures.shine(circuits)
+    for part, circuits in fixtures.PASSES[g] if LAMPS else fixtures.GLOW_PASSES if SPILT else (('', None),):
+        if LAMPS or SPILT: kindle(circuits)
         snow = bare_boards() if g in ('terrace', 'outside') and made.get('snow') else None
-        bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else None)
+        bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else f'glow-{g}{part}' if SPILT else None)
         if snow: bpy.data.objects.remove(snow[1], do_unlink=True); snow[0].hide_render = False
     if makes(g): export(g, groups[g])
-    if SHARED: stamp[f'{SCENE}-{g}'] = stamp[g]
+    if SHARED: stamp[f"{'glow' if SPILT else SCENE}-{g}"] = stamp[g]
     else: lit[g] = stamp[g]
     note()
 if SCENE == BASE and not LIGHT:
@@ -338,6 +359,8 @@ if SCENE == BASE and not LIGHT:
         export('glass', made['glass']); export('doors', doors.build())
         stamp['glass'] = stamp['doors'] = stamp['room']
     if 'terrace' in only: export('green', made['green']); stamp['green'] = stamp['terrace']
-if light_ground: bake_ground(*made['ground'])
+if light_ground:
+    bake_ground(*made['ground'])
+    if SPILT: stamp['glow-ground'] = stamp['outside']
 note()
 say('done')

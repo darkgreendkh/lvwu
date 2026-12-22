@@ -49,3 +49,9 @@
 | `steps/snow-2.m4a` | 雪地轻柔压雪脚步 | 0.38s | 3.9 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
 | `steps/snow-3.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.2 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
 | `steps/snow-4.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.1 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
+| `wildlife/cricket-1.m4a` | 晴夜蟋蟀 | 2.23s | 18.9 KB | [cricket chirping (slow)](https://freesound.org/people/_sinny_/sounds/822935/) by _sinny_ |
+| `wildlife/cricket-2.m4a` | 晴夜蟋蟀 | 2.20s | 19.5 KB | [cricket.wav](https://freesound.org/people/ceich93/sounds/263865/) by ceich93 |
+| `wildlife/cricket-3.m4a` | 晴夜蟋蟀 | 0.26s | 3.3 KB | [cricket.wav](https://freesound.org/people/ceich93/sounds/263865/) by ceich93 |
+| `wildlife/frog-1.m4a` | 晴夜蛙鸣 | 0.43s | 4.5 KB | [Frog.ogg](https://freesound.org/people/egomassive/sounds/536759/) by egomassive |
+| `wildlife/frog-2.m4a` | 晴夜蛙鸣 | 0.48s | 4.9 KB | [frog.mp3](https://freesound.org/people/BinaryMonkFlint/sounds/251938/) by BinaryMonkFlint |
+| `wildlife/frog-3.m4a` | 晴夜蛙鸣 | 0.26s | 3.4 KB | [Frog croaking sound effect](https://freesound.org/people/betterchinese/sounds/354132/) by betterchinese |

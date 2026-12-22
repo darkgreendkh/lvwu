@@ -28,12 +28,12 @@ def light(sky=True, sun=True):
         if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
 
 
-def firelight():
+def firelight(color=(1.0, 0.40, 0.115)):
     """The hearth alone: three small glowing balls where the flames stand. Nothing else shines."""
     light(False, False)
     for i, (y, z, radius, power) in enumerate(((0.88, 0.30, 0.09, 26), (0.82, 0.17, 0.07, 15), (0.82, 0.44, 0.07, 13))):
-        d = bpy.data.lights.new(f'Flame{i}', 'POINT'); d.shadow_soft_size = radius; d.energy = power; d.color = (1.0, 0.40, 0.115)
-        o = bpy.data.objects.new(f'Flame{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(-5.33, y, z)
+        d = bpy.data.lights.new(f'Lamp-flame{i}', 'POINT'); d.shadow_soft_size = radius; d.energy = power; d.color = color
+        o = bpy.data.objects.new(f'Lamp-flame{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(-5.33, y, z)
 
 
 def terrain():

@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OUTER } from '../layout/house';
+import { OUTER, SWITCHES } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
-import { ROOMS, type RoomId } from '../world/rooms';
+import { ROOMS, insideness, roomAt, type RoomId } from '../world/rooms';
 import { LAMPLIGHT, LAMP_EASE, SPILL } from '../world/Circuit';
 import { mergeStatic } from './merge';
+import { withTwins } from './twins';
 import { loadLight } from './decode';
-import { DECK, Surfaces, underCloth, type BakedLight, type LeafLight } from './surfaces';
+import { GLOW_PICTURES, type GlowMaps, type GlowPart } from './glow';
+import { DECK, Surfaces, familyOf, tint, underCloth, type BakedLight, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
 const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
-const PLAIN = ['glass', 'doors', 'green'] as const;
+const PLAIN = ['glass', 'doors', 'green', 'lanterns'] as const;
 export type Group = (typeof GROUPS)[number];
 export type ModelName = Group | (typeof PLAIN)[number];
 /** Light on the two outside doors, indoors and out, matched by eye to the baked walls beside them. */
@@ -31,6 +33,8 @@ export interface Assets {
   blank: THREE.Texture;
   /** Materials lit by each group's baked light, which changes with the scene. */
   lit: Record<Group, THREE.MeshStandardMaterial[]>;
+  /** The glass of the lamps out of doors. */
+  bulbs: THREE.MeshStandardMaterial[];
   outdoors: OutdoorAssets;
   /** Which build of the models this is; every scene's light must belong to the same one. */
   stamps: Record<string, number>;
@@ -45,6 +49,9 @@ export interface SceneAssets {
   groundLight: THREE.Texture;
   groundSun: THREE.Texture;
   plants: PlantPictures;
+  /** At night: what the lamps throw on everything outside. */
+  glow: GlowMaps | null;
+  snowLight: THREE.Texture | null;
   /** Settled snow, with its own light. */
   snow: THREE.Object3D | null;
   /** Frees everything but what `next` goes on using. */
@@ -71,15 +78,38 @@ function asLight(t: THREE.Texture): THREE.Texture {
 
 interface LampLight { map: THREE.Texture; spill: THREE.Texture | null }
 
-/** The lamps' light on one group of meshes, a circuit per channel. The hall has one more than a picture holds: it comes in the red of a second one, beside the light from the corridor upstairs. */
+/** The lamps' light on one group of meshes, a circuit per channel. The hall has more than a picture holds: its fourth comes in the red of a second one, beside the light from the corridor upstairs and the floor lamp, and the lamp over the table in a third; those are moved into the free fourth channels. */
 async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<LampLight | null> {
   const stamp = stamps[`lamps-${group}`];
   if (stamp !== stamps[group]) return null;
   const four = group === 'shell' || group === 'room';
-  const [rgb, a] = await Promise.all([loadLight(`/assets/house/lamps-${group}.exr?${stamp}`, manager), four ? loadLight(`/assets/house/lamps-${group}-a.exr?${stamp}`, manager) : null]);
-  const into = rgb.image.data as unknown as Uint16Array; const from = a?.image.data as unknown as Uint16Array | undefined;
-  for (let i = 3; i < into.length; i += 4) into[i] = from ? from[i - 3] : 0;
+  const [rgb, a, b] = await Promise.all(['', ...(four ? ['-a', '-b'] : [])].map((part) => loadLight(`/assets/house/lamps-${group}${part}.exr?${stamp}`, manager))) as [THREE.DataTexture, THREE.DataTexture?, THREE.DataTexture?];
+  // The red of one picture becomes the fourth channel of another.
+  const tuck = (to: THREE.DataTexture, from?: THREE.DataTexture): void => {
+    const into = to.image.data as unknown as Uint16Array; const red = from?.image.data as unknown as Uint16Array | undefined;
+    for (let i = 3; i < into.length; i += 4) into[i] = red ? red[i - 3] : 0;
+  };
+  tuck(rgb, a);
+  if (a) tuck(a, b);
+  b?.dispose();
   return { map: asLight(rgb), spill: a ? asLight(a) : null };
+}
+
+/** Lamp light on the outside, once fetched, stays for every other night. */
+const glowing = new Map<GlowPart, Promise<THREE.Texture[]>>();
+async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<GlowMaps> {
+  const parts: GlowPart[] = ['outside', 'terrace', 'ground', ...(snowy ? ['snow'] as const : [])];
+  const maps = await Promise.all(parts.map((part) => {
+    const stamp = stamps[`glow-${part}`];
+    if (stamp === undefined || stamp !== stamps[part === 'ground' ? 'outside' : part]) throw new Error(`灯光 glow-${part} 和模型不是同一次生成的，请重新运行 npm run assets bake`);
+    let got = glowing.get(part);
+    if (!got) {
+      glowing.set(part, got = Promise.all(GLOW_PICTURES.map((p) => loadLight(`/assets/house/glow-${part}-${p}.exr?${stamp}`, manager))));
+      got.catch(() => glowing.delete(part));
+    }
+    return got;
+  }));
+  return Object.fromEntries(parts.map((p, i) => [p, maps[i]]));
 }
 
 export async function loadPlants(season: string, manager?: THREE.LoadingManager): Promise<PlantPictures> {
@@ -113,10 +143,11 @@ export async function loadScene(id: SceneId, stamps: Record<string, number>, sur
   const wears = shown?.spec.plants === spec.plants ? Promise.resolve(shown.plants) : loadPlants(spec.plants, manager);
   const cover = GROUND_COVER[spec.plants];
   const model = spec.snow ? new GLTFLoader(manager).loadAsync(`/assets/house/snow.glb?${stamps.snow}`) : Promise.resolve(null);
-  const [got, [dressed, settled, covered]] = await Promise.all([Promise.allSettled(wanted), Promise.allSettled([wears, model, cover ? surfaces.ready(cover, spec.snow > 0) : null])]);
-  const failed = [...got, dressed, settled, covered].find((r) => r.status === 'rejected');
+  const lamps = spec.night ? loadGlow(spec.snow > 0, stamps, manager) : Promise.resolve(null);
+  const [got, [dressed, settled, covered, shone]] = await Promise.all([Promise.allSettled(wanted), Promise.allSettled([wears, model, cover ? surfaces.ready(cover, spec.snow > 0) : null, lamps])]);
+  const failed = [...got, dressed, settled, covered, shone].find((r) => r.status === 'rejected');
   const textures = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value as THREE.Texture] : []));
-  if (failed || dressed.status === 'rejected' || settled.status === 'rejected') {
+  if (failed || dressed.status === 'rejected' || settled.status === 'rejected' || shone.status === 'rejected') {
     for (const t of textures) t.dispose();
     if (dressed.status === 'fulfilled' && dressed.value !== shown?.plants) for (const t of Object.values(dressed.value)) t.dispose();
     throw (failed as PromiseRejectedResult).reason as Error;
@@ -128,21 +159,23 @@ export async function loadScene(id: SceneId, stamps: Record<string, number>, sur
   groundLight.generateMipmaps = false;
   groundSun.anisotropy = 4;
   groundSun.needsUpdate = true;
-  const snow = settled.value?.scene ?? null;
+  const snow = settled.value?.scene ?? null; const snowLight = snow ? asLight(maps[GROUPS.length]) : null;
   snow?.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.material = surfaces.make('snow', { map: asLight(maps[GROUPS.length]) });
+    mesh.material = surfaces.make('snow', { map: snowLight! });
     mesh.castShadow = mesh.receiveShadow = true;
     // Its shadow sinks with it.
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
     mesh.customDepthMaterial.onBeforeCompile = underCloth;
   });
   return {
-    id, spec, plants, snow, sky: sky as THREE.DataTexture, groundLight, groundSun,
+    id, spec, plants, snow, snowLight, glow: shone.value, sky: sky as THREE.DataTexture, groundLight, groundSun,
     light: Object.fromEntries(GROUPS.map((g, i) => [g, asLight(maps[i])])) as Record<Group, THREE.Texture>,
     dispose: (next) => {
       for (const t of textures) t.dispose();
+      // They stay in memory, but not on the graphics card, until the next night.
+      if (!next?.glow) for (const maps of Object.values(shone.value ?? {})) for (const t of maps) t.dispose();
       if (next?.plants !== plants) for (const t of Object.values(plants)) t.dispose();
       snow?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
     },
@@ -190,18 +223,19 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants: plants.scene, tex: scene.plants },
     models: Object.fromEntries(names.map((n, i) => [n, models[i].scene])) as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] }, bulbs: [],
   };
   for (const n of names) {
-    const cache = new Map<string, THREE.MeshStandardMaterial>();
+    const cache = new Map<string, THREE.MeshStandardMaterial>(); const tinted = new Set<THREE.BufferGeometry>();
     const root = result.models[n];
     const baked = (GROUPS as readonly string[]).includes(n) ? scene.light[n as Group] : null;
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const name = (mesh.material as THREE.Material).name;
+      const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
+      if (family && !tinted.has(mesh.geometry)) { tint(mesh.geometry, made); tinted.add(mesh.geometry); }
       const top = topNode(mesh, root);
-      const room: RoomId | null = n === 'shell' || n === 'room' ? 'hall' : n === 'doors' ? DOOR_ROOM[top.name] ?? 'hall' : (top.userData.room as RoomId | undefined) ?? null;
+      const room: RoomId | null = n === 'lanterns' ? switchRoom(top.name) : n === 'shell' || n === 'room' ? 'hall' : n === 'doors' ? DOOR_ROOM[top.name] ?? 'hall' : (top.userData.room as RoomId | undefined) ?? null;
       // Items the player can use light up on their own: one set of materials per item.
       const item = n === 'doors' || apart.has(top.name.replace(/_shade$/, '')) ? top.name : '';
       const key = `${item}/${room}/${name}`;
@@ -209,13 +243,15 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
-        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
+        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : n === 'lanterns' && room ? 'indoors' : undefined));
+        m.userData.room = room;
         if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.
         if (room && !(n === 'doors' && name === 'glass')) result.reflecting[room].push(m);
       }
       mesh.material = m;
       const clear = name === 'glass';
+      if (n === 'lanterns' && name.startsWith('lamp')) result.bulbs.push(m);
       mesh.castShadow = !clear && name !== 'curtain';
       mesh.receiveShadow = !clear;
       if (clear) mesh.renderOrder = 5;
@@ -231,6 +267,14 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   return { assets: result, scene };
 }
 
+/** The room a switch of the outdoor lamps hangs in; null for those outside, and for the lamps. */
+function switchRoom(name: string): RoomId | null {
+  const s = SWITCHES.find((w) => w.id === name);
+  if (!s) return null;
+  const at = new THREE.Vector3(s.at[0] + s.face[0] * 0.5, { f1: 0.3, f2: 3.3, f3: 6.3 }[s.level], s.at[1] + s.face[1] * 0.5);
+  return insideness(at) > 0.4 ? roomAt(at.x, at.y, at.z) : null;
+}
+
 function topNode(o: THREE.Object3D, root: THREE.Object3D): THREE.Object3D {
   let node = o;
   while (node.parent && node.parent !== root) node = node.parent;
@@ -241,12 +285,57 @@ function topNode(o: THREE.Object3D, root: THREE.Object3D): THREE.Object3D {
 export class Reflections {
   readonly rooms = {} as Record<RoomId, THREE.Texture>;
   private readonly kept = new Map<RoomId | 'deck', THREE.WebGLRenderTarget>();
+  /** Rooms waiting for a new picture, and the one being taken: how many of its six sides are done. */
+  private readonly waiting = new Set<RoomId>();
+  private taking: { id: RoomId; side: number; target: THREE.WebGLCubeRenderTarget; cube: THREE.CubeCamera } | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly assets: Assets) {}
 
-  /** Photographs rooms from their middle and hands each picture to the surfaces in it; `deck` also does the deck. */
+  /** Asks for new pictures of these rooms, to be taken a side at a time so that no single frame has to wait for them. */
+  queue(ids: RoomId[]): void { for (const id of ids) this.waiting.add(id); }
+
+  /** Takes one more side, if any room is waiting. */
+  step(): void {
+    const { renderer, waiting } = this;
+    if (!this.taking) {
+      const [id] = waiting;
+      if (!id) return;
+      waiting.delete(id);
+      const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      const cube = new THREE.CubeCamera(0.05, 900, target);
+      cube.position.addVectors(ROOMS[id].min, ROOMS[id].max).multiplyScalar(0.5);
+      cube.coordinateSystem = renderer.coordinateSystem;
+      cube.updateCoordinateSystem();
+      cube.updateMatrixWorld();
+      this.taking = { id, side: 0, target, cube };
+    }
+    const { id, target, cube } = this.taking;
+    if (this.taking.side < 6) {
+      renderer.setRenderTarget(target, this.taking.side);
+      withTwins(this.scene, () => renderer.render(this.scene, cube.children[this.taking!.side] as THREE.PerspectiveCamera));
+      renderer.setRenderTarget(null);
+      this.taking.side++;
+      return;
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const made = pmrem.fromCubemap(target.texture);
+    const old = this.kept.get(id);
+    this.kept.set(id, made);
+    this.rooms[id] = made.texture;
+    // The same kind of picture as before: no surface needs another program for it.
+    for (const m of this.assets.reflecting[id]) m.envMap = made.texture;
+    old?.dispose();
+    pmrem.dispose();
+    target.dispose();
+    this.taking = null;
+  }
+
+  /** Photographs rooms at once from their middle and hands each picture to the surfaces in it; `deck` also does the deck. */
   take(ids: RoomId[], deck: boolean): void {
     const { renderer, assets } = this;
+    for (const id of ids) this.waiting.delete(id);
+    this.taking?.target.dispose();
+    this.taking = null;
     const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
     const cube = new THREE.CubeCamera(0.05, 900, target);
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -258,7 +347,7 @@ export class Reflections {
     if (deck) for (const m of planks) { m.envMap = null; m.needsUpdate = true; }
     const take = (id: RoomId | 'deck', at: THREE.Vector3): THREE.Texture => {
       cube.position.copy(at);
-      cube.update(renderer, this.scene);
+      withTwins(this.scene, () => cube.update(renderer, this.scene));
       const made = pmrem.fromCubemap(target.texture);
       this.kept.get(id)?.dispose();
       this.kept.set(id, made);

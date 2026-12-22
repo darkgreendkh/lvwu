@@ -26,7 +26,7 @@ export class Fire implements Interactable {
     this.object = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.8, 1.0), new THREE.MeshBasicMaterial({ visible: false }));
     this.object.position.set(-5.14, 0.85, 0.3);
     const flame = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: this.uniforms,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending, uniforms: this.uniforms,
       vertexShader: /* glsl */`
         attribute float seed; varying vec2 vUv; varying float vSeed;
         void main() {
@@ -100,6 +100,8 @@ export class Fire implements Interactable {
   }
 
   get burning(): boolean { return this.lit; }
+  /** Strength of its glow without the flicker. */
+  get glow(): number { return STRENGTH * this.level ** 1.5; }
   prompt(): string { return this.lit ? '熄灭壁炉' : '点燃壁炉'; }
   interact(): void { this.lit = !this.lit; this.onChange?.(this.lit); }
 
@@ -117,7 +119,7 @@ export class Fire implements Interactable {
     this.uniforms.time.value = t;
     this.uniforms.level.value = this.level;
     this.flames.visible = this.level > 0.01;
-    WEATHER.fire.value = STRENGTH * this.level ** 1.5 * flicker;
+    WEATHER.fire.value = this.glow * flicker;
     return before !== this.level && this.level === goal;
   }
 }

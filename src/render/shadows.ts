@@ -15,6 +15,8 @@ export function installSoftShadows(): void {
 
 /** Middle of the live shadow box. */
 export const SHADOW_CENTRE = { value: new THREE.Vector3() };
+/** How much of the moon shows on things indoors: next to a lit lamp nobody sees moonlight on the floor. 1 by day. */
+export const MOON_INDOORS = { value: 1 };
 
 /** Beyond the live shadows, rooms count as shaded: from across the lake the sun must not shine through the walls.
  *  `at` holds the world position. */
@@ -23,5 +25,5 @@ export function withDarkRooms(at: string): string {
     /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap\[ i \][^;]*) : 1\.0;/,
     `vec3 inHouse = step(abs(${at} - vec3(${((OUTER.x0 + OUTER.x1) / 2).toFixed(3)}, 4.4, ${((OUTER.z0 + OUTER.z1) / 2).toFixed(3)})), vec3(${((OUTER.x1 - OUTER.x0) / 2 - 0.2).toFixed(3)}, 4.4, ${((OUTER.z1 - OUTER.z0) / 2 - 0.2).toFixed(3)}));
      float beyond = smoothstep(17.0, 21.0, distance(${at}.xz, shadowCentre.xz)) * inHouse.x * inHouse.y * inHouse.z;
-     directLight.color *= $1 * (1.0 - beyond);`);
+     directLight.color *= $1 * (1.0 - beyond) * mix(1.0, moonIndoors, inHouse.x * inHouse.y * inHouse.z);`);
 }

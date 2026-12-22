@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { LIGHTS, SWITCHES, expandHouse } from '../src/layout/house';
-import { Circuits, LAMPLIGHT, LAMP_TUNING } from '../src/world/Circuit';
+// @ts-expect-error Node's types are not installed; only this test reads files.
+import { readFileSync } from 'node:fs';
+import { GLOW, GLOW_PICTURES } from '../src/render/glow';
+import { LIGHTS, OUTDOOR_LIGHTS, SWITCHES, bulbsOf, expandHouse } from '../src/layout/house';
+import { Circuits, LAMPLIGHT, LAMP_TUNING, NIGHT_ON, SPILL } from '../src/world/Circuit';
 import { exposureAt, roomAt, type RoomId } from '../src/world/rooms';
 
 const house = expandHouse();
@@ -55,7 +58,31 @@ describe('lamps', () => {
   });
 
   it('light the room their switch is in', () => {
-    for (const s of SWITCHES) { const [x, y, z] = off(s, 0.3); expect(LIGHTS.find((g) => g.id === s.group)!.rooms, s.id).toContain(roomAt(x, y, z)); }
+    for (const s of SWITCHES.filter((w) => LIGHTS.some((g) => g.id === w.group))) { const [x, y, z] = off(s, 0.3); expect(LIGHTS.find((g) => g.id === s.group)!.rooms, s.id).toContain(roomAt(x, y, z)); }
+  });
+});
+
+describe('lamps out of doors', () => {
+  it('have a switch each, a setting, and hang off the walls', () => {
+    expect(OUTDOOR_LIGHTS.map((g) => g.id)).toEqual(['porch', 'garden', 'roof']);
+    for (const g of OUTDOOR_LIGHTS) { expect(g.switches.length, g.id).toBeGreaterThan(0); expect(LAMP_TUNING[g.id], g.id).toBeDefined(); }
+    for (const g of OUTDOOR_LIGHTS) for (const f of g.fixtures) for (const at of bulbsOf(f, () => 0)) {
+      expect(house.solids.some((s) => (s.kind === 'wall' || s.kind === 'wall-exterior') && within(s, at)), `${g.id} ${f.type} ${at}`).toBe(false);
+    }
+  });
+
+  it('sag between their hooks', () => {
+    const f = { type: 'string' as const, from: [0, 3, 0] as [number, number, number], to: [4, 3, 0] as [number, number, number], sag: 0.3, bulbs: 5 };
+    const at = bulbsOf(f, () => 0);
+    expect(at).toHaveLength(5); expect(at[2][1]).toBeCloseTo(3 - 0.3 - 0.075); expect(at[0][1]).toBeGreaterThan(at[2][1]); expect(at[0][0]).toBeCloseTo(0.4);
+    expect(bulbsOf({ type: 'post', at: [1, 2], ground: true }, () => 0.5)[0][1]).toBeGreaterThan(0.9);
+  });
+
+  it('are added to the light outside in the order Blender baked them', () => {
+    const src = readFileSync('blender/fixtures.py', 'utf8') as string;
+    const passes = src.slice(src.indexOf('GLOW_PASSES = '), src.indexOf(')]', src.indexOf('GLOW_PASSES = ')));
+    GLOW.forEach((ids, i) => ids.forEach((id, k) => expect(passes, id).toMatch(new RegExp(`'-${GLOW_PICTURES[i]}', \\{[^}]*'${id}': RGB\\[${k}\\]`))));
+    for (const id of GLOW.flat()) if (id !== 'fire') expect(LAMP_TUNING[id], id).toBeDefined();
   });
 });
 
@@ -85,6 +112,17 @@ describe('circuits', () => {
     three[0].interact(); expect(run(c, 1)).toEqual(['hall', 'landing']); expect(c.get('stairs').on).toBe(false);
     three[2].interact(); run(c, 1); expect(c.get('stairs').on).toBe(true);
     expect(LAMPLIGHT.hall.value.z).toBeGreaterThan(0); expect(LAMPLIGHT.landing.value.z).toBeGreaterThan(0);
+  });
+
+  it('keep one set of lamps for the day and one for the night', () => {
+    const c = new Circuits(house.levels); const lit = (): string[] => c.all.filter((l) => l.on).map((l) => l.id);
+    const day = lit();
+    expect(day).toEqual(['stairs', 'corridor', 'bath', 'vanity']);
+    c.turn(true); expect(lit().sort()).toEqual([...NIGHT_ON].sort());
+    expect(SPILL.value.w).toBeGreaterThan(0);
+    c.get('garden').flip(); run(c, 1);
+    c.turn(false); expect(lit()).toEqual(day); expect(SPILL.value.w).toBe(0);
+    c.turn(true); expect(lit()).not.toContain('garden'); expect(lit()).toContain('porch');
   });
 
   it('make the milk glass glow and the eyes close a little', () => {

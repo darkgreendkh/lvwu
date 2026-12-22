@@ -19,6 +19,8 @@ const POOLS = {
   match: ['sfx/light-2'],
   woodBird: ['birds/bird-1', 'birds/bird-2', 'birds/bird-3', 'birds/bird-4'],
   sparrow: ['birds/sparrow-1', 'birds/sparrow-2', 'birds/sparrow-3'],
+  cricket: ['wildlife/cricket-1', 'wildlife/cricket-2', 'wildlife/cricket-3'],
+  frog: ['wildlife/frog-1', 'wildlife/frog-2', 'wildlife/frog-3'],
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
@@ -30,7 +32,7 @@ const INDOORS: ReadonlySet<keyof typeof LOOPS> = new Set(['rainIndoors', 'fire']
 const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
-  doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2,
+  doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2, cricket: 0.1, frog: 0.16,
 };
 const LOOP_RMS = 0.1;
 const CUE_PEAK = 0.8;
@@ -61,6 +63,8 @@ export class Sound {
   private nextCall = 0;
   private birds = 0;
   private singers = 1;
+  private crickets = 0;
+  private frogs = 0;
   private suspend: ReturnType<typeof setTimeout> | undefined;
   private readonly ear = new THREE.Vector3();
 
@@ -138,6 +142,7 @@ export class Sound {
     glide(this.outside.frequency, MUFFLED * (OPEN_AIR / MUFFLED) ** THREE.MathUtils.clamp((levels.outside - 0.1) / 0.9, 0, 1), now, 0.25);
     this.birds = levels.birds;
     this.singers = levels.singers;
+    this.crickets = levels.crickets; this.frogs = levels.frogs;
     const e = camera.matrixWorld.elements;
     this.ear.setFromMatrixPosition(camera.matrixWorld);
     const l = ctx.listener;
@@ -149,8 +154,17 @@ export class Sound {
     this.call();
   }
 
-  /** One bird somewhere in the trees around. */
+  /** One bird somewhere in the trees around; at night a cricket in the grass or a frog by the lake, if there are any. */
   private call(): void {
+    const { crickets, frogs } = this;
+    if (crickets + frogs > 0) {
+      const frog = Math.random() * (crickets + frogs) < frogs; const a = Math.random() * Math.PI * 2; const r = 6 + Math.random() * 16;
+      // The lake lies to the south.
+      const at = frog ? new THREE.Vector3(this.ear.x + (Math.random() - 0.5) * 24, 0, Math.max(this.ear.z + 4, 18 + Math.random() * 8)) : new THREE.Vector3(this.ear.x + Math.cos(a) * r, 0, this.ear.z + Math.sin(a) * r);
+      this.play(frog ? 'frog' : 'cricket', { at, gain: (frog ? frogs : crickets) * (0.5 + Math.random() * 0.5), outdoors: true });
+      return;
+    }
+    if (this.birds === 0) return;
     const a = Math.random() * Math.PI * 2; const r = 9 + Math.random() * 22;
     const at = new THREE.Vector3(this.ear.x + Math.cos(a) * r, this.ear.y + 3 + Math.random() * 6, this.ear.z + Math.sin(a) * r);
     this.play(Math.random() < 0.7 * this.singers ? 'woodBird' : 'sparrow', { at, gain: this.birds * (0.6 + Math.random() * 0.4), outdoors: true });

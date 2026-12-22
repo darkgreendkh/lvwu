@@ -30,13 +30,16 @@ export interface Levels {
   /** 1: the woods are full of singers; 0: only sparrows stayed for the winter. */
   singers: number;
   /** Rain in the open, and the same rain on roof and panes heard from indoors. */
+  /** Single calls in the night, near the grass and by the water. */
+  crickets: number;
+  frogs: number;
   rain: number;
   rainIndoors: number;
   fire: number;
 }
 
 /** What the scene adds: `rain`, settled `snow` and `fire`, each 0..1. */
-export interface Airs { rain: number; snow: number; fire: number; /** 1: the terrace cloth is right overhead, and rain drums on it. */ cloth?: number }
+export interface Airs { rain: number; snow: number; fire: number; /** 1: the terrace cloth is right overhead, and rain drums on it. */ cloth?: number; /** Birds sleep. */ night?: boolean; crickets?: number; frogs?: number }
 const HEARTH = { x: -5.2, y: 1, z: 0.3 };
 
 /** What passes through shut windows and walls. */
@@ -55,7 +58,9 @@ export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { r
   return {
     outside,
     // Birds keep quiet in the rain, and most are gone in winter.
-    birds: outside * (1 - 0.92 * airs.rain) * (1 - 0.7 * airs.snow),
+    birds: outside * (1 - 0.92 * airs.rain) * (1 - 0.7 * airs.snow) * (airs.night ? 0 : 1),
+    crickets: outside * (airs.crickets ?? 0),
+    frogs: outside * (airs.frogs ?? 0),
     singers: 1 - airs.snow,
     rain: outside * airs.rain,
     // Loudest right under the roof.

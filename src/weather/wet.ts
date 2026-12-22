@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { SHELTER_GLSL } from './shelter';
+import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
 
 /** `rings(at, t)`: slope of the water where drops have just struck, `at` in metres. */
@@ -31,7 +31,8 @@ float soaked = 0.0; float puddle = 0.0;`;
 
 export function bindWet(s: THREE.WebGLProgramParametersWithUniforms): void {
   s.uniforms.wet = WEATHER.wet; s.uniforms.rainfall = WEATHER.rain; s.uniforms.clock = WEATHER.clock;
-  s.uniforms.patches = WEATHER.patches; s.uniforms.shelterMap = WEATHER.shelterMap;
+  s.uniforms.patches = WEATHER.patches;
+  Object.assign(s.uniforms, shelterUniforms());
 }
 
 /** Rain on built surfaces under the open sky: darker, glossier, with shallow water where the noise dips. `at` holds the world position;

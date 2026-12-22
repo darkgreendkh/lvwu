@@ -23,7 +23,7 @@ def light(sky=True, sun=True):
     s.world = w
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
     bpy.data.lights['Sun'].energy = weather()['sun']['intensity'] if sun else 0.0
-    # Lamps count once: with the sky.
+    # The light strips count once: with the sky.
     for m in bpy.data.materials:
         if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
 
@@ -54,11 +54,11 @@ def terrain():
     return [ground, water]
 
 
-def shut_doors():
+def shut_doors(ids=('entry', 'terrace')):
     """The outside doors stand closed while light is baked, or daylight lands on their jambs and looks like a leak."""
     out = []
     for d in HOUSE['doors']:
-        if d['id'] not in ('entry', 'terrace'): continue
+        if d['id'] not in ids: continue
         (x, y, z), w, h = d['center'], d['width'], d['height']
         out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
         out[-1].name = f"shut-{d['id']}"

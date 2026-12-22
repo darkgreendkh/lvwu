@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { leafFall } from '../layout/litter';
 import { GROUNDS, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
-import { SHELTER_GLSL } from '../weather/shelter';
+import { SHELTER_GLSL, shelterUniforms } from '../weather/shelter';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
 import { sparkle } from '../weather/snow';
 import { WEATHER } from '../weather/state';
@@ -46,7 +46,7 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
   const tex = (n: string, k: 'color' | 'normal'): { value: THREE.Texture } => ({ value: surfaces.texture(n, k, false) });
   const maps = {
     grassC: tex('grass', 'color'), meadowC: tex('meadow', 'color'), woodsC: tex('forest-floor', 'color'), stonesC: tex('pebbles', 'color'),
-    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, coverC: COVER.color, coverN: COVER.normal, shelterMap: WEATHER.shelterMap, mist: WEATHER.mist, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
+    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, coverC: COVER.color, coverN: COVER.normal, ...shelterUniforms(), mist: WEATHER.mist, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (s) => {

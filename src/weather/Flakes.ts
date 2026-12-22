@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHELTER_GLSL } from './shelter';
+import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
 
 /** Clouds of flakes round the eye. The near ones can be told apart; the far ones are specks that thicken the haze. */
@@ -27,7 +27,7 @@ export class Flakes {
       this.all.push(g);
       const m = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false,
-        uniforms: { clock: WEATHER.clock, haze: WEATHER.haze, mist: WEATHER.mist, shelterMap: WEATHER.shelterMap, pixel: { value: 0.001 } },
+        uniforms: { clock: WEATHER.clock, haze: WEATHER.haze, mist: WEATHER.mist, ...shelterUniforms(), pixel: { value: 0.001 } },
         vertexShader: /* glsl */`
           attribute vec4 seed; uniform float clock; uniform float pixel; uniform float mist;
           varying vec2 vAt; varying float vAlpha; varying float vSeed;

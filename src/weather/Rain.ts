@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHELTER_GLSL } from './shelter';
+import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
 
 /** Two clouds of streaks round the eye: fine ones close by, longer faint ones filling the middle distance. Beyond that rain is haze. */
@@ -9,7 +9,7 @@ const CLOUDS = [
 ] as const;
 const SPLASHES = 900;
 
-const uniforms = (): Record<string, THREE.IUniform> => ({ clock: WEATHER.clock, haze: WEATHER.haze, shelterMap: WEATHER.shelterMap, amount: WEATHER.rain, pixel: { value: 0.001 } });
+const uniforms = (): Record<string, THREE.IUniform> => ({ clock: WEATHER.clock, haze: WEATHER.haze, ...shelterUniforms(), amount: WEATHER.rain, pixel: { value: 0.001 } });
 
 function seeds(g: THREE.InstancedBufferGeometry, count: number): void {
   const v = new Float32Array(count * 4);

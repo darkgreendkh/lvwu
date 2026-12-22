@@ -14,7 +14,7 @@ const STEPS = {
   sky: [['python', 'scripts/prepare_sky.py']],
   plants: [blend('plants', 'summer', 'models'), ...SEASONS.flatMap((s) => ['cards', 'far'].flatMap((k) => [blend('plants', s, k), ['python', 'scripts/pack_plants.py', s, k]]))],
   // The first scene makes the models, so it has to come before the others.
-  bake: [...Object.keys(SCENES).map((s) => blend('bake', s, '256')), blend('bake', 'fire', '256')],
+  bake: [...Object.keys(SCENES).map((s) => blend('bake', s, '256')), blend('bake', 'fire', '256'), blend('bake', 'lamps', '256')],
 };
 
 const wanted = process.argv.slice(2);

@@ -2,7 +2,7 @@
 blender -b -P blender/bake.py -- <scene> [samples] [group,...] [light]   -> public/assets/scenes/<scene>/<group>.exr, manifest.json
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
-light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
+light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, `lamps` that of the lamps on every room; all scenes share both.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
 Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
@@ -17,16 +17,17 @@ args = [a for a in args if a != 'light']
 BASE = 'summer-clear'
 WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
-FIRE = SCENE == 'fire'
-if not FIRE: scene.NOW['scene'] = SCENE; scene.weather()
+FIRE, LAMPS = SCENE == 'fire', SCENE == 'lamps'
+SHARED = FIRE or LAMPS
+if not SHARED: scene.NOW['scene'] = SCENE; scene.weather()
 SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
-if not FIRE and scene.weather()['snow']: SIZE['snow'] = 2048
+if not SHARED and scene.weather()['snow']: SIZE['snow'] = 2048
 makes = lambda group: not LIGHT and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
-only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else [*SIZE, 'ground']
+only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else [*SIZE, 'ground']
 OUT = path('public/assets/house')
-LIT = OUT if FIRE else path('public/assets/scenes', SCENE)
+LIT = OUT if SHARED else path('public/assets/scenes', SCENE)
 for d in (OUT, LIT, path('build/uv')): os.makedirs(d, exist_ok=True)
 clock = time.time()
 def say(*a): print(f'[{time.time() - clock:5.1f}s]', *a, flush=True)
@@ -150,7 +151,7 @@ def rescue(obs, size, pos, nor_at, light, mask):
     return moved
 
 
-def bake(group, obs):
+def bake(group, obs, name=None):
     size = SIZE[group]
     s = bpy.context.scene
     # One joined copy: a single bake instead of one per object.
@@ -172,9 +173,9 @@ def bake(group, obs):
     s.cycles.sample_clamp_indirect = 6; s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     total = np.zeros(size * size * 4, np.float32)
     both = {'DIRECT', 'INDIRECT'}
-    for sky, sun, passes in ((False, False, both),) if FIRE else ((True, False, both), (False, True, {'INDIRECT'})):
+    for sky, sun, passes in ((False, False, both),) if SHARED else ((True, False, both), (False, True, {'INDIRECT'})):
         if sun and not scene.weather()['sun']['intensity']: continue
-        if not FIRE: scene.light(sky, sun)
+        if not SHARED: scene.light(sky, sun)
         select([whole])
         bpy.ops.object.bake(type='DIFFUSE', pass_filter=passes, margin=0, use_clear=True)
         a = np.empty_like(total); img.pixels.foreach_get(a); total += a
@@ -185,6 +186,8 @@ def bake(group, obs):
     total = total.reshape(size, size, 4)
     pos = look('POSITION')
     nor = look('NORMAL', normal_space='OBJECT')
+    # Surfaces no lamp reaches are dark, not empty: their neighbours' light must not flow into them.
+    if LAMPS: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
     lit = total[..., :3].sum(2) > 0
     total[..., :3] = tidy(total[..., :3], pos, nor)
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
@@ -192,9 +195,9 @@ def bake(group, obs):
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
     for o in obs: o.hide_render = False
-    denoise(img, path(LIT, f"{'fire-' if FIRE else ''}{group}.exr"))
+    denoise(img, path(LIT, f"{'fire-' if FIRE else ''}{name or group}.exr"))
     lum = total.reshape(-1, 4)[:, 1]
-    say(group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'tiny faces moved', moved)
+    say(name or group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'tiny faces moved', moved)
 
 
 def denoise(img, file):
@@ -280,7 +283,7 @@ file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
 read = lambda f: json.load(open(f)) if os.path.exists(f) else {}
 # stamp: which build of the models. lit: which build this scene's light belongs to, and when it was made.
 stamp = read(file)
-lit = {} if FIRE else read(lit_file)
+lit = {} if SHARED else read(lit_file)
 bpy.ops.object.select_all(action='DESELECT')
 light_ground = 'ground' in only
 only = [g for g in only if g != 'ground']
@@ -292,20 +295,25 @@ for m in bpy.data.materials:
     if m.node_tree and (b := m.node_tree.nodes.get('Principled BSDF')):
         for l in list(b.inputs['Normal'].links): m.node_tree.links.remove(l)
 if FIRE: scene.firelight()
+if LAMPS:
+    import fixtures
+    scene.light(False, False); scene.shut_doors(('bedroom', 'bath', 'study')); fixtures.prepare()
 
 
 def note():
     json.dump(stamp, open(file, 'w'))
-    if not FIRE: json.dump({**lit, 'made': int(time.time())}, open(lit_file, 'w'))
+    if not SHARED: json.dump({**lit, 'made': int(time.time())}, open(lit_file, 'w'))
 
 
 for g in only:
     if makes(g):
         stamp[g] = int(time.time())
         for o in groups[g]: o['build'] = stamp[g]
-    bake(g, groups[g])
+    for part, circuits in fixtures.PASSES[g] if LAMPS else (('', None),):
+        if LAMPS: fixtures.shine(circuits)
+        bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else None)
     if makes(g): export(g, groups[g]); keep_layout(g, groups[g])
-    if FIRE: stamp[f'fire-{g}'] = stamp[g]
+    if SHARED: stamp[f'{SCENE}-{g}'] = stamp[g]
     else: lit[g] = stamp[g]
     note()
 if SCENE == BASE and not LIGHT:

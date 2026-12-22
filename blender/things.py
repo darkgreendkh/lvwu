@@ -85,10 +85,10 @@ def led(w, at, along='x'):
 
 def hall():
     """By the front door, and the shelf that lights the sink corner. Layout coordinates."""
-    f, wall = HOUSE['levels']['f1'], -3.75
+    f, wall = HOUSE['levels']['f1'], Z0
     # Coat rail over the shoe cabinet.
-    p = [box((0.74, 0.085, 0.018), (-2.15, f + 1.68, wall + 0.0095), 'oak', bevel=0.004)]
-    pegs = (-2.43, -2.24, -2.06, -1.87)
+    p = [box((0.74, 0.085, 0.018), (-2.4, f + 1.68, wall + 0.0095), 'oak', bevel=0.004)]
+    pegs = (-2.68, -2.49, -2.31, -2.12)
     for x in pegs: p.append(tube([(x, f + 1.675, wall + 0.015), (x, f + 1.69, wall + 0.075)], [0.008, 0.011], 'walnut', segs=12))
     hat = straw_hat()
     for o in hat: o.data.transform(Matrix.Translation(V(pegs[0] + 0.02, f + 1.655, wall + 0.022)) @ Matrix.Rotation(math.radians(83), 4, 'X'))
@@ -96,20 +96,20 @@ def hall():
     bx = pegs[3]
     p.append(cushion(0.32, 0.34, 0.07, (bx, f + 1.27, wall + 0.05), 'linen-sand', puff=1.6, slack=0.05, step=0.026, crown=0.3, seed=161))
     for dz in (0.03, 0.07): p.append(tube([(bx - 0.075, f + 1.42, wall + dz), (bx - 0.05, f + 1.58, wall + dz), (bx, f + 1.694, wall + 0.05 + (dz - 0.05) * 0.4), (bx + 0.05, f + 1.58, wall + dz), (bx + 0.075, f + 1.42, wall + dz)], 0.006, 'linen-rust', segs=8, smooth_path=5))
-    p += doormat((-1.1, f, -3.28)) + boots((-0.40, f, -3.56), 176) + umbrella((-0.17, f + 0.004, -3.60), (-0.13, f + 0.76, -3.735))
+    p += doormat((-1.1, f, wall + 0.47)) + boots((-0.40, f, wall + 0.19), 176) + umbrella((-0.17, f + 0.004, wall + 0.15), (-0.13, f + 0.76, wall + 0.015))
     # Casing round the front door, indoors.
     y, w, h = f, 1.0, 2.15
     for e in (-1, 1): p.append(box((0.07, h + 0.065, 0.013), (-1.1 + e * (w / 2 + 0.03), y + (h + 0.065) / 2, wall + 0.006), 'oak', bevel=0.003, grain='y'))
     p.append(box((w - 0.01, 0.07, 0.013), (-1.1, y + h + 0.03, wall + 0.006), 'oak', bevel=0.003))
     # Shelf right of the sink window, at the height of the open shelves round the corner.
-    y, x0, x1 = f + 1.55, 2.26, 3.42
+    y, x0, x1 = f + 1.55, 2.80, HX0 - 0.01
     p += [box((x1 - x0, 0.032, 0.2), ((x0 + x1) / 2, y, wall + 0.1), 'oak', bevel=0.004)] + [box((0.02, 0.09, 0.15), (x, y - 0.06, wall + 0.075), 'black-metal') for x in (x0 + 0.12, x1 - 0.12)]
     p += led(x1 - x0 - 0.34, ((x0 + x1) / 2, y - 0.021, wall + 0.14))
     top = y + 0.016
-    p += [pot(0.07, 0.055, (2.40, top + i * 0.02, wall + 0.1), 'ceramic', foot=0.5) for i in range(3)]
-    p += pot_plant((2.62, top, wall + 0.1), 0.05, 0.085, seed=71, n=20, reach=0.15)
-    for i, (t, k, r) in enumerate(((0.03, 6, 92), (0.024, 2, 83), (0.028, 9, 97))): p += book((2.84, top + (0, 0.03, 0.054)[i], wall + 0.1), 0.17 - 0.008 * i, 0.22 - 0.012 * i, t, BOOK[k], rot=(0, r, 0))
-    for i, (r, k) in enumerate(((0.045, 0.14), (0.04, 0.10))): p += [lathe([(0, 0), (r, 0), (r + 0.002, 0.004), (r + 0.002, k), (0, k)], (3.05 + i * 0.12, top, wall + 0.1), 'ceramic-dark' if i else 'ceramic', segs=28), lathe([(r, 0), (r + 0.001, 0.016), (0, 0.018)], (3.05 + i * 0.12, top + k, wall + 0.1), 'oak', segs=28)]
+    p += [pot(0.07, 0.055, (2.96, top + i * 0.02, wall + 0.1), 'ceramic', foot=0.5) for i in range(3)]
+    p += pot_plant((3.20, top, wall + 0.1), 0.05, 0.085, seed=71, n=20, reach=0.15)
+    for i, (t, k, r) in enumerate(((0.03, 6, 92), (0.024, 2, 83), (0.028, 9, 97))): p += book((3.44, top + (0, 0.03, 0.054)[i], wall + 0.1), 0.17 - 0.008 * i, 0.22 - 0.012 * i, t, BOOK[k], rot=(0, r, 0))
+    for i, (r, k) in enumerate(((0.045, 0.14), (0.04, 0.10))): p += [lathe([(0, 0), (r, 0), (r + 0.002, 0.004), (r + 0.002, k), (0, k)], (3.70 + i * 0.12, top, wall + 0.1), 'ceramic-dark' if i else 'ceramic', segs=28), lathe([(r, 0), (r + 0.001, 0.016), (0, 0.018)], (3.70 + i * 0.12, top + k, wall + 0.1), 'oak', segs=28)]
     return p
 
 
@@ -124,9 +124,9 @@ def upstairs_things():
     ledge += vase_with_sprigs((2.96, top, z - 0.047), r=0.035, h=0.13, n=4, seed=44, height=0.24)
     for i, (k, r) in enumerate(((3, 90), (7, 90))): ledge += book((3.19, top + i * 0.022, z - 0.047), 0.08 - 0.006 * i, 0.15 - 0.012 * i, 0.022, BOOK[k], rot=(0, r, 0))
     study = []
-    for i, (bw, bh, t, k, r) in enumerate(((0.21, 0.29, 0.032, 5, 84), (0.19, 0.27, 0.026, 11, 97), (0.17, 0.24, 0.03, 2, 88), (0.15, 0.22, 0.02, 8, 74))): study += book((5.48, f + (0, 0.032, 0.058, 0.088)[i], 3.2), bw, bh, t, BOOK[k], rot=(0, r, 0))
-    study += mug((5.47, f + 0.108, 3.2), 'ceramic', turn=120)
-    return {'landing': ledge, 'study': study, 'bed': slippers((-2.24, f + 0.02, -1.72), 84), 'bath': []}
+    for i, (bw, bh, t, k, r) in enumerate(((0.21, 0.29, 0.032, 5, 84), (0.19, 0.27, 0.026, 11, 97), (0.17, 0.24, 0.03, 2, 88), (0.15, 0.22, 0.02, 8, 74))): study += book((X1 - 0.27, f + (0, 0.032, 0.058, 0.088)[i], 3.2), bw, bh, t, BOOK[k], rot=(0, r, 0))
+    study += mug((X1 - 0.28, f + 0.108, 3.2), 'ceramic', turn=120)
+    return {'landing': ledge, 'study': study, 'bed': slippers((-2.24, f + 0.02, -2.72), 84), 'bath': []}
 
 
 WARM_BANDS = [(.70, .62, .50), (.60, .44, .31), (.44, .27, .17), (.27, .16, .11), (.14, .09, .07)]
@@ -134,13 +134,13 @@ WARM_BANDS = [(.70, .62, .50), (.60, .44, .31), (.44, .27, .17), (.27, .16, .11)
 
 def terrace_things():
     f = HOUSE['levels']['f3']
-    return join('terrace-things', flat([watering_can((3.16, f, -0.22), 200), lantern((-0.02, f, 2.42), 0.36, 12), slippers((-1.02, f, 3.28), 172, 'linen-rust'), lantern((-2.62, f, -1.95), 0.28, 30)]))
+    return join('terrace-things', flat([watering_can((3.9, f, -0.62), 200), lantern((-0.02, f, 2.42), 0.36, 12), slippers((-1.02, f, 3.28), 172, 'linen-rust'), lantern((-2.62, f, -2.95), 0.28, 30)]))
 
 
 def yard():
     """Porch, deck and jetty: one object for what just stands there, one each for the pots and the seat cushion."""
     deck, jetty = HOUSE['levels']['f1'], next(p for p in GROUNDS['platforms'] if p['id'] == 'jetty')['max'][1]
-    p = [doormat((-1.1, deck, -4.42)), lantern((-0.36, deck, -4.24), 0.36, 8), boots((-1.86, deck, -4.24), 168), lantern((1.72, deck, 4.24), 0.40, -10), slippers((-1.62, deck, 4.34), 10, 'linen-green'),
+    p = [doormat((-1.1, deck, OZ0 - 0.42)), lantern((-0.36, deck, OZ0 - 0.24), 0.36, 8), boots((-1.86, deck, OZ0 - 0.24), 168), lantern((1.72, deck, 4.24), 0.40, -10), slippers((-1.62, deck, 4.34), 10, 'linen-green'),
          rope_coil((2.42, jetty, 21.3)), bucket((3.62, jetty, 21.9), 35), lantern((3.64, jetty, 22.45), 0.3, 20)]
     out = [join('yard', flat(p))]
     for k, seed in (('deck-pot-w', 91), ('deck-pot-e', 97)):

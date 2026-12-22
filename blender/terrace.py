@@ -26,6 +26,25 @@ def pergola(w, h, d):
     return p
 
 
+def awning(w, h, d):
+    """Slim frame for the sliding cloth (src/world/Awning.ts), falling 18 cm toward the lake (+z). The cloth itself is made by the web page."""
+    fall, p = 0.18, []
+    at = lambda z: h - 0.05 - fall * (z + d / 2) / d
+    for x in (-1, 1):
+        for z in (-1, 1):
+            q = z * (d / 2 - 0.045); p.append(box((0.08, at(q) + 0.03, 0.08), (x * (w / 2 - 0.045), (at(q) + 0.03) / 2, q), 'teak', bevel=0.005, grain='y'))
+            p.append(box((0.045, 0.42, 0.045), (x * (w / 2 - 0.19), at(q) - 0.22, q), 'teak', bevel=0.004, rot=(0, 0, x * -45), grain='y'))
+        p.append(box((0.055, 0.1, d + 0.16), (x * (w / 2 - 0.045), at(0) + 0.0, 0), 'teak', bevel=0.005, rot=(math.degrees(math.atan2(fall, d)), 0, 0), grain='z'))
+        # The track the cloth's rings run in.
+        p.append(box((0.016, 0.02, d - 0.1), (x * (w / 2 - 0.092), at(0) - 0.035, 0), 'black-metal', bevel=0.002, rot=(math.degrees(math.atan2(fall, d)), 0, 0)))
+    for z in (-1, 1): p.append(box((w + 0.1, 0.1, 0.055), (0, at(z * (d / 2 - 0.045)), z * (d / 2 - 0.045)), 'teak', bevel=0.005, grain='x'))
+    # Pull cord with a wooden toggle on the post nearest the door.
+    x, z = w / 2 - 0.1, -d / 2 + 0.045
+    p += [tube([(x, at(z) - 0.03, z), (x + 0.004, 1.5, z), (x, 1.12, z)], 0.0035, 'cord', segs=6, smooth_path=5), lathe([(0, 0), (0.012, 0.004), (0.015, 0.05), (0.008, 0.09), (0, 0.092)], (x, 1.04, z), 'walnut', segs=16)]
+    p.append(box((0.03, 0.09, 0.02), (w / 2 - 0.095, 1.3, z), 'black-metal', bevel=0.003))
+    return p
+
+
 def weave(path, y0, y1, r=0.0065, step=0.0135, wave=0.0045, ribs=0.05):
     """Wicker wall along a ground path [(x, z), ...]: rows weaving in and out of upright canes."""
     pts = [Vector((x, 0, z)) for x, z in path]
@@ -266,7 +285,7 @@ def vine():
     return out
 
 
-MAKE_TOP = {'pergola': pergola, 'rattan-sofa': rattan_sofa, 'rattan-table': rattan_table, 'lounger-w': lounger, 'lounger-e': lounger, 'lounger-table': lounger_table, 'planter-w': planter, 'planter-n': planter, 'planter-hut': planter}
+MAKE_TOP = {'awning': awning, 'pergola': pergola, 'rattan-sofa': rattan_sofa, 'rattan-table': rattan_table, 'lounger-w': lounger, 'lounger-e': lounger, 'lounger-table': lounger_table, 'planter-w': planter, 'planter-n': planter, 'planter-hut': planter}
 
 
 def build():

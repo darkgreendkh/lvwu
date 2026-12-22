@@ -5,7 +5,7 @@ S = HOUSE['solids']
 F1 = HOUSE['levels']['f1']
 F2 = HOUSE['levels']['f2']
 CEIL = F1 + 2.72
-X0, X1, Z0, Z1 = -5.75, 5.75, -3.75, 3.75       # inside faces of the exterior walls
+HANDRAIL = 0.92      # above the step edges; src/world/meshes.ts
 lo = lambda s: [s['center'][i] - s['size'][i] / 2 for i in range(3)]
 hi = lambda s: [s['center'][i] + s['size'][i] / 2 for i in range(3)]
 
@@ -58,9 +58,9 @@ ROOMS = ('bed', 'bath', 'study', 'landing')
 
 def room_at(x, z):
     """Upstairs room a point belongs to."""
-    if x < -0.24: return 'bed'
-    if x < 3.49 and z < -0.54: return 'bath'
-    return 'study' if z > 0.66 else 'landing'
+    if x < BED_E: return 'bed'
+    if x < STAIR_W and z < BATH_S: return 'bath'
+    return 'study' if z > STUDY_N else 'landing'
 
 
 def shell():
@@ -69,8 +69,8 @@ def shell():
     for c, n in voxel_faces(solids):
         m = [sum(p[i] for p in c) / 4 for i in range(3)]
         x, y, z = (m[i] + n[i] * 0.03 for i in range(3))       # a little into the air the face looks at
-        hut = 3.55 < x < 5.88 and -3.88 < z < 0.5 and 6.29 < y < 8.7
-        within = abs(m[0]) < 5.999 and abs(m[2]) < 3.999
+        hut = HX0 + 0.12 < x < HX1 - 0.12 and HZ0 + 0.12 < z < HZ1 - 0.12 and 6.29 < y < 8.7
+        within = OX0 + 0.001 < m[0] < OX1 - 0.001 and OZ0 + 0.001 < m[2] < OZ1 - 0.001
         ground, first = within and F1 - 0.01 < m[1] < F2 - 0.001, within and F2 - 0.001 <= m[1] < 6.299 and y < 6.3
         if ground or first or hut:
             room = 'landing' if hut else room_at(x, z)
@@ -122,19 +122,31 @@ def rails():
 
 
 def stairs(lower):
-    """Oak treads on dark risers' undersides, slatted screen."""
+    """Oak treads on plastered steps, a rail on either side of the well."""
     parts = []
     for s in S:
-        if s['kind'] not in ('tread', 'landing', 'slats') or not s['id'].startswith(f'stairs-{lower}'): continue
+        if s['kind'] not in ('tread', 'landing') or not s['id'].startswith(f'stairs-{lower}'): continue
         c, z = s['center'], s['size']
-        if s['kind'] == 'slats':
-            n = round(z[2] / 0.12)
-            for i in range(n):
-                parts.append(box((0.035, z[1], 0.045), (c[0], c[1], c[2] - z[2] / 2 + (i + 0.5) * z[2] / n), 'trim', bevel=0.004))
-            continue
         top = c[1] + z[1] / 2
         parts.append(box((z[0] - 0.004, 0.04, z[2] + (0.02 if s['kind'] == 'tread' else -0.002)), (c[0], top - 0.02, c[2]), 'trim', bevel=0.005, grain='x'))
         parts.append(box((z[0] - 0.006, z[1] - 0.04, z[2] - 0.006), (c[0], c[1] - 0.02, c[2]), 'plaster', bevel=0.002))
+    first = 0 if lower == 'f1' else 2
+    for r in HOUSE['handrails'][first:first + 2]:
+        x, line = r['x'], r['points']
+        at = lambda z: float(np.interp(-z, [-q[1] for q in line], [q[0] for q in line])) if line[0][1] > line[-1][1] else float(np.interp(z, [q[1] for q in line], [q[0] for q in line]))
+        parts.append(tube([(x, y + HANDRAIL, z) for y, z in line], 0.024, 'trim', segs=14, smooth_path=4 if len(line) > 2 else 0))
+        # A flat steel stringer covers the folded edge of the steps; the balusters stand on it.
+        for (y0, z0), (y1, z1) in zip(line, line[1:]):
+            tilt, long = math.degrees(math.atan2(y1 - y0, z1 - z0)), math.hypot(y1 - y0, z1 - z0)
+            if abs(y1 - y0) > 0.01: parts.append(box((0.012, 0.2, long + 0.03), (x, (y0 + y1) / 2 - 0.115, (z0 + z1) / 2), 'black-metal', bevel=0.002, rot=(-tilt, 0, 0)))
+        a, b = min(q[1] for q in line), max(q[1] for q in line); n = round((b - a) / 0.105)
+        for i in range(1, n):
+            z = a + (b - a) * i / n; parts.append(tube([(x, at(z) - 0.03, z), (x, at(z) + HANDRAIL - 0.01, z)], 0.0065, 'black-metal', segs=8, caps=False))
+    # One post where two rails meet: at the foot, on the landing, at the head.
+    s, (y0, y1) = RAW['stairs'], (HOUSE['levels'][lower], HOUSE['levels']['f2' if lower == 'f1' else 'f3'])
+    rise = (y1 - y0) / s['risers']; x = sum(s['divider']) / 2
+    for y, z, more in ((y0, s['zStart'], rise), (y0 + s['firstFlightRisers'] * rise, s['zStart'] - (s['firstFlightRisers'] - 1) * s['tread'], rise), *(((y1, s['zStart'], 0),) if lower == 'f2' else ())):
+        parts.append(box((0.1, HANDRAIL + more + 0.07 + 0.12, 0.06), (x, y + (HANDRAIL + more + 0.07 - 0.12) / 2, z + 0.012), 'trim', bevel=0.006, grain='y'))
     return parts
 
 
@@ -165,7 +177,7 @@ def deck():
 
 def facade():
     """What stands proud of the walls outside: battens, window surrounds, stone plinth, roof edges, the entrance canopy."""
-    walls = json.load(open(path('layout/house.json'), encoding='utf8'))['walls']
+    walls = RAW['walls']
     level = HOUSE['levels']
     parts = []
 
@@ -176,8 +188,8 @@ def facade():
         parts.append(box(size, at, mat, **more))
 
     holes = {}
-    sides = {'south': (0, 4.0, 1), 'north': (0, -4.0, -1), 'west': (2, -6.0, -1), 'east': (2, 6.0, 1),
-             'hut-n': (0, -4.0, -1), 'hut-e': (2, 6.0, 1), 'hut-w': (2, 3.43, -1), 'hut-s': (0, 0.62, 1)}
+    sides = {'south': (0, OZ1, 1), 'north': (0, OZ0, -1), 'west': (2, OX0, -1), 'east': (2, OX1, 1),
+             'hut-n': (0, HZ0, -1), 'hut-e': (2, HX1, 1), 'hut-w': (2, HX0, -1), 'hut-s': (0, HZ1, 1)}
     for wall in walls:
         if not wall.get('exterior'): continue
         side = wall['id'].split('-', 1)[1]
@@ -190,8 +202,8 @@ def facade():
             put(axis, plane, sign, u, y0 + h + t / 2 - 0.012, w, t, 0.05, 'frame', 0.06, bevel=0.002)
             if o['sill']: put(axis, plane, sign, u, y0 - t / 2 + 0.012, w + 2 * t, t, 0.07, 'frame', 0.06, bevel=0.002)
 
-    runs = [('south', -6, 6, 0.28, 6.14), ('north', -6, 6, 0.28, 6.14), ('west', -4, 4, 0.28, 6.14), ('east', -4, 4, 0.28, 6.14),
-            ('hut-n', 3.43, 6, 6.14, 8.7), ('hut-e', -4, 0.62, 6.14, 8.7), ('hut-w', -3.88, 0.62, 6.3, 8.7), ('hut-s', 3.43, 6, 6.3, 8.7)]
+    runs = [('south', OX0, OX1, 0.28, 6.14), ('north', OX0, OX1, 0.28, 6.14), ('west', OZ0, OZ1, 0.28, 6.14), ('east', OZ0, OZ1, 0.28, 6.14),
+            ('hut-n', HX0, HX1, 6.14, 8.7), ('hut-e', HZ0, HZ1, 6.14, 8.7), ('hut-w', HZ0 + 0.12, HZ1, 6.3, 8.7), ('hut-s', HX0, HX1, 6.3, 8.7)]
     for side, u0, u1, y0, y1 in runs:
         axis, plane, sign = sides[side]
         n = round((u1 - u0) / 0.29)
@@ -204,22 +216,24 @@ def facade():
 
     black = lambda size, at: parts.append(box(size, at, 'black-metal', bevel=0.003))
     # Plinth of split stone, the wall's cladding overlapping it.
-    for size, at in (((12.09, 0.7, 0.045), (0, -0.07, 4.0225)), ((12.09, 0.7, 0.045), (0, -0.07, -4.0225)), ((0.045, 0.7, 8), (-6.0225, -0.07, 0)), ((0.045, 0.7, 8), (6.0225, -0.07, 0))):
+    w, d, cx, cz = OX1 - OX0, OZ1 - OZ0, (OX0 + OX1) / 2, (OZ0 + OZ1) / 2
+    for size, at in (((w + 0.09, 0.7, 0.045), (cx, -0.07, OZ1 + 0.0225)), ((w + 0.09, 0.7, 0.045), (cx, -0.07, OZ0 - 0.0225)), ((0.045, 0.7, d), (OX0 - 0.0225, -0.07, cz)), ((0.045, 0.7, d), (OX1 + 0.0225, -0.07, cz))):
         parts.append(box(size, at, 'stone', bevel=0.004, grain='y'))
     # Metal edge round the terrace and the stair hut's roof.
-    black((12.07, 0.18, 0.13), (0, 6.225, 3.97)); black((9.43 + 0.035, 0.18, 0.13), (-1.302, 6.225, -3.97))
-    black((0.13, 0.18, 7.82), (-5.97, 6.225, 0)); black((0.13, 0.18, 3.29), (5.97, 6.225, 2.265))
-    for z in (-4.13, 0.81): black((2.86, 0.19, 0.03), (4.71, 8.785, z))
-    for x in (3.29, 6.13): black((0.03, 0.19, 4.97), (x, 8.785, -1.66))
+    black((w + 0.07, 0.18, 0.13), (cx, 6.225, OZ1 - 0.03)); black((HX0 - OX0 + 0.035, 0.18, 0.13), ((HX0 + OX0 - 0.035) / 2, 6.225, OZ0 + 0.03))
+    black((0.13, 0.18, d - 0.18), (OX0 + 0.03, 6.225, cz)); black((0.13, 0.18, OZ1 - 0.09 - HZ1), (OX1 - 0.03, 6.225, (OZ1 - 0.09 + HZ1) / 2))
+    (rx0, _, rz0), (rx1, _, rz1) = next((b['min'], b['max']) for b in RAW['blocks'] if b['id'] == 'hut-roof')
+    for z in (rz0 - 0.01, rz1 + 0.01): black((rx1 - rx0 + 0.04, 0.19, 0.03), ((rx0 + rx1) / 2, 8.785, z))
+    for x in (rx0 - 0.01, rx1 + 0.01): black((0.03, 0.19, rz1 - rz0 + 0.05), (x, 8.785, (rz0 + rz1) / 2))
     # Entrance: canopy on two rods, a lamp each side; a rainwater pipe at the corner.
-    parts.append(box((2.1, 0.05, 1.05), (-1.1, 2.66, -4.53), 'ceiling', bevel=0.002, grain='x'))
-    for size, at in (((2.16, 0.11, 0.03), (-1.1, 2.69, -5.07)), ((0.03, 0.11, 1.08), (-2.165, 2.69, -4.54)), ((0.03, 0.11, 1.08), (-0.035, 2.69, -4.54)), ((2.1, 0.012, 1.05), (-1.1, 2.692, -4.53))): black(size, at)
-    for x in (-2.0, -0.2): parts.append(tube([(x, 2.73, -4.95), (x, 3.5, -4.0)], 0.009, 'black-metal', segs=8))
+    parts.append(box((2.1, 0.05, 1.05), (-1.1, 2.66, OZ0 - 0.53), 'ceiling', bevel=0.002, grain='x'))
+    for size, at in (((2.16, 0.11, 0.03), (-1.1, 2.69, OZ0 - 1.07)), ((0.03, 0.11, 1.08), (-2.165, 2.69, OZ0 - 0.54)), ((0.03, 0.11, 1.08), (-0.035, 2.69, OZ0 - 0.54)), ((2.1, 0.012, 1.05), (-1.1, 2.692, OZ0 - 0.53))): black(size, at)
+    for x in (-2.0, -0.2): parts.append(tube([(x, 2.73, OZ0 - 0.95), (x, 3.5, OZ0)], 0.009, 'black-metal', segs=8))
     for x in (-1.85, -0.35):
-        black((0.07, 0.2, 0.09), (x, 2.05, -4.06))
-        parts.append(box((0.05, 0.012, 0.05), (x, 1.945, -4.07), 'wax', bevel=0.002))
-    parts.append(tube([(-5.8, 6.12, -4.075), (-5.8, 0.05, -4.075)], 0.036, 'black-metal', segs=12))
-    for y in (0.7, 2.4, 4.1, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, -4.05))
+        black((0.07, 0.2, 0.09), (x, 2.05, OZ0 - 0.06))
+        parts.append(box((0.05, 0.012, 0.05), (x, 1.945, OZ0 - 0.07), 'wax', bevel=0.002))
+    parts.append(tube([(-5.8, 6.12, OZ0 - 0.075), (-5.8, 0.05, OZ0 - 0.075)], 0.036, 'black-metal', segs=12))
+    for y in (0.7, 2.4, 4.1, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, OZ0 - 0.05))
     return parts
 
 
@@ -324,7 +338,7 @@ def trims():
     h, t = 0.09, 0.014
     for s in S:
         if s['kind'] not in ('wall', 'wall-exterior') or abs(lo(s)[1] - F1) > 0.01: continue
-        if s['size'][1] < 0.3: continue
+        if s['size'][1] < 0.3 or 'under' in s['id']: continue
         a, b = lo(s), hi(s)
         alongx = '-south' in s['id'] or '-north' in s['id'] or 'closet' in s['id'] or s['size'][0] > s['size'][2] and 'west' not in s['id'] and 'east' not in s['id'] and 'stair-w' not in s['id']
         faces = []
@@ -336,18 +350,38 @@ def trims():
             if b[0] < X1 + 0.01: faces.append((b[0] + t / 2, 1))
             if a[0] > X0 - 0.01: faces.append((a[0] - t / 2, -1))
             for x, _ in faces: parts.append(box((t, h, b[2] - a[2]), (x, F1 + h / 2, (a[2] + b[2]) / 2), 'plaster', bevel=0.003))
-    for x in np.arange(-4.55, 5.0, 1.42):
-        z1 = Z1 if x < 3.4 else Z1
-        z0 = Z0 if x < 3.4 else -0.45
-        parts.append(box((0.11, 0.17, z1 - z0), (float(x), CEIL - 0.085, (z0 + z1) / 2), 'beam', bevel=0.006, grain='z'))
-    # Oak window boards on the raised windows.
-    parts.append(box((0.24, 0.03, 1.66), (-5.76, F1 + 0.5 - 0.0, 2.5), 'trim', bevel=0.005))
-    parts.append(box((0.24, 0.03, 1.86), (5.76, F1 + 0.9 - 0.0, 2.0), 'trim', bevel=0.005))
-    parts.append(box((1.26, 0.03, 0.2), (1.5, F1 + 1.1 - 0.0, -3.78), 'trim', bevel=0.005))
-    # Hand-made tiles behind the worktops.
-    for x0, x1, top in ((0.1, 0.87, 1.47), (0.87, 2.13, 1.085), (2.13, 3.43, 1.47)): parts.append(box((x1 - x0, top - 0.9, 0.012), ((x0 + x1) / 2, F1 + (top + 0.9) / 2, -3.744), 'zellige', bevel=0.001))
-    parts.append(box((0.012, 0.57, 1.9), (3.424, F1 + 1.185, -2.8), 'zellige', bevel=0.001))
+    for x in np.arange(-4.55, X1 - 0.2, 1.42):
+        z0 = Z0 if x < HX0 else RAW['stairs']['zStart'] + 0.06
+        parts.append(box((0.11, 0.17, Z1 - z0), (float(x), CEIL - 0.085, (z0 + Z1) / 2), 'beam', bevel=0.006, grain='z'))
+    parts += [b for _, b in window_boards('f1')]
+    # Hand-made tiles behind the worktops, lower under the sink window.
+    sink, east, fridge = next(o for o in opening_list('f1') if o[0]['id'] == 'f1-sink-window'), HX0, next(f for f in HOUSE['furniture'] if f['id'] == 'fridge')
+    a, b = sink[1] - sink[0]['width'] / 2 - 0.03, sink[1] + sink[0]['width'] / 2 + 0.03
+    for x0, x1, top in ((0.1, a, 1.47), (a, b, 1.085), (b, east, 1.47)): parts.append(box((x1 - x0, top - 0.9, 0.012), ((x0 + x1) / 2, F1 + (top + 0.9) / 2, Z0 + 0.006), 'zellige', bevel=0.001))
+    z1 = fridge['base'][2] - fridge['size'][0] / 2
+    parts.append(box((0.012, 0.57, z1 - Z0), (east - 0.006, F1 + 1.185, (Z0 + z1) / 2), 'zellige', bevel=0.001))
     return parts
+
+
+def opening_list(level):
+    """(opening, its middle along the wall, wall runs along x?, inner face, direction into the room) for the outside walls of one storey."""
+    for wall in RAW['walls']:
+        if not wall.get('exterior') or wall['level'] != level: continue
+        alongx = wall['to'][0] != wall['from'][0]
+        plane, u0 = wall['from'][1 if alongx else 0], wall['from'][0 if alongx else 1]
+        into = -1 if plane > 0 else 1
+        for o in wall.get('openings', []): yield o, u0 + o['at'], alongx, plane + into * wall.get('thickness', RAW['exteriorThickness']) / 2, into
+
+
+def window_boards(level):
+    """Oak boards on the raised windows: (a spot in the room, board)."""
+    out = []
+    for o, u, alongx, face, into in opening_list(level):
+        if o['type'] != 'window' or o['sill'] < 0.1: continue
+        y, w, deep = HOUSE['levels'][level] + o['sill'], o['width'] + 0.06, 0.2 if alongx else 0.24
+        at = face - into * (deep / 2 - 0.09)
+        out.append(((u, face + into * 0.3) if alongx else (face + into * 0.3, u), box((w, 0.03, deep) if alongx else (deep, 0.03, w), (u, y, at) if alongx else (at, y, u), 'trim', bevel=0.005)))
+    return out
 
 
 def curtain(x0, x1, top, bottom, z, seed, folds):
@@ -378,14 +412,18 @@ def curtain(x0, x1, top, bottom, z, seed, folds):
 def upper_fixed():
     """Skirting, door casings, window boards, tiles and hangings upstairs, by room."""
     out = {r: [] for r in ROOMS}
-    rooms = {'bed': (-5.75, -3.75, -0.30, 3.75), 'bath': (-0.18, -3.75, 3.43, -0.60), 'study': (-0.18, 0.72, 5.75, 3.75), 'landing': (-0.18, -0.48, 5.75, 0.60)}
-    gaps = {('bed', 'e'): (-0.365, 0.485), ('landing', 'w'): (-0.365, 0.485), ('bath', 's'): (1.0, 1.8), ('landing', 'n'): (1.0, 1.8), ('study', 'n'): (0.075, 0.925), ('landing', 's'): (0.075, 0.925),
-            ('bed', 's'): (-5.2, -0.8), ('study', 's'): (0.3, 5.3)}
+    h = 0.06
+    rooms = {'bed': (X0, Z0, BED_E - h, Z1), 'bath': (BED_E + h, Z0, STAIR_W - h, BATH_S - h), 'study': (BED_E + h, STUDY_N + h, X1, Z1), 'landing': (BED_E + h, BATH_S + h, X1, STUDY_N - h)}
+    span = {}
+    for d in HOUSE['doors']: m, w = d['center'][0 if d['along'][0] else 2], d['width'] / 2; span[d['id']] = (m - w, m + w)
+    for o, u, *_ in opening_list('f2'): span[o['id']] = (u - o['width'] / 2, u + o['width'] / 2)
+    gaps = {('bed', 'e'): span['bedroom'], ('landing', 'w'): span['bedroom'], ('bath', 's'): span['bath'], ('landing', 'n'): span['bath'], ('study', 'n'): span['study'], ('landing', 's'): span['study'],
+            ('bed', 's'): span['f2-bed-window'], ('study', 's'): span['f2-study-window']}
     def run(room, side, y0, y1, t, mat, cut=None, **more):
         """A strip along one wall, with the door or window left out."""
         x0, z0, x1, z1 = rooms[room]
         a, b = (x0, x1) if side in 'ns' else (z0, z1)
-        if (room, side) == ('landing', 'n'): b = 3.43
+        if (room, side) == ('landing', 'n'): b = STAIR_W - h
         spans = [(a, b)]
         g = gaps.get((room, side))
         if g: spans = [(a, g[0] - 0.07), (g[1] + 0.07, b)]
@@ -399,7 +437,7 @@ def upper_fixed():
         for side in 'nswe': run(room, side, 0, 0.09, 0.014, 'plaster', bevel=0)
     # Bathroom: tiles to shoulder height under an oak ledge, to the top round the shower.
     for side in 'nswe': run('bath', side, 0, 1.2, 0.012, 'zellige', bevel=0); run('bath', side, 1.2, 1.222, 0.026, 'oak', bevel=0.004)
-    run('bath', 'n', 1.222, 2.3, 0.0125, 'zellige', cut=(2.42, 3.43), bevel=0.001); run('bath', 'e', 1.222, 2.3, 0.0125, 'zellige', cut=(-3.75, -2.72), bevel=0.001)
+    run('bath', 'n', 1.222, 2.3, 0.0125, 'zellige', cut=(2.98, X1), bevel=0.001); run('bath', 'e', 1.222, 2.3, 0.0125, 'zellige', cut=(Z0, -3.5), bevel=0.001)
     # Oak casings round the doors, both faces.
     for d in HOUSE['doors']:
         if d['id'] not in ('bedroom', 'bath', 'study'): continue
@@ -413,28 +451,20 @@ def upper_fixed():
                 o = e * (w / 2 + 0.03)
                 out[room].append(box((0.07, h + 0.065, 0.013) if alongx else (0.013, h + 0.065, 0.07), (px + (o if alongx else 0), y + (h + 0.065) / 2, pz + (0 if alongx else o)), 'oak', bevel=0.003, grain='y'))
             out[room].append(box((w - 0.01, 0.07, 0.013) if alongx else (0.013, 0.07, w - 0.01), (px, y + h + 0.03, pz), 'oak', bevel=0.003))
-    out['bed'].append(box((0.24, 0.03, 1.46), (-5.76, F2 + 0.8, 2.4), 'trim', bevel=0.005))
-    out['study'].append(box((0.24, 0.03, 1.46), (5.76, F2 + 0.8, 2.3), 'trim', bevel=0.005))
-    out['landing'].append(box((0.24, 0.03, 0.96), (5.76, F2 + 1.2, -2.2), 'trim', bevel=0.005))
-    out['bath'].append(box((1.96, 0.03, 0.2), (1.0, F2 + 1.3, -3.78), 'trim', bevel=0.005))
+    for (x, z), board in window_boards('f2'): out[room_at(x, z)].append(board)
     # Bedroom curtains.
     y, z = F2 + 2.6, 3.56
     out['bed'].append(tube([(-5.6, y, z), (-0.45, y, z)], 0.011, 'black-metal', segs=10))
     for x in (-5.55, -3.0, -0.5): out['bed'].append(box((0.016, 0.03, 0.19), (x, y, 3.66), 'black-metal'))
     for x0, x1, seed in ((-5.6, -4.95, 5), (-1.05, -0.45, 6)): out['bed'].append(curtain(x0, x1, y - 0.03, F2 + 0.012, z, seed, 8))
-    # Small round ceiling lights.
-    for room, x, z in (('bath', 1.6, -2.1), ('landing', 1.4, 0.06), ('landing', 4.4, 0.06)):
-        out[room] += [lathe([(0.105, 0), (0.11, -0.004), (0.11, -0.05), (0.10, -0.05)], (x, F2 + 2.72, z), 'black-metal', segs=32), lathe([(0.102, -0.046), (0.06, -0.053), (0, -0.055)], (x, F2 + 2.72, z), 'glow', segs=32)]
     return out
 
 
 def curtains():
     y, z = F1 + 2.62, 3.56
-    parts = [tube([(-5.6, y, z), (5.6, y, z)], 0.011, 'black-metal', segs=10)]
-    for x in (-5.6, -1.6, 1.6, 5.6): parts.append(box((0.016, 0.03, 0.19), (x * 0.99, y, 3.66), 'black-metal'))
-    spans = [(-5.66, -5.18, 1), (-1.55, -1.24, 2), (1.24, 1.55, 3), (5.18, 5.66, 4)]
-    spans = [spans[0], spans[3]]
-    for x0, x1, seed in spans:
+    parts = [tube([(-5.6, y, z), (X1 - 0.15, y, z)], 0.011, 'black-metal', segs=10)]
+    for x in (-5.55, -1.6, 1.6, 4.4, X1 - 0.2): parts.append(box((0.016, 0.03, 0.19), (x, y, 3.66), 'black-metal'))
+    for x0, x1, seed in ((-5.66, -5.18, 1), (X1 - 0.57, X1 - 0.09, 4)):
         parts.append(curtain(x0, x1, y - 0.03, F1 + 0.012, z, seed, 7))
         for i in range(8): parts.append(lathe([(0.016, -0.002), (0.019, 0), (0.016, 0.002), (0.0145, 0)], (x0 + (x1 - x0) * i / 7, y, z), 'black-metal', segs=14, rot=(0, 0, 90)))
     return parts
@@ -449,16 +479,18 @@ def build():
     fixed['bed'].append(chimney[0])
     import upstairs
     import things
-    for more in (upstairs.hangings(), things.upstairs_things()):
-        for room, parts in more.items(): fixed[room] += flat(parts)
+    import fixtures
+    lamps, switches = fixtures.build(room_at)
+    for more in (upstairs.hangings(), things.upstairs_things(), lamps):
+        for room in ROOMS: fixed[room] += flat(more[room])
     rooms = []
     for r in ROOMS:
         rooms += [upper[r], join(f'fixed-{r}', flat(fixed[r]))]
         for o in rooms[-2:]: o['room'] = r
     return {
         'shell-f1': [f1],
-        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains(), things.hall()]))],
-        'upper': rooms,
+        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains(), things.hall(), lamps['hall']])), *switches['hall']],
+        'upper': rooms + [o for r in ROOMS for o in switches[r]],
         'outside': [rest, join('fixed-rest', flat([frames(False), chimney[1:], rail_parts, facade()])), join('deck', deck()), *things.yard()],
         'glass': [glass(), rail_glass],
     }

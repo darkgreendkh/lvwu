@@ -342,6 +342,39 @@ def shoe_cabinet(w, h, d):
     return p
 
 
+def sideboard(w, h, d):
+    """Low oak cabinet under the east window: two reeded fronts, open middle."""
+    t, m = 0.024, w * 0.3
+    p = [box((w, t, d), (0, h - t / 2, 0), 'oak'), box((w - 0.02, t, d - 0.01), (0, 0.14, 0), 'oak'), box((w - 0.02, h - 0.16, 0.01), (0, h / 2 + 0.06, d / 2 - 0.01), 'oak', grain='x')]
+    for x in (-w / 2 + t / 2, -w / 2 + m, w / 2 - m, w / 2 - t / 2): p.append(box((t, h - 0.14, d - 0.005), (x, (h - t + 0.14) / 2, 0), 'oak', grain='y'))
+    p.append(box((w - 2 * m, 0.02, d - 0.03), (0, 0.46, 0.005), 'oak')); p += legs(w, d, 0.14, 'oak', r=0.018, splay=0.01)
+    for s in (-1, 1):
+        x = s * (w / 2 - m / 2 - t / 4)
+        p.append(box((m - t - 0.006, h - 0.19, 0.016), (x, h / 2 + 0.055, -d / 2 + 0.012), 'oak', bevel=0.002, grain='y'))
+        n = round((m - 0.05) / 0.021)
+        for i in range(n): p.append(box((0.014, h - 0.2, 0.012), (x + (i - (n - 1) / 2) * 0.021, h / 2 + 0.055, -d / 2 + 0.002), 'oak', bevel=0.004, grain='y'))
+        p += handle_bar(x - s * (m / 2 - 0.05), 0.12, h * 0.55, -d / 2 - 0.004, up=True)
+    p += basket((-0.16, 0.153, 0.0), 0.3, 0.2, d - 0.1) + row_of_books(0.03, 0.30, 0.153, -d / 2 + 0.06, 0.26)
+    for i in range(5): p.append(lathe([(0, 0), (0.08, 0), (0.125, 0.014), (0.122, 0.016), (0.075, 0.004)], (-0.16, 0.471 + i * 0.008, 0.0), 'ceramic', segs=32))
+    for i in range(3): p.append(pot(0.075, 0.06, (0.15, 0.471 + i * 0.022, 0.0), 'ceramic-dark', foot=0.5))
+    p += vase_with_sprigs((-0.55, h, 0.04), r=0.07, h=0.24, n=7, seed=15, height=0.42) + pot_plant((0.62, h, 0.02), 0.08, 0.13, seed=19, n=20, reach=0.2)
+    p += [slab((0.42, 0.016, 0.28), (0.12, h + 0.008, -0.02), 'walnut', radius=0.03), pot(0.05, 0.12, (0.0, h + 0.016, 0.0), 'ceramic', wall=0.004, foot=0.8)] + mug((0.16, h + 0.016, 0.05), turn=30) + mug((0.25, h + 0.016, -0.05), 'ceramic-dark', turn=200)
+    return p
+
+
+def nook_bench(w, h, d):
+    """The seat under the stairs: a box with two drawers, a long cushion, pillows, a throw."""
+    top = h - 0.09
+    p = [box((w, 0.028, d), (0, top - 0.014, 0), 'oak', bevel=0.004), box((w - 0.02, top - 0.09, d - 0.03), (0, (top - 0.03 + 0.06) / 2, 0.012), 'oak', bevel=0.002), box((w - 0.08, 0.06, d - 0.08), (0, 0.03, 0.02), 'soot', bevel=0)]
+    for s in (-1, 1):
+        p.append(box((w / 2 - 0.02, top - 0.1, 0.018), (s * (w / 4 - 0.003), (top - 0.03 + 0.065) / 2, -d / 2 + 0.012), 'oak', bevel=0.003)); p += handle_bar(s * w / 4 - 0.06, s * w / 4 + 0.06, top - 0.09, -d / 2 + 0.003)
+    p.append(cushion(w - 0.03, 0.09, d - 0.03, (0, top + 0.042, 0.0), 'linen-sand', puff=1.8, slack=0.03, step=0.034, crown=0.25, seed=181))
+    for x, s, mat, r, seed in ((-0.44, 0.44, 'linen-green', (20, 10, 5), 182), (-0.12, 0.38, 'linen-white', (24, -8, -6), 183), (0.46, 0.42, 'linen-rust', (18, -9, -4), 184)):
+        p.append(cushion(s, s, 0.09, (x, top + 0.27, d / 2 - 0.14), mat, puff=5.2, slack=0.06, step=0.024, crown=0.6, rot=r, seed=seed))
+    p += book((0.1, top + 0.095, -0.1), 0.15, 0.22, 0.025, BOOK[3], rot=(0, 75, 0))
+    return p
+
+
 # ------------------------------------------------------------- kitchen and dining, first version
 
 def handle_bar(x0, x1, y, z, up=False):
@@ -412,7 +445,7 @@ def fruit(at, kind, seed=0):
 
 
 def island(w, h, d):
-    p = counter(w, h, d, 3) + [pot(0.15, 0.09, (0.52, h, 0.05), 'ceramic', wall=0.006, foot=0.45, segs=40)]
+    p = counter(w, h, d, 4) + [pot(0.15, 0.09, (0.52, h, 0.05), 'ceramic', wall=0.006, foot=0.45, segs=40)]
     for i, (x, z, y) in enumerate(((0.46, 0.02, 0.035), (0.56, 0.01, 0.035), (0.52, 0.11, 0.035), (0.51, 0.05, 0.075))): p.append(fruit((x, h + y + 0.02, z), 'lemon', i))
     # A board with a loaf, two slices and the knife.
     p.append(slab((0.44, 0.022, 0.26), (-0.42, h + 0.011, 0.02), 'oak', radius=0.03, rot=-9))
@@ -452,6 +485,9 @@ def uppers(w, h, d):
     for i in range(4): p += mug((0.12 + i * 0.115, 0.066, 0.0 + 0.03 * (i % 2)), 'ceramic' if i % 2 else 'ceramic-dark', turn=200 + i * 30, drink=False)
     for i in range(4): p.append(lathe([(0, 0), (0.045, 0), (0.045, 0.13), (0.04, 0.135), (0.04, 0.15), (0, 0.152)], (-0.48 + i * 0.13, 0.436, 0.02), 'ceramic' if i % 2 else 'wicker', segs=24))
     p += pot_plant((0.40, 0.436, 0.02), 0.06, 0.1, seed=12, n=18, reach=0.2)
+    for i in range(3): p.append(pot(0.085 - 0.008 * i, 0.07, (-0.74, 0.066 + i * 0.024, 0.02), 'ceramic-dark', foot=0.5))
+    p += row_of_books(0.56, 0.86, 0.436, -0.08, 0.24) + basket((0.76, 0.066, 0.02), 0.24, 0.2, 0.22)
+    p.append(pot(0.08, 0.14, (-0.76, 0.436, 0.02), 'wicker', foot=0.8))
     from things import led
     p += led(w - 0.36, (0, 0.029, -0.06))
     return p
@@ -511,8 +547,8 @@ def pendant(w, h, d):
 
 MAKE = {
     'rug-living': rug, 'sofa': sofa, 'coffee-table': coffee_table, 'armchair-living': armchair, 'floor-lamp': floor_lamp, 'bookshelf-low': low_shelf, 'shoe-cabinet': shoe_cabinet,
-    'counter-n': lambda w, h, d: counter(w, h, d, 6, sink=0.265) + kitchen_things(w, h, d), 'counter-e': lambda w, h, d: counter(w, h, d, 2, hob=-0.3, oven=0), 'uppers-e': uppers, 'fridge': fridge,
-    'island': island,
+    'counter-n': lambda w, h, d: counter(w, h, d, 7, sink=0.265) + kitchen_things(w, h, d), 'counter-e': lambda w, h, d: counter(w, h, d, 3, hob=-0.7, oven=0), 'uppers-e': uppers, 'fridge': fridge,
+    'island': island, 'sideboard': sideboard, 'nook-bench': nook_bench,
     'stool-1': stool, 'stool-2': stool, 'stool-3': stool, 'dining-table': dining_table, 'dining-pendant': pendant,
     **{f'chair-{k}': dining_chair for k in ('n1', 'n2', 'n3', 's1', 's2', 's3')},
 }

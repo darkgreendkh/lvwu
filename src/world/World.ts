@@ -8,6 +8,8 @@ import { treeSpots } from '../layout/trees';
 import type { SeatPlace } from '../layout/types';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SeatSpec } from '../player/Seat';
+import { Awning } from './Awning';
+import { Circuits } from './Circuit';
 import { Door } from './Door';
 import { Lamp } from './Lamp';
 import { buildColliders } from './colliders';
@@ -27,6 +29,7 @@ import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
 import { Rain } from '../weather/Rain';
 import { isOpen, mapShelter } from '../weather/shelter';
+import { AWNING, overBoards } from '../weather/awning';
 import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { ROOMS, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
@@ -57,6 +60,8 @@ export class World {
   private current: SceneAssets | null = null;
   /** Sunlight arriving, for the lake. */
   private readonly sunlight = new THREE.Color();
+  readonly circuits: Circuits;
+  readonly awning: Awning;
   readonly fire = new Fire();
   private readonly rain = new Rain();
   private readonly flakes = new Flakes();
@@ -106,7 +111,10 @@ export class World {
       this.scene.add(object);
       if (f.lamp) this.lamps.push(new Lamp(f, object));
     }
-    this.interactables.push(...this.lamps);
+    this.circuits = new Circuits(house.levels);
+    this.awning = new Awning(items.get('awning')!);
+    this.scene.add(...this.circuits.switches.map((s) => s.object));
+    this.interactables.push(...this.lamps, ...this.circuits.switches, this.awning);
     this.doors = house.doors.map((d) => new Door(d, physics, buildDoorLeaf, d.id === 'slider'));
     for (const d of this.doors) this.scene.add(d.object);
     this.interactables.push(...this.doors);
@@ -121,10 +129,10 @@ export class World {
     this.addSeat(end, cushion, hooks);
   }
 
-  /** Ids of the furniture the player can use: seats and lamps. */
+  /** Ids of whatever the player can use: seats, lamps, switches, the awning. */
   usable(): Set<string> {
     const house = expandHouse();
-    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp).map((f) => f.id)]);
+    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp || f.type === 'awning').map((f) => f.id), ...this.circuits.switches.map((s) => s.id)]);
   }
 
   /** Swaps the whitebox for the finished models. Interactions and collisions stay as they are. */
@@ -134,7 +142,7 @@ export class World {
     this.whitebox.visible = false;
     this.scene.remove(this.ambient);
     const { models } = assets;
-    const nodes = [models.room, models.suite, models.terrace, models.outside].flatMap((g) => [...g.children]);
+    const nodes = [models.room, models.suite, models.terrace, models.outside, models.upper].flatMap((g) => [...g.children]);
     // Things to use keep an object each; all the rest already stands merged in the models.
     for (const [id, item] of this.items) {
       const node = nodes.find((n) => n.name === id);
@@ -149,6 +157,9 @@ export class World {
       l.object.attach(shade);
       l.setShade(shade);
     }
+    for (const s of this.circuits.switches) { const node = nodes.find((n) => n.name === s.id); if (node) s.setModel(node); }
+    this.circuits.wire(Object.values(assets.lit).flat());
+    this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
     for (const d of this.doors) d.setLeaves(models.doors.getObjectByName(d.id === 'slider' ? 'slider' : d.id)!);
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     const level = (y: number): THREE.Object3D[] => [...this.items.values()].filter((o) => Math.floor(o.position.y / 3) === y);
@@ -165,7 +176,7 @@ export class World {
     this.scene.add(this.fire.flames, this.fire.back, this.fire.object, this.rain.group, this.flakes.group);
     this.interactables.push(this.fire);
     this.scene.updateMatrixWorld(true);
-    WEATHER.shelterMap.value = mapShelter(renderer, this.scene, [models.shell, models.outside, models.upper, models.terrace, ...level(2)]);
+    WEATHER.shelterMap.value = mapShelter(renderer, this.scene, [models.shell, models.outside, models.upper, models.terrace, ...level(2).filter((o) => o !== this.awning.object)]);
     for (const k of ['ground', 'first'] as const) for (const o of this.storeys[k]) o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
     const disc = models.suite.getObjectByName('vanity_mirror');
     if (disc) {
@@ -219,6 +230,7 @@ export class World {
     WEATHER.mist.value = lit ? 0 : spec.fog.density;
     WEATHER.doors.value = spec.exposure.doors;
     this.fire.set(spec.fire);
+    this.awning.settle();
 
     const feet = this.feet.clone();
     this.update(0, new THREE.Vector3(0, 0.3, 0));
@@ -247,7 +259,7 @@ export class World {
   /** How hard it rains and how high the fire burns, for the sound. */
   get airs(): Airs { return { rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0 }; }
   /** Whether snow lies at a spot: winter, and nothing overhead. */
-  snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p); }
+  snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p) && !(AWNING.state.value.w > 0.6 && overBoards(p)); }
 
   /** Seconds of wind and water so far. */
   set clock(t: number) { WEATHER.clock.value = t; }
@@ -310,14 +322,16 @@ export class World {
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0));
       const { lerp } = THREE.MathUtils; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
-      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms), inside) / this.exposure) ** settle;
+      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms) * this.circuits.eyes(roomAt(feet.x, feet.y, feet.z)), inside) / this.exposure) ** settle;
       this.view *= (lerp(open, open * EXPOSURE.window, inside) / this.view) ** settle;
       const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
     }
     this.feet.copy(feet);
     // The floor must not go on mirroring a fire that is out.
-    if (this.fire.update(dt)) this.photograph(['hall'], false);
+    const changed = this.circuits.update(dt);
+    if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
+    if (changed.length) this.photograph(changed, false);
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet) : { ground: true, first: true, roof: true };
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
@@ -329,7 +343,7 @@ export class World {
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet);
     const resorted = this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null) ?? false;
-    let moving = false;
+    let moving = this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null);
     for (const d of this.doors) { const t = d.openness; d.update(dt, feet); moving ||= d.openness !== t; }
     // The shadow box follows in whole texels, so edges do not crawl.
     const step = SHADOW_STEP;

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { AWNING, AWNING_GLSL } from './awning';
+import { WEATHER } from './state';
 
 /** The square round the house that roofs and floors are mapped for, metres. */
 export const SQUARE = 24;
@@ -74,16 +76,27 @@ export function isOpen(map: THREE.DataTexture | null, p: THREE.Vector3Like): boo
   return !map || i < 0 || j < 0 || i >= n || j >= n || (map.image.data as unknown as Float32Array)[j * n + i] < p.y + 0.15;
 }
 
+/** What SHELTER_GLSL reads. */
+export const shelterUniforms = (): Record<string, THREE.IUniform> => ({ shelterMap: WEATHER.shelterMap, awningArea: AWNING.area, awningState: AWNING.state });
+
 /** `roofAt(xz)`: height of the open surface there, or far below everything beside the house. `openSky(p)`: 0..1, soft along the drip edge. */
 export const SHELTER_GLSL = /* glsl */`
 uniform highp sampler2D shelterMap;
-float roofAt(vec2 xz) {
+${AWNING_GLSL}
+float builtAt(vec2 xz) {
   vec2 uv = xz / ${SQUARE.toFixed(1)} + 0.5;
   return uv == clamp(uv, 0.0, 1.0) ? textureLod(shelterMap, uv, 0.0).r : ${NOTHING.toFixed(1)};
 }
+/** The cloth on the terrace counts as far as it is drawn out. */
+float roofAt(vec2 xz) {
+  float cloth = awningState.y - awningState.z * (xz.y - awningArea.y);
+  bool under = xz.x > awningArea.x && xz.x < awningArea.z && xz.y > awningArea.y && xz.y < awningState.x;
+  return max(builtAt(xz), under ? cloth : ${NOTHING.toFixed(1)});
+}
 float openSky(vec3 p) {
-  float s = step(roofAt(p.xz) - 0.08, p.y);
-  s += step(roofAt(p.xz + vec2(0.09, 0.04)) - 0.08, p.y) + step(roofAt(p.xz + vec2(-0.04, 0.09)) - 0.08, p.y);
-  s += step(roofAt(p.xz + vec2(-0.09, -0.04)) - 0.08, p.y) + step(roofAt(p.xz + vec2(0.04, -0.09)) - 0.08, p.y);
-  return s * 0.2;
+  float s = step(builtAt(p.xz) - 0.08, p.y);
+  s += step(builtAt(p.xz + vec2(0.09, 0.04)) - 0.08, p.y) + step(builtAt(p.xz + vec2(-0.04, 0.09)) - 0.08, p.y);
+  s += step(builtAt(p.xz + vec2(-0.09, -0.04)) - 0.08, p.y) + step(builtAt(p.xz + vec2(0.04, -0.09)) - 0.08, p.y);
+  // Under the cloth things dry only little by little.
+  return s * 0.2 * (1.0 - clothDry(p));
 }`;

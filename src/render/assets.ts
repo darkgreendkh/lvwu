@@ -4,9 +4,10 @@ import { OUTER } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
+import { LAMPLIGHT } from '../world/Circuit';
 import { mergeStatic } from './merge';
 import { loadLight } from './decode';
-import { DECK, Surfaces, type BakedLight, type LeafLight } from './surfaces';
+import { DECK, Surfaces, underCloth, type BakedLight, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
 const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
@@ -68,6 +69,18 @@ function asLight(t: THREE.Texture): THREE.Texture {
   return t;
 }
 
+/** The lamps' light on one group of meshes, a circuit per channel. The hall has one more than a picture holds: it comes in a second one. */
+async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<THREE.Texture | null> {
+  const stamp = stamps[`lamps-${group}`];
+  if (stamp !== stamps[group]) return null;
+  const four = group === 'shell' || group === 'room';
+  const [rgb, a] = await Promise.all([loadLight(`/assets/house/lamps-${group}.exr?${stamp}`, manager), four ? loadLight(`/assets/house/lamps-${group}-a.exr?${stamp}`, manager) : null]);
+  const into = rgb.image.data as unknown as Uint16Array; const from = a?.image.data as unknown as Uint16Array | undefined;
+  for (let i = 3; i < into.length; i += 4) into[i] = from ? from[i - 2] : 0;
+  a?.dispose();
+  return asLight(rgb);
+}
+
 export async function loadPlants(season: string, manager?: THREE.LoadingManager): Promise<PlantPictures> {
   const loader = new THREE.TextureLoader(manager);
   const [cardsColor, cardsNormal, farColor, farNormal] = await Promise.all(['cards_color', 'cards_normal', 'far_color', 'far_normal'].map(async (n) => {
@@ -120,6 +133,9 @@ export async function loadScene(id: SceneId, stamps: Record<string, number>, sur
     if (!mesh.isMesh) return;
     mesh.material = surfaces.make('snow', { map: asLight(maps[GROUPS.length]) });
     mesh.castShadow = mesh.receiveShadow = true;
+    // Its shadow sinks with it.
+    mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    mesh.customDepthMaterial.onBeforeCompile = underCloth;
   });
   return {
     id, spec, plants, snow, sky: sky as THREE.DataTexture, groundLight, groundSun,
@@ -147,11 +163,13 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const gltf = new GLTFLoader(manager);
   const names = [...GROUPS, ...PLAIN] as const;
   const surfaces = new Surfaces(manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  const [plants, models, scene, fireShell, fireRoom] = await Promise.all([
+  const LAMPLIT = ['shell', 'room', 'upper', 'suite'] as const;
+  const [plants, models, scene, fireShell, fireRoom, lampMaps] = await Promise.all([
     gltf.loadAsync('/assets/plants/plants.glb'),
     Promise.all(names.map((n) => gltf.loadAsync(`/assets/house/${n}.glb?${manifest[n] ?? 0}`))),
     loadScene(id, manifest, surfaces, null, manager),
     loadLight(`/assets/house/fire-shell.exr?${manifest['fire-shell']}`, manager), loadLight(`/assets/house/fire-room.exr?${manifest['fire-room']}`, manager),
+    Promise.all(LAMPLIT.map((g) => loadLamps(g, manifest, manager))),
   ]);
   GROUPS.forEach((g, i) => {
     models[i].scene.traverse((o) => {
@@ -162,6 +180,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const fire: Partial<Record<ModelName, THREE.Texture>> = {};
   if (manifest['fire-shell'] === manifest.shell) fire.shell = asLight(fireShell);
   if (manifest['fire-room'] === manifest.room) fire.room = asLight(fireRoom);
+
+  const lamps: Partial<Record<ModelName, THREE.Texture>> = {};
+  LAMPLIT.forEach((g, i) => { const t = lampMaps[i]; if (t) lamps[g] = t; });
 
   const blank = new THREE.WebGLCubeRenderTarget(16).texture;
   const result: Assets = {
@@ -185,7 +206,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const key = `${item}/${room}/${name}`;
       let m = cache.get(key);
       if (!m) {
-        const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n] } : undefined;
+        const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
+          lamps: room && lamps[n] ? { map: lamps[n], levels: LAMPLIGHT[room], ease: +(ROOMS[room].exposure[0] * 0.5).toFixed(2) } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : undefined));
         if (baked) result.lit[n as Group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.

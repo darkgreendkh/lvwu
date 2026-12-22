@@ -185,8 +185,8 @@ def desk_chair(w, h, d):
 
 
 def book_wall(w, h, d):
-    """Seven bays by six rows, floor to head height, filled the way books get filled."""
-    t, p, n, rows = 0.024, [], 7, 6
+    """Bays of 60 cm by six rows, floor to head height, filled the way books get filled."""
+    t, p, n, rows = 0.024, [], round(w / 0.6), 6
     base, cell = 0.09, (w - t) / n
     ys = [base + (h - base - t) * k / rows for k in range(rows + 1)]
     for i in range(n + 1): p.append(box((t, h, d), (-w / 2 + t / 2 + i * cell, h / 2, 0), 'oak', grain='y'))
@@ -196,7 +196,7 @@ def book_wall(w, h, d):
     room, clear, z = cell - t, ys[1] - ys[0] - t, -d / 2 + 0.05
     x0 = lambda i: -w / 2 + t + i * cell
     tall = clear * 0.93
-    special = {(0, 4): 'vase', (1, 1): 'flat', (2, 3): 'picture', (3, 5): 'plant', (4, 2): 'globe', (5, 4): 'flat', (6, 1): 'bowl', (0, 0): 'basket', (3, 0): 'basket', (6, 0): 'basket', (6, 3): 'jars', (4, 4): 'camera', (1, 5): 'jars'}
+    special = {(0, 4): 'vase', (1, 1): 'flat', (2, 3): 'picture', (3, 5): 'plant', (4, 2): 'globe', (5, 4): 'flat', (6, 1): 'bowl', (0, 0): 'basket', (3, 0): 'basket', (6, 0): 'basket', (6, 3): 'jars', (4, 4): 'camera', (1, 5): 'jars', (7, 2): 'flat', (8, 4): 'plant', (8, 0): 'basket', (7, 5): 'picture'}
     for r in range(rows):
         y = ys[r] + t
         for i in range(n):
@@ -262,10 +262,11 @@ def bathtub(w, h, d):
 
 def shower(w, h, d):
     """Walk-in: low stone tray, two fixed panes, rain head on a riser. Walls behind (+z) and at -x."""
+    pane = w * 0.38
     p = [box((w, 0.05, d), (0, 0.025, 0), 'stone-tile', bevel=0.004), box((0.7, 0.004, 0.06), (0.0, 0.0515, d / 2 - 0.09), 'steel', bevel=0.001)]
-    p += [box((0.008, h - 0.06, d - 0.02), (w / 2 - 0.012, h / 2 + 0.02, 0), 'glass', bevel=0), box((0.36, h - 0.06, 0.008), (w / 2 - 0.2, h / 2 + 0.02, -d / 2 + 0.012), 'glass', bevel=0)]
-    p += [box((0.02, 0.02, d - 0.004), (w / 2 - 0.012, h, 0), 'black-metal'), box((0.38, 0.02, 0.02), (w / 2 - 0.19, h, -d / 2 + 0.012), 'black-metal'), box((0.02, h - 0.05, 0.02), (w / 2 - 0.012, h / 2 + 0.03, -d / 2 + 0.012), 'black-metal'),
-          box((0.016, h - 0.05, 0.02), (w / 2 - 0.385, h / 2 + 0.03, -d / 2 + 0.012), 'black-metal'), box((0.02, h - 0.05, 0.016), (w / 2 - 0.012, h / 2 + 0.03, d / 2 - 0.01), 'black-metal')]
+    p += [box((0.008, h - 0.06, d - 0.02), (w / 2 - 0.012, h / 2 + 0.02, 0), 'glass', bevel=0), box((pane, h - 0.06, 0.008), (w / 2 - pane / 2 - 0.02, h / 2 + 0.02, -d / 2 + 0.012), 'glass', bevel=0)]
+    p += [box((0.02, 0.02, d - 0.004), (w / 2 - 0.012, h, 0), 'black-metal'), box((pane + 0.02, 0.02, 0.02), (w / 2 - pane / 2 - 0.01, h, -d / 2 + 0.012), 'black-metal'), box((0.02, h - 0.05, 0.02), (w / 2 - 0.012, h / 2 + 0.03, -d / 2 + 0.012), 'black-metal'),
+          box((0.016, h - 0.05, 0.02), (w / 2 - pane - 0.025, h / 2 + 0.03, -d / 2 + 0.012), 'black-metal'), box((0.02, h - 0.05, 0.016), (w / 2 - 0.012, h / 2 + 0.03, d / 2 - 0.01), 'black-metal')]
     x, z = -0.06, d / 2 - 0.035
     p += [tube([(x, 1.02, z), (x, 2.1, z), (x, 2.17, z - 0.05), (x, 2.17, z - 0.36), (x, 2.13, z - 0.39)], 0.0105, 'brass', segs=12, smooth_path=6), lathe([(0.0, 0.03), (0.02, 0.028), (0.12, 0.012), (0.122, 0), (0, 0)], (x, 2.105, z - 0.39), 'brass', segs=44)]
     p += [tube([(x - 0.14, 1.02, z), (x + 0.14, 1.02, z)], 0.02, 'brass', segs=16)] + [lathe([(0.024, 0), (0.024, 0.035), (0, 0.037)], (x + s * 0.14, 1.02, z), 'brass', segs=20, rot=(0, 0, -90 * s)) for s in (-1, 1)]
@@ -277,7 +278,7 @@ def shower(w, h, d):
     return p
 
 
-MIRROR = (0.0, 1.56, 0.36)      # x, y, radius: the web page puts a live mirror here (src/render/mirror.ts reads the model)
+MIRROR = (0.0, 1.57, 0.41)      # x, y, radius: the web page puts a live mirror here (src/render/mirror.ts reads the model)
 
 
 def vanity(w, h, d):
@@ -301,7 +302,7 @@ def vanity(w, h, d):
     p += pot_plant((0.43, top, 0.08), 0.05, 0.085, seed=55, n=24, reach=0.2)
     x, y, r = MIRROR
     p.append(tube([(x + (r + 0.006) * math.cos(a), y + (r + 0.006) * math.sin(a), back - 0.014) for a in np.linspace(0, 2 * math.pi, 65)], 0.011, 'black-metal', segs=10, caps=False))
-    for s in (-1, 1): p += [box((0.05, 0.12, 0.02), (s * 0.5, 1.6, back - 0.01), 'brass', bevel=0.004), lathe([(0.0, -0.09), (0.034, -0.085), (0.04, 0.0), (0.034, 0.085), (0, 0.09)], (s * 0.5, 1.6, back - 0.065), 'glow', segs=28)]
+    for s in (-1, 1): p += [box((0.05, 0.12, 0.02), (s * (w / 2 - 0.2), 1.6, back - 0.01), 'brass', bevel=0.004), lathe([(0.0, -0.09), (0.034, -0.085), (0.04, 0.0), (0.034, 0.085), (0, 0.09)], (s * (w / 2 - 0.2), 1.6, back - 0.065), 'lamp@vanity', segs=28)]
     return p
 
 
@@ -328,34 +329,34 @@ def hangings():
     f2 = HOUSE['levels']['f2']
     out = {'bed': [], 'bath': [], 'study': [], 'landing': []}
     # Over the bed; in the corridor; between the study windows.
-    out['bed'] += picture((-3.92, f2 + 1.32, -3.735), 0.62, 0.8, MIST, lean=0, turn=180, seed=3) + picture((-2.88, f2 + 1.32, -3.735), 0.62, 0.8, WARM_HILLS, lean=0, turn=180, seed=5)
-    for i, (x, b) in enumerate(((2.35, MIST), (2.95, BLUE_HILLS))): out['landing'] += picture((x, f2 + 1.25, -0.465), 0.42, 0.54, b, lean=0, turn=180, seed=7 + i)
-    run = rug(3.4, 0.012, 0.72, 'wool-grey', 'linen-white', 60, 14)
-    for o in run: move(o, (2.6, f2, 0.06))
+    out['bed'] += picture((-3.92, f2 + 1.32, Z0 + 0.015), 0.62, 0.8, MIST, lean=0, turn=180, seed=3) + picture((-2.88, f2 + 1.32, Z0 + 0.015), 0.62, 0.8, WARM_HILLS, lean=0, turn=180, seed=5)
+    for i, (x, b) in enumerate(((2.5, MIST), (3.1, BLUE_HILLS))): out['landing'] += picture((x, f2 + 1.25, BATH_S + 0.075), 0.42, 0.54, b, lean=0, turn=180, seed=7 + i)
+    run = rug(4.4, 0.012, 0.8, 'wool-grey', 'linen-white', 76, 16)
+    for o in run: move(o, (2.8, f2, -0.16))
     out['landing'] += run
-    mat = rug(0.86, 0.018, 0.55, 'towel', 'linen-sand', 34, 22)
-    for o in mat[:1]: move(o, (0.85, f2, -2.55))
+    mat = rug(1.1, 0.018, 0.65, 'towel', 'linen-sand', 44, 26)
+    for o in mat[:1]: move(o, (1.35, f2, -3.45))
     gone(mat[1:]); out['bath'].append(mat[0])
-    study = rug(2.3, 0.016, 1.5, 'rug', 'linen-green', 70, 46)
-    for o in study: move(o, (3.1, f2, 2.45))
+    study = rug(2.9, 0.016, 1.7, 'rug', 'linen-green', 88, 52)
+    for o in study: move(o, (3.7, f2, 2.35))
     out['study'] += study
     # Towel rail beside the door, a hamper in the corner, a paper roll by the toilet.
-    y, z = f2 + 1.02, -0.612
-    out['bath'].append(tube([(2.05, y, z - 0.06), (2.65, y, z - 0.06)], 0.009, 'brass', segs=12))
-    for x in (2.08, 2.62): out['bath'].append(tube([(x, y, z), (x, y, z - 0.06)], 0.007, 'brass', segs=10))
-    bar = [box((0.56, 0.02, 0.02), (2.35, y, z - 0.06), 'towel', bevel=0.008)]
-    tw = drape(0.40, 1.0, (2.33, y + 0.05, z - 0.075), 'towel', bar, frames=70, step=0.025, thickness=0.01)
-    for v in tw.data.vertices: v.co.y = max(v.co.y, 0.60 + 0.02)          # not into the wall
+    y, z, xc = f2 + 1.02, BATH_S - 0.072, 2.75
+    out['bath'].append(tube([(xc - 0.3, y, z - 0.06), (xc + 0.3, y, z - 0.06)], 0.009, 'brass', segs=12))
+    for x in (xc - 0.27, xc + 0.27): out['bath'].append(tube([(x, y, z), (x, y, z - 0.06)], 0.007, 'brass', segs=10))
+    bar = [box((0.56, 0.02, 0.02), (xc, y, z - 0.06), 'towel', bevel=0.008)]
+    tw = drape(0.40, 1.0, (xc - 0.02, y + 0.05, z - 0.075), 'towel', bar, frames=70, step=0.025, thickness=0.01)
+    for v in tw.data.vertices: v.co.y = max(v.co.y, 0.02 - z - 0.012)          # not into the wall
     gone(bar); out['bath'].append(tw)
-    out['bath'] += basket((3.17, f2, -0.86), 0.36, 0.5, 0.36)
-    y, z = f2 + 0.72, -1.52
+    out['bath'] += basket((STAIR_W - 0.29, f2, BATH_S - 0.27), 0.36, 0.5, 0.36)
+    y, z = f2 + 0.72, ITEMS['toilet']['base'][2] + 0.38
     out['bath'] += [tube([(-0.168, y, z), (-0.10, y, z), (-0.10, y, z + 0.13)], 0.006, 'brass', segs=8), lathe([(0.02, 0), (0.052, 0), (0.052, 0.1), (0.02, 0.1)], (-0.10, y - 0.0, z + 0.02), 'paper', segs=32, rot=(90, 0, 0))]
     return out
 
 
 MAKE_UP = {
     'rug-bed': lambda w, h, d: rug(w, h, d, 'rug', 'linen-green', 84, 54), 'bed': bed, 'nightstand-w': nightstand_w, 'nightstand-e': nightstand_e, 'bed-lamp': table_lamp, 'bed-bench': bench, 'wardrobe': wardrobe, 'armchair-bed': lounge_chair, 'side-table-bed': side_table_bed,
-    'bathtub': bathtub, 'shower': shower, 'vanity': vanity, 'toilet': toilet,
+    'bathtub': bathtub, 'shower': shower, 'vanity': vanity, 'toilet': toilet, 'bath-stool': lambda w, h, d: stool(w, h, d) + folded_towels((0, h, 0), 3, 0.3, 0.26, 2),
     'desk': desk, 'desk-lamp': desk_lamp, 'desk-chair': desk_chair, 'book-wall': book_wall, 'armchair-study': reading_chair,
 }
 SHADES_UP = {'bed-lamp': lambda w, h, d: lamp_shade(0.085, 0.12, 0.19, h - 0.19), 'desk-lamp': lambda w, h, d: move(lathe([(0.10, h - 0.115), (0.085, h - 0.06), (0.03, h - 0.02), (0.012, h - 0.016), (0.03, h - 0.023), (0.082, h - 0.063), (0.097, h - 0.115)], (0, 0, 0), 'shade', segs=44), (0, 0, -0.02))}

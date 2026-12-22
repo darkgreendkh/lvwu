@@ -11,8 +11,15 @@ LAYOUT = json.load(open(path('build/layout.json')))
 HOUSE = LAYOUT['house']
 MATS = json.load(open(path('layout/materials.json')))
 TEX = json.load(open(path('layout/textures.json')))
+RAW = json.load(open(path('layout/house.json'), encoding='utf8'))
+# Outer and inner faces of the exterior walls; the stair hut's outside.
+(OX0, OX1), (OZ0, OZ1) = RAW['outer']['x'], RAW['outer']['z']
+X0, X1, Z0, Z1 = OX0 + RAW['exteriorThickness'], OX1 - RAW['exteriorThickness'], OZ0 + RAW['exteriorThickness'], OZ1 - RAW['exteriorThickness']
+(HX0, HX1), (HZ0, HZ1) = RAW['hut']['x'], RAW['hut']['z']
+wall_line = lambda id: next(w for w in RAW['walls'] if w['id'] == id)['from']
+BED_E, STAIR_W, BATH_S, STUDY_N = wall_line('f2-bedroom-e')[0], wall_line('f2-stair-w')[0], wall_line('f2-bath-s')[1], wall_line('f2-study-n')[1]
 rng = random.Random(7)
-GLOW = 2.2       # lamps that are always on; src/render/surfaces.ts shows the same strength
+GLOW = 2.2       # the light strips that are always on; src/render/surfaces.ts shows the same strength
 
 
 def V(x, y, z):
@@ -47,7 +54,7 @@ def tile_size(tex):
 def material(name):
     """The same surface the web page builds from layout/materials.json."""
     if name in bpy.data.materials: return bpy.data.materials[name]
-    d = MATS[name]
+    d = MATS[name.split('@')[0]]        # what follows the @ says which lamps a glowing part belongs to
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links

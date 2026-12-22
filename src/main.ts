@@ -16,6 +16,7 @@ import { levelsAt, surfaceAt } from './audio/soundscape';
 import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isWeather, sceneId, sceneName, type Season, type Weather } from './scenes';
+import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 
 const rad = THREE.MathUtils.degToRad;
@@ -82,7 +83,8 @@ async function start(): Promise<void> {
     hud.setLoading(null);
   };
   world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
-  const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
+  world.awning.onMove = () => { for (const [delay, gain] of [[0, 1], [900, 0.7], [2100, 0.6]]) setTimeout(() => sound.play('cloth', { at: { x: 0, y: 8.7, z: 2 }, gain }), delay); };
+  const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp || item instanceof WallSwitch) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
   for (const d of world.doors) {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
     d.onMove = (what) => {

@@ -47,10 +47,12 @@ export function facingShade(p: THREE.Vector3, south: number): number {
   return (1 - smoothstep(-p.z, 7, 11)) * (1 - smoothstep(Math.abs(p.x), 5.5, 8)) * smoothstep(south, -0.1, 0.7);
 }
 
-/** `south`: how far the eyes look south, -1..1. */
-export function exposureAt(p: THREE.Vector3, south: number): number {
-  const r = ROOMS[roomAt(p.x, p.y, p.z)];
-  return THREE.MathUtils.lerp(r.exposure[0], r.exposure[1], THREE.MathUtils.smoothstep(south, -0.7, 0.5));
+/** `south`: how far the eyes look south, -1..1. `eyes`: what the scene makes of it (SceneSpec.exposure.rooms). */
+export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Partial<Record<RoomId, [number, number]>> = 1): number {
+  const id = roomAt(p.x, p.y, p.z); const r = ROOMS[id];
+  const { lerp } = THREE.MathUtils; const toward = THREE.MathUtils.smoothstep(south, -0.7, 0.5);
+  const own = typeof eyes === 'number' ? eyes : eyes[id] ? lerp(...eyes[id], toward) : 1;
+  return lerp(r.exposure[0], r.exposure[1], toward) * own;
 }
 
 /** Storeys whose furniture can be in sight. From outdoors all of them; indoors a storey hides the others. */

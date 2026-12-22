@@ -147,6 +147,9 @@ type PlantTextures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
 /** Leaves under rain clouds: darker and less yellow, without the sun shining through. */
 export const WET_LEAVES = 'vec3(0.58, 0.68, 0.74)';
 
+/** Broadleaf twigs (the first six tiles) lose this share of their number in winter; `color.g` is chance here. */
+export const thinned = (share: number): string => `(uv.y < 0.25 || (uv.y < 0.5 && uv.x < 0.5)) && color.g < ${share.toFixed(2)}`;
+
 /** Bark or leaf cards that sway in the wind, let the sun through, and hand over between detail levels by dithering. */
 export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, surfaces: Surfaces): THREE.MeshStandardMaterial {
   const { to, fade = 1 } = spec;
@@ -171,8 +174,8 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
         ${leaf ? `transformed.y += gust * ${spec.low ? '0.004' : '0.012'} * sin(time * 4.3 + position.x * 5.0 + position.z * 7.0 + stem.x);` : ''}
         vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;
         vUpward = normalize(mat3(instanceMatrix) * normal).y;
-        ${leaf && !spec.plain ? `// Bare crowns are thinner: broadleaf twigs (the first six tiles) lose some of their number in winter.
-        if (snow > 0.5 && (uv.y < 0.25 || (uv.y < 0.5 && uv.x < 0.5)) && color.g < ${spec.low ? '0.2' : '0.55'}) transformed = vec3(0.0, -5.0, 0.0);` : ''}`);
+        ${leaf && !spec.plain ? `// Bare crowns are thinner.
+        if (snow > 0.5 && ${thinned(spec.low ? 0.2 : 0.55)}) transformed = vec3(0.0, -5.0, 0.0);` : ''}`);
     let f = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward;\n${DITHER}\n${leaf ? TWIG_GLSL : SETTLE_GLSL}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
@@ -196,7 +199,7 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
           float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * ${spec.plain ? '0.8' : '0.42'};
           // Sun through the leaves: strongest when looking toward it.
           float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.22 + saturate(-dot(geometryNormal, directLight.direction)) * 0.08;
-          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * vec3(1.25, 1.35, 0.5));`));
+          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.25, 1.35, 0.5), vec3(1.0), snow));`));
     }
     if (spec.low) f = groundLit(f, 'vStem');
     s.fragmentShader = leaf ? softGloss(f) : f;

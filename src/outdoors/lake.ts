@@ -44,7 +44,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse; uniform vec2 fieldCorner; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist; uniform float snow; uniform sampler2D groundLight;
+      uniform sampler2D tDiffuse; uniform vec2 fieldCorner; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist; uniform float snow; uniform sampler2D groundLight; uniform sampler2D groundSun;
       varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
       #include <common>
       #include <fog_pars_fragment>
@@ -85,7 +85,8 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
           ice = max(ice, plates);
           if (ice > 0.0) {
             float cover = smoothstep(0.0, 0.22, 0.86 - reach * 0.62 + (mid - 0.5) * 0.7 + (small - 0.5) * 0.25);
-            vec3 light = texture2D(groundLight, (vAt.xz - fieldCorner) / 100.0).rgb;
+            vec2 spot = (vAt.xz - fieldCorner) / 100.0;
+            vec3 light = texture2D(groundLight, spot).rgb + sunColor * toSun.y / PI * texture2D(groundSun, spot).r;
             float fi = 0.035 + 0.6 * pow(1.0 - max(v.y, 0.0), 5.0);
             vec3 dull = texture2D(tDiffuse, uv + (vec2(mid, small) - 0.5) * 0.02).rgb;
             vec3 bare = light * mix(vec3(0.10, 0.125, 0.13), vec3(0.26, 0.28, 0.29), smoothstep(0.35, 0.7, small * 0.4 + mid * 0.6)) + dull * fi;
@@ -103,7 +104,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   };
   const water = new Reflector(g, { textureWidth: 960, textureHeight: 540, clipBias: 0.02, multisample: 0, shader });
   const mat = water.material as THREE.ShaderMaterial;
-  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, groundLight: u.groundLight, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
+  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);

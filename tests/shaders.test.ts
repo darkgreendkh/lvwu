@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { installSkyFog, installToneMapping } from '../src/render/tone';
+import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
 
 // The materials rewrite pieces of three's shaders by text; an upgrade that renames something must fail here, not silently on screen.
@@ -34,6 +35,9 @@ describe('changes to three\'s shaders', () => {
     for (const line of ['#include <map_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_maps>', '#include <common>']) expect(f).toContain(line);
     expect(THREE.ShaderChunk.normal_fragment_begin).toContain('vec3 nonPerturbedNormal = normal;');
     expect(THREE.ShaderChunk.common).toContain('#define inverseTransformDirection ');
+    const lit = sparkle(f, 'vAt', '1.0');
+    expect(lit).toContain('* 1.0 * glitter(vAt');
+    expect(lit.indexOf('float glitter(')).toBeLessThan(lit.indexOf('void main() {'));
   });
 
   it('still finds the tone curve', () => {

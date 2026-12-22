@@ -659,9 +659,28 @@ def grow(species, variant, lod):
 TREES = [(s, v) for s in HEIGHT for v in range(3)]
 
 
+def thinned(m, shows):
+    """Bare crowns are thinner: the same share of broadleaf twigs is left out as in src/outdoors/shared.ts. `shows`: 1 where the picture has a twig."""
+    n, l = m.node_tree.nodes, m.node_tree.links
+    def math_(op, a, b, c=None):
+        x = n.new('ShaderNodeMath'); x.operation = op
+        for i, v in enumerate((a, b, c)):
+            if hasattr(v, 'links'): l.new(v, x.inputs[i])
+            elif v is not None: x.inputs[i].default_value = v
+        return x
+    uv, at, vc, hue = n.new('ShaderNodeUVMap'), n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeVertexColor'), n.new('ShaderNodeSeparateColor')
+    vc.layer_name = 'Color'; l.new(uv.outputs[0], at.inputs[0]); l.new(vc.outputs[0], hue.inputs[0])
+    left = math_('LESS_THAN', at.outputs[0], 0.5)       # the first six tiles: the top row, and the left half of the next
+    broad = math_('GREATER_THAN', math_('MULTIPLY_ADD', left.outputs[0], 0.25, at.outputs[1]).outputs[0], 0.75)
+    gone = math_('MULTIPLY', broad.outputs[0], math_('LESS_THAN', hue.outputs[1], 0.55).outputs[0])
+    keep = math_('SUBTRACT', shows, gone.outputs[0]); keep.use_clamp = True
+    return keep.outputs[0]
+
+
 def foliage_material():
-    if 'foliage' in bpy.data.materials: return bpy.data.materials['foliage']
-    m = bpy.data.materials.new('foliage'); m.use_nodes = True
+    # Its own name: `foliage` in layout/materials.json is another surface (the terrace's green), coloured by its corners.
+    if 'twigs' in bpy.data.materials: return bpy.data.materials['twigs']
+    m = bpy.data.materials.new('twigs'); m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links
     b, out = n['Principled BSDF'], n['Material Output']
     t = n.new('ShaderNodeTexImage'); t.image = image(pictures('cards_color.webp'))
@@ -670,7 +689,7 @@ def foliage_material():
     l.new(t.outputs[0], tr.inputs[0]); mix.inputs[0].default_value = 0.4
     l.new(b.outputs[0], mix.inputs[1]); l.new(tr.outputs[0], mix.inputs[2])
     g = n.new('ShaderNodeMath'); g.operation = 'GREATER_THAN'; g.inputs[1].default_value = 0.4; l.new(t.outputs[1], g.inputs[0])
-    l.new(g.outputs[0], cut.inputs[0]); l.new(clear.outputs[0], cut.inputs[1]); l.new(mix.outputs[0], cut.inputs[2]); l.new(cut.outputs[0], out.inputs[0])
+    l.new(thinned(m, g.outputs[0]) if winter() else g.outputs[0], cut.inputs[0]); l.new(clear.outputs[0], cut.inputs[1]); l.new(mix.outputs[0], cut.inputs[2]); l.new(cut.outputs[0], out.inputs[0])
     return m
 
 
@@ -764,15 +783,7 @@ def impostors():
         if alpha:
             ms, clear, g2 = n.new('ShaderNodeMixShader'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.4
             l.new(t.outputs[1], g2.inputs[0]); l.new(g2.outputs[0], ms.inputs[0])
-            if winter():        # the same share of broadleaf twigs is left out as in src/outdoors/shared.ts
-                uvs, hue, few, row, both, out_ = n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeSeparateColor'), *(n.new('ShaderNodeMath') for _ in range(4))
-                uv0 = n.new('ShaderNodeUVMap'); l.new(uv0.outputs[0], uvs.inputs[0]); l.new(vc.outputs[0], hue.inputs[0])
-                left = n.new('ShaderNodeMath'); left.operation = 'LESS_THAN'; left.inputs[1].default_value = 0.5; l.new(uvs.outputs[0], left.inputs[0])
-                lift = n.new('ShaderNodeMath'); lift.operation = 'MULTIPLY_ADD'; lift.inputs[1].default_value = 0.25; l.new(left.outputs[0], lift.inputs[0]); l.new(uvs.outputs[1], lift.inputs[2])
-                row.operation = 'GREATER_THAN'; row.inputs[1].default_value = 0.75; l.new(lift.outputs[0], row.inputs[0])
-                few.operation = 'LESS_THAN'; few.inputs[1].default_value = 0.55; l.new(hue.outputs[1], few.inputs[0])
-                both.operation = 'MULTIPLY'; l.new(row.outputs[0], both.inputs[0]); l.new(few.outputs[0], both.inputs[1])
-                out_.operation = 'SUBTRACT'; out_.use_clamp = True; l.new(g2.outputs[0], out_.inputs[0]); l.new(both.outputs[0], out_.inputs[1]); l.new(out_.outputs[0], ms.inputs[0])
+            if winter(): l.new(thinned(m, g2.outputs[0]), ms.inputs[0])
             l.new(clear.outputs[0], ms.inputs[1]); l.new(e.outputs[0], ms.inputs[2]); l.new(ms.outputs[0], out.inputs[0])
         else: l.new(e.outputs[0], out.inputs[0])
         return m

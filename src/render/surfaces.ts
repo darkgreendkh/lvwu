@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
 import { WEATHER } from '../weather/state';
+import { sparkle } from '../weather/snow';
 import { bindWet, wetSurface } from '../weather/wet';
 import { SHADOW_CENTRE, withDarkRooms } from './shadows';
 
@@ -117,13 +118,13 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light, d.translucent ?? 0, name === 'deck', leaf);
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow');
     return m;
   }
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors'): void {
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false): void {
   const baked = light !== undefined;
   const { probe, fire } = light ?? {};
   const outdoors = baked && !probe;
@@ -198,7 +199,7 @@ ${fire ? `
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
     if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
-    s.fragmentShader = f;
+    s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${translucent}-${boards}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}`;
 }

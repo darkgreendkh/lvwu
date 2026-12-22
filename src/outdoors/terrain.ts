@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { SHELTER_GLSL } from '../weather/shelter';
-import { bindSnow } from '../weather/snow';
+import { bindSnow, sparkle } from '../weather/snow';
 import { WEATHER } from '../weather/state';
 import { GROUND_LIGHT_GLSL, bindGround, withFarSun, type OutdoorUniforms } from './shared';
 
@@ -40,7 +40,7 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
   const tex = (n: string, k: 'color' | 'normal'): { value: THREE.Texture } => ({ value: surfaces.texture(n, k, false) });
   const maps = {
     grassC: tex('grass', 'color'), meadowC: tex('meadow', 'color'), woodsC: tex('forest-floor', 'color'), stonesC: tex('pebbles', 'color'),
-    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, snowC: SNOW.color, snowN: SNOW.normal, shelterMap: WEATHER.shelterMap, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
+    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, snowC: SNOW.color, snowN: SNOW.normal, shelterMap: WEATHER.shelterMap, mist: WEATHER.mist, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (s) => {
@@ -53,7 +53,7 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
       .replace('#include <common>', `#include <common>
         varying vec3 vCover; varying vec3 vAt;
         uniform sampler2D grassC, meadowC, woodsC, stonesC, grassN, woodsN, stonesN, patches, snowC, snowN;
-        uniform float snow; uniform vec3 skyGlow;
+        uniform float snow; uniform float mist; uniform vec3 skyGlow;
         ${SHELTER_GLSL}
         ${GROUND_LIGHT_GLSL}
         vec4 blend4; // grass, woods, gravel, shore`)
@@ -109,14 +109,15 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
           vec2 lean = (swell.rg - 0.5) * 0.26 + (dimple.rg - 0.5) * 0.10 + vec2(sn.x, -sn.y);
           vec3 heaped = normalize(nonPerturbedNormal + (viewMatrix * vec4(-lean.x, 0.0, -lean.y, 0.0)).xyz);
           normal = normalize(mix(normal, heaped, lies));
-          // Even under cloud one side of the sky is brighter; without it snow has no shape at all.
-          float facing = 0.85 * dot(inverseTransformDirection(normal - nonPerturbedNormal, viewMatrix) * length(normal - nonPerturbedNormal), skyGlow);
+          // Even under cloud one side of the sky is brighter; without it snow has no shape at all. In sunshine the sun does most of that.
+          float facing = (mist > 0.0 ? 0.85 : 0.3) * dot(inverseTransformDirection(normal - nonPerturbedNormal, viewMatrix) * length(normal - nonPerturbedNormal), skyGlow);
           relief = mix(1.0, 1.0 + facing / (1.0 + 1.6 * abs(facing)), lies);
         }`)
       .replace('#include <lights_fragment_begin>', withFarSun('vAt'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'iblIrradiance += getIBLIrradiance( geometryNormal );',
         'iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.2, bakedSky(vAt), inField(vAt)) * relief;').replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.35, 0.7, pool) * (1.0 - 0.7 * lies);'));
+    s.fragmentShader = sparkle(s.fragmentShader, 'vAt', 'lies');
   };
   const group = new THREE.Group();
   const near = new THREE.Mesh(drape(new THREE.PlaneGeometry(100, 100, 300, 300).rotateX(-Math.PI / 2).translate(PX, 0, PZ)), m);

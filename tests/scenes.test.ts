@@ -29,9 +29,12 @@ describe('seasons and weather', () => {
       if (s.fall === 'snow') expect(s.snow, id).toBe(1);
       // Overcast skies have neither sun nor shadows.
       if (s.fall) expect(s.sun.intensity, id).toBe(0);
-      for (const v of Object.values(s.exposure)) expect(v, id).toBeGreaterThan(0);
+      for (const v of [s.exposure.outside, s.exposure.doors, ...(typeof s.exposure.rooms === 'number' ? [s.exposure.rooms] : Object.values(s.exposure.rooms).flat())]) expect(v, id).toBeGreaterThan(0);
     }
     expect(SCENES['winter-snow']!.fall).toBe('snow');
+    // Winter sun: low enough to reach deep into the living room.
+    expect(SCENES['winter-clear']!.sun.intensity).toBeGreaterThan(0);
+    expect(SCENES['winter-clear']!.sun.elevationDeg).toBeLessThan(SCENES['summer-clear']!.sun.elevationDeg - 10);
   });
 });
 

@@ -156,7 +156,7 @@ export class Grass {
             'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
             float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
             float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 2.0) * 0.8;
-            reflectedLight.directDiffuse += through * vUp * directLight.color * BRDF_Lambert(material.diffuseContribution * vec3(1.15, 1.3, 0.45));`))
+            reflectedLight.directDiffuse += through * vUp * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.15, 1.3, 0.45), vec3(1.15, 1.0, 0.75), snow));`))
           .replace('#include <lights_fragment_begin>', withFarSun('vRoot'))
           .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
             .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', 'iblIrradiance += bakedSky(vRoot);').replace('radiance += iblRadiance;', 'radiance += iblRadiance * (0.25 + 0.5 * wet) * vUp;'));

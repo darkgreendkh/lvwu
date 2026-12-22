@@ -1,4 +1,5 @@
 import data from '../layout/scenes.json';
+import type { RoomId } from './world/rooms';
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 /** `wet` is rain, or snow in winter. */
@@ -10,12 +11,15 @@ type Rgb = [number, number, number];
 export interface SceneSpec {
   /** Picture in public/assets/sky. */
   sky: string;
+  /** How much brighter the sky is shown than it lights: a pale winter sky. Left out: as it is. */
+  glow?: number;
   /** Intensity 0: overcast, no sun and no shadows. */
   sun: { azimuthDeg: number; elevationDeg: number; color: Rgb; intensity: number };
   /** Without sun the colour is light from the sky's rim and dims with the picture; with sun it is a fixed tint. */
   fog: { color: Rgb; density: number };
-  /** Eye adaptation next to a sunny summer day; `doors`: daylight on the two outside doors. */
-  exposure: { outside: number; rooms: number; doors: number };
+  /** Eye adaptation next to a sunny summer day; `doors`: daylight on the two outside doors.
+   *  `rooms`: one factor for all, or per room [looking away from the big windows, looking toward them]; a room left out stays as it is. */
+  exposure: { outside: number; rooms: number | Partial<Record<RoomId, [number, number]>>; doors: number };
   /** 0..1: how wet everything under the open sky is. */
   wet: number;
   /** 1: snow lies on everything under the open sky, and the lake freezes along its shore. */

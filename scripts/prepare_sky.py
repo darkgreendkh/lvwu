@@ -11,12 +11,20 @@ for name in sys.argv[1:] or scenes:
     h, w, _ = im.shape
     if c['sun']['intensity']:
         lum = im @ np.array([0.0722, 0.7152, 0.2126], np.float32)
-        xs = np.where(lum > lum.max() * 0.3)[1]
+        ys, xs = np.where(lum > lum.max() * 0.3)
         az = np.radians(c['sun']['azimuthDeg'])
         want = np.arctan2(-np.cos(az), np.sin(az)) / (2 * np.pi) + 0.5
         im = np.roll(im, int(round(want * w - xs.mean())), 1)
         lum = np.roll(lum, int(round(want * w - xs.mean())), 1)
         im *= np.minimum(1, 4.0 / np.maximum(lum, 1e-6))[..., None]
+        # A photo taken under a much higher sun: draw the whole sky down so its glow meets this one. Only for skies without clouds, which would stretch.
+        if c.get('lower'):
+            was, now = 90 - ys.mean() / h * 180, c['sun']['elevationDeg']
+            up = 90 - (np.arange(h) + 0.5) / h * 180
+            bend = np.log(was / 90) / np.log(now / 90)
+            src = np.where(up > 0, 90 * (np.maximum(up, 0) / 90) ** bend, up)
+            im = cv2.remap(im, np.tile(np.arange(w, dtype=np.float32), (h, 1)), np.tile(((90 - src) / 180 * h - 0.5).astype(np.float32)[:, None], (1, w)), cv2.INTER_LINEAR)
+            print(f'  glow from {was:.0f} down to {now} degrees')
     # Falling snow hides the clouds: the same light, evened out.
     if c.get('flat'):
         rows = im[:h // 2]; soft = cv2.GaussianBlur(np.tile(rows, (1, 3, 1)), (0, 0), h * 0.06)[:, w:2 * w]

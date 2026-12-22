@@ -4,15 +4,15 @@ import { speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
 import { TWIG_GLSL, bindSnow } from '../weather/snow';
 import { WEATHER } from '../weather/state';
-import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
+import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge, thinned } from './shared';
 
 /** Species in the order of the picture sheet's rows, with the height of their models (blender/plants.py). */
 const HEIGHT: Record<Species, number> = { oak: 10, beech: 11, birch: 11, spruce: 12, pine: 13 };
 const SPECIES = Object.keys(HEIGHT) as Species[];
 /** Full trees up to here, light ones up to the second distance, flat pictures beyond (metres), and how long a change takes (seconds). */
 const NEAR = 15; const MID = 42; const CHANGE = 0.6;
-/** Trees this near throw live shadows (the shadow box reaches 26 m; long shadows come in from outside it). */
-const CASTS = 36;
+/** Trees this near throw live shadows (the shadow box reaches 26 m; long shadows come in from outside it, and the lower the sun the longer they are). */
+export const castsWithin = (sunElevationDeg: number): number => Math.round(16 + 14 / Math.tan(THREE.MathUtils.degToRad(sunElevationDeg)));
 /** The flat pictures show a square this wide whose bottom edge is 0.15 m below ground (blender/plants.py). */
 const PICTURE = 14.6; const PICTURE_LOW = -0.15;
 /** The empty top of each picture is cut off, or the trunks of the row above would show as specks in the sky. */
@@ -46,8 +46,22 @@ function woods(): Tree[] {
   return out;
 }
 
+function bareShade(): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial();
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 color;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nif (${thinned(0.55)}) transformed = vec3(0.0, -5.0, 0.0);`);
+  };
+  m.customProgramCacheKey = () => 'bare-shade';
+  return m;
+}
+
 export class Forest {
   readonly group = new THREE.Group();
+  /** How far off a tree still throws a live shadow, metres. */
+  casts = castsWithin(35);
+  /** Shadows of bare crowns: without the twigs that `leafy` leaves out in winter. */
+  private readonly bareShade = bareShade();
   private readonly trees = woods();
   private readonly levels: { kind: number; lod: number; meshes: THREE.InstancedMesh[] }[] = [];
   /** Light trees that exist only for the sun: they throw every tree's shadow, seen or not. */
@@ -84,7 +98,10 @@ export class Forest {
       const meshes = make(kind, 1, mats);
       for (const m of meshes) {
         m.castShadow = true;
-        m.onBeforeShadow = () => { m.count = m.userData.shadows as number; };
+        m.onBeforeShadow = (_r, _o, _c, _sc, _g, depth) => {
+          m.count = m.userData.shadows as number;
+          if (depth === this.bareShade) depth.alphaTest = 0.3;
+        };
         m.onAfterShadow = () => { m.count = 0; };
       }
       this.casters.push({ kind, meshes });
@@ -129,11 +146,13 @@ export class Forest {
           'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
           float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * 0.34;
           float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.12;
-          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * vec3(1.2, 1.3, 0.5));`));
+          reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.2, 1.3, 0.5), vec3(1.0), snow));`));
     };
     mesh.frustumCulled = false;
     return mesh;
   }
+
+  set bare(yes: boolean) { for (const { meshes: [, leaf] } of this.casters) leaf.customDepthMaterial = yes ? this.bareShade : undefined; }
 
   /** Moves every tree toward the detail its distance asks for. True while any is still changing. */
   private settle(dt: number, eye: THREE.Vector3): void {
@@ -178,7 +197,7 @@ export class Forest {
       for (const mesh of meshes) mesh.count = n;
     }
     for (const { kind, meshes } of this.casters) {
-      const n = fill(kind, meshes, false, (t) => (Math.hypot(t.x - eye.x, t.z - eye.z) < CASTS ? 1 : 0));
+      const n = fill(kind, meshes, false, (t) => (Math.hypot(t.x - eye.x, t.z - eye.z) < this.casts ? 1 : 0));
       for (const mesh of meshes) { mesh.count = 0; mesh.userData.shadows = n; }
     }
   }

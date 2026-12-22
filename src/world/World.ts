@@ -14,6 +14,7 @@ import { buildColliders } from './colliders';
 import { buildGround, buildLake, buildMountains, buildTrees } from './groundsMesh';
 import { buildDoorLeaf, buildItem, buildSolids } from './meshes';
 import { material } from './palette';
+import { castsWithin } from '../outdoors/forest';
 import { Outdoors } from '../outdoors/Outdoors';
 import { groundCover } from '../outdoors/terrain';
 import { Reflections, type Assets, type Group, type SceneAssets } from '../render/assets';
@@ -192,6 +193,7 @@ export class World {
     const before = this.current; const { spec } = next;
     this.current = next;
     this.scene.background = this.scene.environment = next.sky;
+    this.scene.backgroundIntensity = spec.glow ?? 1;
     this.aimSun(spec.sun);
     this.sun.color.setRGB(...spec.sun.color);
     this.sun.intensity = spec.sun.intensity;
@@ -208,6 +210,7 @@ export class World {
     if (next.snow) { this.scene.add(next.snow); next.snow.updateMatrixWorld(true); }
     WEATHER.snow.value = spec.snow;
     if (before?.plants !== next.plants) outdoors.wear(next.plants, spec.plants === 'winter');
+    outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35);
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? 1 : 0;
     WEATHER.haze.value.copy(haze);
@@ -222,7 +225,7 @@ export class World {
     this.photograph(Object.keys(ROOMS) as RoomId[], spec.wet > 0);
     this.rain.group.visible = rains;
     this.flakes.group.visible = snows;
-    this.panes.wears = spec.fall;
+    this.panes.wears = spec.snow ? 'snow' : rains ? 'rain' : null;
     before?.dispose(next);
     this.shadowsStale = true;
     this.update(0, feet);
@@ -303,7 +306,7 @@ export class World {
       const shade = feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
-      const target = THREE.MathUtils.lerp(EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0)), exposureAt(feet, south) * eyes.rooms, inside);
+      const target = THREE.MathUtils.lerp(EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + (camera ? 1.3 * facingShade(feet, south) : 0)), exposureAt(feet, south, eyes.rooms), inside);
       this.exposure = dt === 0 ? target : this.exposure * Math.pow(target / this.exposure, 1 - Math.exp(-dt / EXPOSURE.seconds));
       const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }

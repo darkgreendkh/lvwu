@@ -64,6 +64,7 @@ export class Outdoors {
     });
     if (winter) for (const k of ['color', 'normal'] as const) SNOW[k].value = this.surfaces.texture('snow', k, false);
     this.undergrowth.winter = winter;
+    this.forest.bare = winter;
     this.grass.refresh();
   }
 

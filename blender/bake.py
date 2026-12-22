@@ -242,18 +242,16 @@ def bake_ground(ground, water):
     if shines:
         img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
         img.pixels.foreach_set(sky + bounce); img.update()
-    if scene.weather()['snow']:
-        # Light tumbling between the flat cards of snowy trees turns far bluer than the sky it came from.
-        a = sky.reshape(-1, 4)[:, :3]; grey = a.mean(1, keepdims=True); near = grey * np.array([0.965, 1.0, 1.035], np.float32)
-        a[:] = near + (a - near) * 0.25
-        img.pixels.foreach_set(sky); img.update()
     denoise(img, path(LIT, 'ground.exr'))
     if not shines: water.hide_render = False; return
-    _, sun = pass_(2048, False, True, {'DIRECT'}, 16)
+    face, sun = pass_(2048, False, True, {'DIRECT'}, 16)
+    s.cycles.samples = 1; bpy.ops.object.bake(type='NORMAL', normal_space='OBJECT', margin=2, use_clear=True)
+    nor = np.empty(2048 * 2048 * 4, np.float32); face.pixels.foreach_get(nor)
     water.hide_render = False
     scene.light()
-    # Direct light over what an unshaded slope would get = how much sun arrives.
-    lit = sun.reshape(-1, 4)[:, 1]; full = np.percentile(lit, 98)
+    # Direct light over what this very slope would get unshaded = how much sun arrives. The page reckons the slope itself.
+    lit = sun.reshape(-1, 4)[:, 1]; lamp = scene.weather()['sun']
+    full = np.maximum((nor.reshape(-1, 4)[:, :3] * 2 - 1) @ np.array(scene.to_sun(), np.float32), 0.04) * lamp['intensity'] * lamp['color'][1] / math.pi
     mask = np.ones(len(sun), np.float32); mask.reshape(-1, 4)[:, :3] = np.clip(lit / full, 0, 1)[:, None]
     m = bpy.data.images.new('sunmask', 2048, 2048); m.colorspace_settings.name = 'Non-Color'; m.pixels.foreach_set(mask); m.update()
     m.filepath_raw = path(LIT, 'ground_sun.png'); m.file_format = 'PNG'; m.save()

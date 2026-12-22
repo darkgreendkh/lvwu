@@ -19,5 +19,12 @@
     "fog": { "color": [0.42, 0.44, 0.47], "density": 0.012 },
     "exposure": { "outside": 1.3, "rooms": 2.0, "doors": 0.55 },
     "plants": "winter", "wet": 0, "snow": 1, "fall": "snow", "fire": true
+  },
+  "winter-clear": {
+    "sky": "winter-clear", "photo": "kloofendal_43d_clear_puresky", "lower": true, "glow": 1.55, "below": [0.58, 0.58, 0.60],
+    "sun": { "azimuthDeg": 225, "elevationDeg": 18, "color": [1, 0.84, 0.64], "intensity": 7.5 },
+    "fog": { "color": [0.42, 0.50, 0.62], "density": 0.0016 },
+    "exposure": { "outside": 1, "rooms": { "hall": [0.84, 1.12] }, "doors": 1 },
+    "plants": "winter", "wet": 0, "snow": 1, "fall": null, "fire": true
   }
 }

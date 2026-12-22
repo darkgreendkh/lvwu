@@ -30,7 +30,7 @@ export function paneEdges(position: Float32Array, normal: Float32Array, index: A
 }
 
 /** Drops and trickles on the outer faces of windows and glass rails. Each drop is a small lens: it shows the picture behind it, already drawn, bent and upside down.
- *  In snowfall: a little snow caught along the lower edge, and frost creeping in from the corners. */
+ *  In winter: a little snow caught along the lower edge, and frost creeping in from the corners. */
 export class Panes {
   readonly meshes: THREE.Mesh[] = [];
   private readonly behind = new THREE.FramebufferTexture(16, 16);

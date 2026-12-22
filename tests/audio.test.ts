@@ -44,6 +44,7 @@ describe('what one hears', () => {
     expect(sofa.fire).toBeGreaterThan(bed.fire * 2);
     expect(out.birds).toBeLessThan(0.1);
     const dry = levelsAt(at(0, 0.3, 6), []);
+    expect(levelsAt(new THREE.Vector3(0, 6.3, 2), [], { rain: 1, snow: 0, fire: 0, cloth: 1 }).rainIndoors).toBeGreaterThan(0.5);
     expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
   });
 

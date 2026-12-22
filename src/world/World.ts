@@ -29,7 +29,7 @@ import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
 import { Rain } from '../weather/Rain';
 import { isOpen, mapShelter } from '../weather/shelter';
-import { AWNING, overBoards } from '../weather/awning';
+import { AWNING, overBoards, underCloth } from '../weather/awning';
 import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { ROOMS, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
@@ -257,7 +257,7 @@ export class World {
   get sceneId(): string | null { return this.current?.id ?? null; }
 
   /** How hard it rains and how high the fire burns, for the sound. */
-  get airs(): Airs { return { rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0 }; }
+  get airs(): Airs { return { rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0, cloth: underCloth(this.feet) ? 1 : 0 }; }
   /** Whether snow lies at a spot: winter, and nothing overhead. */
   snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p) && !(AWNING.state.value.w > 0.6 && overBoards(p)); }
 

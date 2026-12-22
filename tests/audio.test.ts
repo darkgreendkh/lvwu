@@ -22,6 +22,7 @@ describe('what one hears', () => {
     expect(surfaceAt(onGround(-9, 9)).surface).toBe('grass');
     expect(surfaceAt(onGround(-35, 25)).surface).toBe('earth');
     expect(surfaceAt(at(-3.3, 0.32, 0), [{ x: -3.3, y: 0.3, z: -0.1, w: 3.4, d: 2.6 }]).soft).toBe(true);
+    expect(surfaceAt(at(0, 0.3, 6), [], true).surface).toBe('snow');
   });
 
   it('lets the outdoors in through open doors only', () => {
@@ -36,7 +37,7 @@ describe('what one hears', () => {
   });
 
   it('hears rain in the open, muffled on the roof indoors, and the fire only near it', () => {
-    const airs = { rain: 1, fire: 1 };
+    const airs = { rain: 1, snow: 0, fire: 1 };
     const out = levelsAt(at(0, 0.3, 6), [], airs); const sofa = levelsAt(at(-3.3, 0.3, 0.3), [], airs); const bed = levelsAt(at(-3.4, 3.3, -2), [], airs);
     expect(out.rain).toBe(1);
     expect(out.rainIndoors).toBeLessThan(0.05);
@@ -46,6 +47,13 @@ describe('what one hears', () => {
     expect(out.birds).toBeLessThan(0.1);
     const dry = levelsAt(at(0, 0.3, 6), []);
     expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
+  });
+
+  it('hushes the valley under snow', () => {
+    const spot = at(3, -0.55, 18); const summer = levelsAt(spot, []); const winter = levelsAt(spot, [], { rain: 0, snow: 1, fire: 1 });
+    expect(winter.hush).toBe(1);
+    expect(summer.hush).toBe(0);
+    for (const k of ['wind', 'water', 'birds', 'singers'] as const) expect(winter[k], k).toBeLessThan(summer[k] * 0.5);
   });
 
   it('steps in time with walking, and not when standing, sliding through a jump or sitting', () => {
@@ -85,7 +93,7 @@ describe('what one hears', () => {
     const src = readFileSync('src/audio/Sound.ts', 'utf8') as string;
     const credits = readFileSync('public/audio/CREDITS.md', 'utf8') as string;
     const names = [...src.matchAll(/'((?:steps|sfx|birds|ambience)\/[\w-]+)'/g)].map((m) => m[1]);
-    expect(names.length).toBe(44);
+    expect(names.length).toBe(49);
     for (const n of names) { expect(existsSync(`public/audio/${n}.m4a`), n).toBe(true); expect(credits).toContain(`${n}.m4a`); }
   });
 });

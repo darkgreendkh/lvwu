@@ -5,7 +5,7 @@ Blender and the web page both read the results, so a reference render and the ga
 import glob, json, os
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 OUT = 'public/assets/textures'
 to_lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -30,6 +30,13 @@ def one(item):
     normal = load(t['src'], ['_nor_gl'], res)
     arm = load(t['src'], ['_arm'], tuple(v // 2 for v in res))
     lum = (color @ np.array([0.2126, 0.7152, 0.0722], np.float32))[..., None]
+    if 'clean' in t:
+        # Bits of dirt in the photo: nothing may be much darker than what surrounds it.
+        around = np.asarray(Image.fromarray((np.clip(to_srgb(lum[..., 0]), 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r / 12)), np.float32) / 255
+        floor = to_lin(around)[..., None] * t['clean']
+        soft = np.logaddexp(lum / 0.02, floor / 0.02) * 0.02
+        color = color * (soft / np.maximum(lum, 1e-3)); lum = soft
+        color = lum + (color - lum) * np.clip(1 - 3 * (soft / floor - 1.05 < 0), 0, 1)
     if t.get('gray'): color = np.repeat(lum, 3, 2)
     if 'mean' in t: color = color * (to_lin(np.array(t['mean'])) / color.mean((0, 1)))
     if 'sat' in t:

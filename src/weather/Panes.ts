@@ -1,12 +1,42 @@
 import * as THREE from 'three';
 import { WEATHER } from './state';
 
-/** Drops and trickles on the outer faces of windows and glass rails. Each drop is a small lens: it shows the picture behind it, already drawn, bent and upside down. */
+/** For every corner of every separate pane in one mesh: the pane's lowest and highest y, and its two ends along the wall.
+ *  `framed`: how much of the rim sits hidden in a frame. */
+export function paneEdges(position: Float32Array, normal: Float32Array, index: ArrayLike<number>, framed = 0): Float32Array {
+  const n = position.length / 3;
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const root = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const corners = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const key = [0, 1, 2].map((k) => Math.round(position[i * 3 + k] * 2000)).join();
+    const same = corners.get(key);
+    if (same === undefined) corners.set(key, i); else parent[root(i)] = root(same);
+  }
+  for (let t = 0; t < index.length; t += 3) { parent[root(index[t])] = root(index[t + 1]); parent[root(index[t + 1])] = root(index[t + 2]); }
+  const box = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = [position[i * 3], position[i * 3 + 1], position[i * 3 + 2]];
+    const b = box.get(root(i));
+    if (!b) box.set(root(i), [x, x, y, y, z, z]);
+    else { b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y); b[4] = Math.min(b[4], z); b[5] = Math.max(b[5], z); }
+  }
+  const out = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const b = box.get(root(i))!; const alongX = Math.abs(normal[i * 3 + 2]) > 0.7;
+    out.set([b[2] + framed, b[3] - framed, (alongX ? b[0] : b[4]) + framed, (alongX ? b[1] : b[5]) - framed], i * 4);
+  }
+  return out;
+}
+
+/** Drops and trickles on the outer faces of windows and glass rails. Each drop is a small lens: it shows the picture behind it, already drawn, bent and upside down.
+ *  In snowfall: a little snow caught along the lower edge, and frost creeping in from the corners. */
 export class Panes {
   readonly meshes: THREE.Mesh[] = [];
   private readonly behind = new THREE.FramebufferTexture(16, 16);
   private readonly size = new THREE.Vector2();
   private readonly material: THREE.ShaderMaterial;
+  private readonly frost: THREE.ShaderMaterial;
   private copied = -1;
 
   constructor() {
@@ -81,19 +111,64 @@ export class Panes {
           gl_FragColor = vec4(c, a);
         }`,
     });
+    this.frost = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      uniforms: { haze: WEATHER.haze },
+      vertexShader: /* glsl */`
+        attribute vec4 pane; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
+        void main() {
+          vAt = position; vFace = normal; vPane = pane;
+          vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz;
+          vOut = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform vec3 haze; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
+        float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+        void main() {
+          bool ns = abs(vOut.z) > 0.7;
+          if (abs(vOut.y) > 0.5 || (ns ? vOut.z * vWorld.z : vOut.x * vWorld.x) < 0.0) discard;
+          float u = abs(vFace.z) > 0.7 ? vAt.x : vAt.z;
+          vec2 at = vec2(u + vPane.x * 7.0, vAt.y);
+          float side = min(u - vPane.z, vPane.w - u); float up = vAt.y - vPane.x; float down = vPane.y - vAt.y;
+          if (min(side, min(up, down)) < 0.0) discard;
+          float fine = max(fwidth(vAt.y), 1e-4);
+          // Caught along the bottom, deeper toward the corners.
+          float lumps = noise(at * vec2(5.0, 1.0)) * 0.6 + noise(at * vec2(19.0, 3.0)) * 0.28 + noise(at * vec2(70.0, 9.0)) * 0.12;
+          float deep = 0.018 + 0.030 * lumps + 0.055 * exp(-side / 0.07) * (0.5 + lumps);
+          float snow = 1.0 - smoothstep(deep - max(fine, 0.004), deep + max(fine, 0.004), up);
+          // Frost: feathers of ice that fade toward the middle.
+          float from = min(min(side, up * 0.8), down * 1.6);
+          float corner = exp(-(side + up) / 0.22);
+          vec2 bent = mat2(0.8, 0.6, -0.6, 0.8) * at + 0.05 * vec2(noise(at * 13.0), noise(at.yx * 13.0 + 5.0));
+          float feather = 0.6 * abs(noise(bent * vec2(61.0, 23.0)) - 0.5) * 2.0 + 0.4 * abs(noise(bent.yx * vec2(140.0, 47.0)) - 0.5) * 2.0;
+          float reach = 0.02 + 0.07 * noise(at * 4.0 + 9.0) * noise(at * 17.0) * 2.0 + 0.15 * corner;
+          float ice = (1.0 - smoothstep(0.0, reach, from)) * (0.25 + 0.75 * smoothstep(0.7, 0.1, feather)) * 0.42;
+          float a = max(snow, ice);
+          if (a < 0.01) discard;
+          float body = 0.86 + 0.2 * smoothstep(0.0, deep, up) + 0.06 * noise(at * 160.0);
+          gl_FragColor = vec4(haze * mix(1.05, 1.5 * body, snow), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
   }
 
   /** Lays the wet skin over every pane found under `root`; it moves with it. */
-  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean): void {
+  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean, framed = 0): void {
     const panes: THREE.Mesh[] = [];
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh && isGlass(o as THREE.Mesh)) panes.push(o as THREE.Mesh); });
     for (const p of panes) {
+      const g = p.geometry;
+      if (!g.getAttribute('pane') && g.index) g.setAttribute('pane', new THREE.BufferAttribute(paneEdges(g.getAttribute('position').array as Float32Array, g.getAttribute('normal').array as Float32Array, g.index.array, framed), 4));
       const skin = new THREE.Mesh(p.geometry, this.material);
       skin.renderOrder = 6;
       skin.raycast = () => {};
       skin.onBeforeRender = (renderer) => {
-        // One copy per picture is enough for all panes.
-        if (this.copied === renderer.info.render.frame) return;
+        // One copy per picture is enough for all panes; frost needs none.
+        if (skin.material === this.frost || this.copied === renderer.info.render.frame) return;
         this.copied = renderer.info.render.frame;
         renderer.getDrawingBufferSize(this.size);
         if (this.behind.image.width !== this.size.x || this.behind.image.height !== this.size.y) {
@@ -108,5 +183,5 @@ export class Panes {
     }
   }
 
-  set visible(v: boolean) { for (const m of this.meshes) m.visible = v; }
+  set wears(what: 'rain' | 'snow' | null) { for (const m of this.meshes) { m.visible = what !== null; m.material = what === 'snow' ? this.frost : this.material; } }
 }

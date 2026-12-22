@@ -48,3 +48,8 @@
 | `ambience/rain-open.m4a` | 雨中花园树林落雨 | 24.00s | 288.0 KB | [Rain Fall Through Trees](https://freesound.org/people/acollier123/sounds/242956/) by acollier123 + [raindrops falling on leaves.mp3](https://freesound.org/people/J_Bond/sounds/201811/) by J_Bond |
 | `ambience/rain-greenhouse.m4a` | 温室隔玻璃听雨 | 26.00s | 310.8 KB | [Rain On roof window](https://freesound.org/people/Salom%C3%A9_Lubczanski/sounds/733844/) by Salomé_Lubczanski |
 | `sfx/light-2.m4a` | 点亮灯笼/园灯/提灯 | 0.98s | 9.1 KB | [Match strike](https://freesound.org/people/Bertsz/sounds/524306/) by Bertsz |
+| `ambience/snowpeak-wind.m4a` | 雪山高山风 | 26.00s | 310.2 KB | [Chimborazo Volcano First Base Camp Mountain Outdoor Cold Ambience.wav](https://freesound.org/people/RobertWedderburn/sounds/613628/) by RobertWedderburn |
+| `steps/snow-1.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.1 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
+| `steps/snow-2.m4a` | 雪地轻柔压雪脚步 | 0.38s | 3.9 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
+| `steps/snow-3.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.2 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |
+| `steps/snow-4.m4a` | 雪地轻柔压雪脚步 | 0.38s | 4.1 KB | [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/people/Nox_Sound/sounds/613849/) by Nox_Sound |

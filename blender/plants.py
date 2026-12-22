@@ -1,10 +1,15 @@
 """Trees: twig cards photographed from real leaf pictures, grown onto scripted branches, plus flat pictures for the distance.
-blender -b -P blender/plants.py   -> public/assets/plants/"""
+blender -b -P blender/plants.py -- <season> cards|far|models ...   -> public/assets/plants/
+The tree models are the same all year; `cards` and `far`, the pictures on them, are made for each season (plants/<season>/)."""
 import sys; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
 from lib import *
 from mathutils import noise
 
 OUT = path('public/assets/plants')
+SEASON = {'now': 'summer'}
+winter = lambda: SEASON['now'] == 'winter'
+pictures = lambda name: path(OUT, SEASON['now'], name)
+SNOW = (0.80, 0.82, 0.86)
 # Leaves in the photos: box in fractions of the picture (from the top left) and where the stalk is.
 def _leaves(boxes, unit, stalk): return [(x0 / unit, y0 / unit, x1 / unit, y1 / unit, stalk) for x0, y0, x1, y1 in boxes]
 PHOTO = {
@@ -57,7 +62,7 @@ def leaf_material(kind, photo):
 
 class Twig:
     """Collects quads in picture space: x right, y up the twig, z toward the viewer."""
-    def __init__(self, photo='shrub_01'): self.v, self.f, self.uv, self.c, self.photo = [], [], [], [], photo
+    def __init__(self, photo='shrub_01'): self.v, self.f, self.uv, self.c, self.photo = [], [], [], [], photo; self.axes = []
 
     def quad(self, pts, uvs, color):
         i = len(self.v); self.v += [tuple(p) for p in pts]; self.f.append((i, i + 1, i + 2, i + 3)); self.uv += uvs; self.c += [color] * 4
@@ -85,6 +90,31 @@ class Twig:
         for k in range(2):
             off = [(-1, 0, 0, 0.8)[k], 0]
             self.quad([a - s * ra * (1 - k) + up * ra * k * 0.8, a + up * ra * 0.8 * (1 - k) + s * ra * k, b + up * rb * 0.8 * (1 - k) + s * rb * k, b - s * rb * (1 - k) + up * rb * k * 0.8], [(0, 0)] * 4, (*color, 0))
+
+    def snow(self, at, r, q, flat=0.6):
+        """A small heap of snow lying on the twig, seen from above: a lumpy dome."""
+        n, ph = 22, [q.uniform(0, 6.28) for _ in range(3)]
+        rim = [1 + 0.12 * math.sin(2 * a + ph[0]) + 0.08 * math.sin(3 * a + ph[1]) + 0.05 * math.sin(5 * a + ph[2]) for a in (2 * math.pi * k / n for k in range(n + 1))]
+        rim[-1] = rim[0]
+        stretch, turn = q.uniform(0.75, 1.3), q.uniform(0, 3.14)
+        def pt(k, u):
+            a = 2 * math.pi * k / n
+            x, y = math.cos(a) * r * rim[k] * u * stretch, math.sin(a) * r * rim[k] * u / stretch
+            return Vector(at) + Vector((x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn), 0.03 + r * flat * math.sqrt(max(0, 1 - u * u))))
+        g = q.uniform(0.94, 1.03)
+        for u0, u1 in ((0, 0.45), (0.45, 0.8), (0.8, 1.0)):
+            for k in range(n): self.quad([pt(k, u0), pt(k, u1), pt(k + 1, u1), pt(k + 1, u0)], [(0, 0)] * 4, (*(v * g for v in SNOW), 0))
+
+    def rime(self, pts, widths, q):
+        """Snow lying along a bare twig: long runs, a hair to one side of it, with short gaps."""
+        side, on = q.choice((-1, 1)), q.random() < 0.6
+        for a, b, w in zip(pts, pts[1:], widths):
+            for k in range(3):
+                if q.random() < (0.14 if on else 0.22): on = not on
+                if not on: continue
+                p0, p1 = a.lerp(b, k / 3), a.lerp(b, (k + 1.08) / 3)
+                off = (p1 - p0).cross(Vector((0, 0, 1))).normalized() * side * w * 0.38 + Vector((0, 0, w * 2 + 0.002))
+                self.stick(p0 + off, p1 + off, w * q.uniform(0.62, 0.85), w * q.uniform(0.62, 0.85), SNOW)
 
     def object(self):
         me = bpy.data.meshes.new('twig'); me.from_pydata(self.v, [], self.f)
@@ -116,12 +146,55 @@ def broad_twig(seed, photo='shrub_01', leaf=(0.058, 0.09), size=0.62, spread=1.0
     return t
 
 
+def bare_twig(seed, size=0.62, spread=1.0, wood=(0.085, 0.062, 0.048), fine=1.0, droop=0.0):
+    """The same branching as broad_twig in winter: three orders of twigs, buds at the tips, snow lying along them."""
+    r, t = random.Random(seed), Twig()
+
+    def shoot(base, ang, length, n, depth):
+        p, a, pts, widths = Vector(base), ang, [Vector(base)], []
+        for i in range(n):
+            a += r.uniform(-0.15, 0.15) - a * 0.03
+            q = p + Vector((math.sin(a), math.cos(a), r.uniform(-0.05, 0.1))) * length / n
+            k = 1 - i / n
+            w = 0.0017 * fine * (0.55 + k * 0.75) * depth ** 0.85
+            g = r.uniform(0.8, 1.2)
+            t.stick(p, q, w * 1.05, w, tuple(v * g for v in wood))
+            pts.append(q); widths.append(w)
+            side = 1 if i % 2 else -1
+            if depth > 1 and i > 0: shoot(q, a + side * r.uniform(0.45, 0.95) * spread, length * (0.25 + 0.30 * k) * (1.0 if depth == 3 else 0.85), max(4, int(n * 0.62)), depth - 1)
+            elif depth == 1: t.stick(q, q + Vector((math.sin(a + side * 0.7), math.cos(a + side * 0.7), 0.1)) * r.uniform(0.006, 0.02), 0.0015 * fine, 0.0010 * fine, tuple(v * 1.2 for v in wood))
+            p = q
+        t.rime(pts, widths, r)
+        t.stick(p, p + Vector((math.sin(a), math.cos(a), 0)) * 0.011, 0.0022 * fine, 0.0009 * fine, tuple(v * 1.5 for v in wood))
+    shoot((0, 0.004, 0), r.uniform(-0.08, 0.08), size * 0.76, 14, 3)
+    return t
+
+
+def laden(make, seed, thick, reach=0.86, start=0.0):
+    """A needle twig with snow lying along every shoot; the needles stick out of it on both sides and at the tips."""
+    t, r = make(seed), random.Random(seed * 7 + 1)
+    for axis in t.axes:
+        length = sum((b - a).length for a, b in zip(axis, axis[1:])); at, ph = 0.0, r.uniform(0, 50)
+        heavy = thick * min(1.0, 0.55 + length * 1.2)
+        for a, b in zip(axis, axis[1:]):
+            step = (b - a).length; n = max(1, round(step / 0.006))
+            for k in range(n):
+                u = (at + step * k / n) / length
+                load = 0.5 + 0.9 * noise.noise(Vector((ph + u * length * 22, seed, 0)))
+                if u < start or u > reach or load < 0.18: continue
+                p = a.lerp(b, k / n)
+                t.snow((p.x + r.uniform(-1, 1) * heavy * 0.35, p.y, r.uniform(0, 0.01)), heavy * (0.45 + 0.65 * load) * r.uniform(0.7, 1.15) * (1 - 0.45 * u), r)
+            at += step
+    return t
+
+
 def needle_twig(seed):
     r, t = random.Random(seed), Twig()
 
     def shoot(base, ang, length, depth):
         p, a = Vector(base), ang
         n = max(4, int(length / 0.02))
+        t.axes.append([p]); axis = t.axes[-1]
         for i in range(n):
             a += r.uniform(-0.05, 0.05)
             q = p + Vector((math.sin(a), math.cos(a), 0)) * length / n
@@ -137,7 +210,7 @@ def needle_twig(seed):
                     t.stick(b, e, 0.0013, 0.0007, (0.055 * g, 0.088 * g, 0.026 * g))
             if depth and i > 1 and i % 2 == 0 and i < n - 3: 
                 for side in (-1, 1): shoot(q, a + side * r.uniform(0.75, 1.0), length * (0.10 + 0.36 * k) * r.uniform(0.85, 1.1), depth - 1)
-            p = q
+            p = q; axis.append(p)
     shoot((0, 0.004, 0), 0, 0.80 * 0.96, 1)
     return t
 
@@ -149,6 +222,7 @@ def pine_twig(seed):
     def brush(base, ang, length):
         p, a = Vector(base), ang
         n = int(length / 0.012)
+        t.axes.append([p]); axis = t.axes[-1]
         for i in range(n):
             a += r.uniform(-0.03, 0.03)
             q = p + Vector((math.sin(a), math.cos(a), 0)) * length / n
@@ -160,7 +234,7 @@ def pine_twig(seed):
                     ln = r.uniform(0.07, 0.11)
                     g = r.uniform(0.7, 1.3)
                     t.stick(p, p + Vector((math.sin(na), math.cos(na), r.uniform(-0.3, 0.8))) * ln, 0.0012, 0.0006, (0.075 * g, 0.115 * g, 0.04 * g))
-            p = q
+            p = q; axis.append(p)
         return p
     brush((0, 0.004, 0), 0, 0.62)
     for y, a, l in ((0.14, 0.75, 0.36), (0.17, -0.7, 0.38), (0.30, 0.6, 0.30), (0.33, -0.62, 0.28)): brush((0, y, 0), a + r.uniform(-0.1, 0.1), l)
@@ -222,7 +296,8 @@ def reed_clump(seed):
     r, t = random.Random(seed), Twig()
     for i in range(46):
         x = r.gauss(0, 0.17); h = r.uniform(0.7, 1.55); lean = x * 0.55 + r.uniform(-0.12, 0.12)
-        g = r.uniform(0.75, 1.2); c = (0.12 * g, 0.175 * g, 0.045 * g) if r.random() > 0.18 else (0.36 * g, 0.29 * g, 0.13 * g)
+        g = r.uniform(0.75, 1.2); c = (0.12 * g, 0.175 * g, 0.045 * g) if r.random() > 0.18 and not winter() else (0.36 * g, 0.29 * g, 0.13 * g)
+        if winter(): h *= 0.62 + 0.38 * r.random(); lean *= 1.6; c = (0.33 * g, 0.255 * g, 0.135 * g)
         p = Vector((x, 0, 0)); w = r.uniform(0.006, 0.0095); bend = r.uniform(0.2, 1.0)
         for k in range(7):
             u = (k + 1) / 7
@@ -230,8 +305,9 @@ def reed_clump(seed):
             t.stick(p, q, w * (1 - 0.9 * (k / 7) ** 2), w * (1 - 0.9 * u ** 2), tuple(v * (0.55 + 0.45 * u) for v in c)); p = q
     for i in range(6):
         x = r.gauss(0, 0.15); h = r.uniform(1.15, 1.6); lean = x * 0.3
-        t.stick((x, 0, 0.12), (x + lean, h, 0.12), 0.004, 0.0035, (0.16, 0.19, 0.07))
+        t.stick((x, 0, 0.12), (x + lean, h, 0.12), 0.004, 0.0035, (0.30, 0.23, 0.12) if winter() else (0.16, 0.19, 0.07))
         t.stick((x + lean * 0.88, h * 0.86, 0.13), (x + lean * 0.97, h * 0.96, 0.13), 0.013, 0.012, (0.10, 0.052, 0.022))
+        if winter(): t.snow((x + lean * 0.97, h * 0.975, 0.14), 0.017, r)
     return t
 
 
@@ -243,6 +319,15 @@ CARDS = [
     (lambda: needle_twig(2), 0.80), (lambda: needle_twig(5), 0.80),
     (lambda: pine_twig(1), 0.74), (lambda: pine_twig(6), 0.74),
     (lambda: fern_frond(1), 0.82), (flower_heads, 1.0), (lambda: reed_clump(5), 1.7), (lambda: reed_clump(9), 1.7),
+]
+# The same tiles in winter. Ferns and flowers lie under the snow: their tiles are not used.
+WINTER = [
+    (lambda: bare_twig(3, 0.62, 1.05), 0.62), (lambda: bare_twig(8, 0.62, 1.05), 0.62),
+    (lambda: bare_twig(21, 0.66, 0.9, (0.10, 0.075, 0.06), 0.95), 0.66), (lambda: bare_twig(26, 0.66, 0.9, (0.10, 0.075, 0.06), 0.95), 0.66),
+    (lambda: bare_twig(31, 0.56, 0.7, (0.075, 0.045, 0.045), 0.75, 0.3), 0.56), (lambda: bare_twig(37, 0.56, 0.7, (0.075, 0.045, 0.045), 0.75, 0.3), 0.56),
+    (lambda: laden(needle_twig, 2, 0.0135), 0.80), (lambda: laden(needle_twig, 5, 0.0135), 0.80),
+    (lambda: laden(pine_twig, 1, 0.030, 0.84, 0.32), 0.74), (lambda: laden(pine_twig, 6, 0.030, 0.84, 0.32), 0.74),
+    None, None, (lambda: reed_clump(5), 1.7), (lambda: reed_clump(9), 1.7),
 ]
 TILES = {'oak': (0, 1), 'beech': (2, 3), 'birch': (4, 5), 'spruce': (6, 7), 'pine': (8, 9), 'fern': (10, 10), 'flower': (11, 11), 'reed': (12, 13)}
 
@@ -263,15 +348,16 @@ def ortho(size, height, res, frame=None):
 def shoot_picture(file, raw=False):
     s = bpy.context.scene
     s.view_settings.view_transform = 'Raw' if raw else 'Standard'
-    s.render.filepath = path('build/plants', file)
+    s.render.filepath = path('build/plants', SEASON['now'], file)
     bpy.ops.render.render(write_still=True)
 
 
 def make_cards(only=()):
-    os.makedirs(path('build/plants'), exist_ok=True)
+    os.makedirs(path('build/plants', SEASON['now']), exist_ok=True)
     bpy.context.scene.cycles.samples = 32
-    for i, (make, size) in enumerate(CARDS):
-        if only and str(i) not in only: continue
+    for i, entry in enumerate(WINTER if winter() else CARDS):
+        if not entry or only and str(i) not in only: continue
+        make, size = entry
         twig = make(); ob = twig.object()
         c = ortho(size, 0, 1024); c.location = (size / 2 if make is flower_heads else 0, size / 2, 3)
         for k in ('color', 'normal'):
@@ -578,7 +664,7 @@ def foliage_material():
     m = bpy.data.materials.new('foliage'); m.use_nodes = True
     n, l = m.node_tree.nodes, m.node_tree.links
     b, out = n['Principled BSDF'], n['Material Output']
-    t = n.new('ShaderNodeTexImage'); t.image = image(path('public/assets/plants/cards_color.webp'))
+    t = n.new('ShaderNodeTexImage'); t.image = image(pictures('cards_color.webp'))
     l.new(t.outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.6
     tr, mix, cut, clear = n.new('ShaderNodeBsdfTranslucent'), n.new('ShaderNodeMixShader'), n.new('ShaderNodeMixShader'), n.new('ShaderNodeBsdfTransparent')
     l.new(t.outputs[0], tr.inputs[0]); mix.inputs[0].default_value = 0.4
@@ -645,17 +731,30 @@ def impostors():
         m = bpy.data.materials.new(f'flat-{kind}-{alpha}'); m.use_nodes = True
         n, l = m.node_tree.nodes, m.node_tree.links; n.remove(n['Principled BSDF'])
         e, out, t = n.new('ShaderNodeEmission'), n['Material Output'], n.new('ShaderNodeTexImage')
-        t.image = image(path(tex))
+        t.image = image(tex)
         vc = n.new('ShaderNodeVertexColor'); vc.layer_name = 'Color'
         if kind == 'color':
             sep, mul = n.new('ShaderNodeSeparateColor'), n.new('ShaderNodeVectorMath'); mul.operation = 'SCALE'
             l.new(vc.outputs[0], sep.inputs[0]); l.new(sep.outputs[2], mul.inputs[3]); l.new(mul.outputs[0], e.inputs[0])
-            if alpha: l.new(t.outputs[0], mul.inputs[0])
+            # Snow lies on top: from below a twig shows its dark underside, and wood is white where it faces up (as in src/weather/snow.ts).
+            geo, up, top = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeMapRange')
+            lay = n.new('ShaderNodeMix'); lay.data_type = 'RGBA'; lay.inputs[0].default_value = 0
+            l.new(geo.outputs['True Normal' if alpha else 'Normal'], up.inputs[0]); l.new(up.outputs[2], top.inputs[0]); top.interpolation_type = 'SMOOTHSTEP'
+            if winter() and alpha:
+                b, white, both = n.new('ShaderNodeSeparateColor'), n.new('ShaderNodeMath'), n.new('ShaderNodeMath')
+                l.new(t.outputs[0], b.inputs[0]); white.operation = 'GREATER_THAN'; white.inputs[1].default_value = 0.4; l.new(b.outputs[2], white.inputs[0])
+                top.inputs[1].default_value, top.inputs[2].default_value, top.inputs[3].default_value, top.inputs[4].default_value = -0.3, 0.3, 0.85, 0.0
+                both.operation = 'MULTIPLY'; l.new(white.outputs[0], both.inputs[0]); l.new(top.outputs[0], both.inputs[1]); l.new(both.outputs[0], lay.inputs[0])
+                lay.inputs[7].default_value = (0.07, 0.075, 0.055, 1)
+            elif winter():
+                top.inputs[1].default_value, top.inputs[2].default_value = 0.25, 0.55
+                l.new(top.outputs[0], lay.inputs[0]); lay.inputs[7].default_value = (*SNOW, 1)
+            if alpha: l.new(t.outputs[0], lay.inputs[6]); l.new(lay.outputs[2], mul.inputs[0])
             else:       # green channel: 0 reddish pine ... 1 white birch, as in src/outdoors/forest.ts
                 ramp, tint = n.new('ShaderNodeValToRGB'), n.new('ShaderNodeMix'); tint.data_type = 'RGBA'; tint.blend_type = 'MULTIPLY'; tint.inputs[0].default_value = 1
                 ramp.color_ramp.elements[0].color = (1.7, 1.05, 0.7, 1); ramp.color_ramp.elements[1].position = 0.5; ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
                 last = ramp.color_ramp.elements.new(0.95); last.color = (4.5, 4.8, 5.2, 1)
-                l.new(sep.outputs[1], ramp.inputs[0]); l.new(t.outputs[0], tint.inputs[6]); l.new(ramp.outputs[0], tint.inputs[7]); l.new(tint.outputs[2], mul.inputs[0])
+                l.new(sep.outputs[1], ramp.inputs[0]); l.new(t.outputs[0], tint.inputs[6]); l.new(ramp.outputs[0], tint.inputs[7]); l.new(tint.outputs[2], lay.inputs[6]); l.new(lay.outputs[2], mul.inputs[0])
         else:
             g, tr, mp = n.new('ShaderNodeNewGeometry'), n.new('ShaderNodeVectorTransform'), n.new('ShaderNodeVectorMath')
             tr.vector_type = 'NORMAL'; tr.convert_from = 'WORLD'; tr.convert_to = 'CAMERA'
@@ -664,10 +763,20 @@ def impostors():
             l.new(at.outputs['Vector'], tr.inputs[0]); l.new(tr.outputs[0], mp.inputs[0]); l.new(mp.outputs[0], e.inputs[0])
         if alpha:
             ms, clear, g2 = n.new('ShaderNodeMixShader'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.4
-            l.new(t.outputs[1], g2.inputs[0]); l.new(g2.outputs[0], ms.inputs[0]); l.new(clear.outputs[0], ms.inputs[1]); l.new(e.outputs[0], ms.inputs[2]); l.new(ms.outputs[0], out.inputs[0])
+            l.new(t.outputs[1], g2.inputs[0]); l.new(g2.outputs[0], ms.inputs[0])
+            if winter():        # the same share of broadleaf twigs is left out as in src/outdoors/shared.ts
+                uvs, hue, few, row, both, out_ = n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeSeparateColor'), *(n.new('ShaderNodeMath') for _ in range(4))
+                uv0 = n.new('ShaderNodeUVMap'); l.new(uv0.outputs[0], uvs.inputs[0]); l.new(vc.outputs[0], hue.inputs[0])
+                left = n.new('ShaderNodeMath'); left.operation = 'LESS_THAN'; left.inputs[1].default_value = 0.5; l.new(uvs.outputs[0], left.inputs[0])
+                lift = n.new('ShaderNodeMath'); lift.operation = 'MULTIPLY_ADD'; lift.inputs[1].default_value = 0.25; l.new(left.outputs[0], lift.inputs[0]); l.new(uvs.outputs[1], lift.inputs[2])
+                row.operation = 'GREATER_THAN'; row.inputs[1].default_value = 0.75; l.new(lift.outputs[0], row.inputs[0])
+                few.operation = 'LESS_THAN'; few.inputs[1].default_value = 0.55; l.new(hue.outputs[1], few.inputs[0])
+                both.operation = 'MULTIPLY'; l.new(row.outputs[0], both.inputs[0]); l.new(few.outputs[0], both.inputs[1])
+                out_.operation = 'SUBTRACT'; out_.use_clamp = True; l.new(g2.outputs[0], out_.inputs[0]); l.new(both.outputs[0], out_.inputs[1]); l.new(out_.outputs[0], ms.inputs[0])
+            l.new(clear.outputs[0], ms.inputs[1]); l.new(e.outputs[0], ms.inputs[2]); l.new(ms.outputs[0], out.inputs[0])
         else: l.new(e.outputs[0], out.inputs[0])
         return m
-    mats = {(k, a): flat_mat(k, 'public/assets/plants/cards_color.webp' if a else 'public/assets/textures/bark_color.webp', a) for k in ('color', 'normal') for a in (0, 1)}
+    mats = {(k, a): flat_mat(k, pictures('cards_color.webp') if a else path('public/assets/textures/bark_color.webp'), a) for k in ('color', 'normal') for a in (0, 1)}
     s = bpy.context.scene
     for i, (k, (bark, leaf, h)) in enumerate(src.items()):
         for ob, m in ((bark, None), (leaf, None)):
@@ -694,7 +803,7 @@ def export_models():
 
 
 if __name__ == '__main__':
-    what = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['cards']
+    SEASON['now'], *what = sys.argv[sys.argv.index('--') + 1:]
     os.makedirs(OUT, exist_ok=True)
     reset()
     if 'cards' in what: make_cards([w for w in what if w.isdigit()])

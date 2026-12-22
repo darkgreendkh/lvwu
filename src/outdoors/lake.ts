@@ -3,7 +3,7 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { GROUNDS, WATER_Y, groundHeight, shoreRadius } from '../layout/grounds';
 import { WEATHER } from '../weather/state';
 import { RINGS_GLSL } from '../weather/wet';
-import type { OutdoorUniforms } from './shared';
+import { FIELD, type OutdoorUniforms } from './shared';
 
 /** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
 export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THREE.Vector3, sun: THREE.Color, hide: () => THREE.Object3D[]): THREE.Mesh {
@@ -44,7 +44,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D tDiffuse; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist;
+      uniform sampler2D tDiffuse; uniform vec2 fieldCorner; uniform sampler2D ripples; uniform float time; uniform vec3 toSun; uniform vec3 sunColor; uniform float rainfall; uniform vec3 haze; uniform float mist; uniform float snow; uniform sampler2D groundLight;
       varying vec4 vMirror; varying vec3 vAt; varying float vDepth;
       #include <common>
       #include <fog_pars_fragment>
@@ -70,13 +70,32 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
         // Ripples stretch reflections up and down far more than sideways.
         vec3 mirror = texture2D(tDiffuse, uv + vec2(s.x * 0.25, s.y * 0.8) * clamp(5.0 / far + 0.12, 0.0, 0.6)).rgb;
         float clear = exp(-max(vDepth, 0.0) * 1.5);
-        vec3 body = vec3(0.016, 0.040, 0.030) * (0.35 * sunColor.g + 0.9);
+        vec3 body = mix(vec3(0.016, 0.040, 0.030), vec3(0.011, 0.018, 0.019), snow) * (0.35 * sunColor.g + 0.9);
         float glint = pow(max(dot(reflect(-v, n), toSun), 0.0), 900.0) * 60.0;
         float alpha = 1.0 - (1.0 - f) * clear * step(0.0, vDepth);
         float veil = 1.0 - exp(-mist * far);
         vec3 c = f * (mirror + sunColor * glint) + (1.0 - f) * (1.0 - clear) * body;
+        if (snow > 0.5) {
+          // Ice grows out from the shore: snowed over by the land, then grey and bare, then a ragged edge with loose plates.
+          float wide = texture2D(ripples, vAt.xz / 13.0).b; float mid = texture2D(ripples, vAt.zx / 3.7).b; float small = texture2D(ripples, vAt.xz / 0.9).b;
+          float reach = vDepth + (wide - 0.5) * 1.15 + (mid - 0.5) * 0.28;
+          float edge = max(fwidth(reach) * 1.5, 0.012);
+          float ice = 1.0 - smoothstep(1.02 - edge, 1.02 + edge, reach);
+          float plates = smoothstep(0.60, 0.60 + edge * 2.0, texture2D(ripples, vAt.xz / 5.3 + 0.37).b + (small - 0.5) * 0.05) * (1.0 - smoothstep(1.5, 1.9, reach));
+          ice = max(ice, plates);
+          if (ice > 0.0) {
+            float cover = smoothstep(0.0, 0.22, 0.86 - reach * 0.62 + (mid - 0.5) * 0.7 + (small - 0.5) * 0.25);
+            vec3 light = texture2D(groundLight, (vAt.xz - fieldCorner) / 100.0).rgb;
+            float fi = 0.035 + 0.6 * pow(1.0 - max(v.y, 0.0), 5.0);
+            vec3 dull = texture2D(tDiffuse, uv + (vec2(mid, small) - 0.5) * 0.02).rgb;
+            vec3 bare = light * mix(vec3(0.10, 0.125, 0.13), vec3(0.26, 0.28, 0.29), smoothstep(0.35, 0.7, small * 0.4 + mid * 0.6)) + dull * fi;
+            vec3 rim = light * 0.62 * smoothstep(1.02 - edge - 0.05, 1.02 - edge, reach) * (1.0 - smoothstep(1.02, 1.05, reach));
+            c = mix(c, mix(bare + rim, light * vec3(0.76, 0.78, 0.81) * (0.92 + 0.16 * small), cover), ice);
+            alpha = mix(alpha, 1.0, ice);
+          }
+        }
         c = mix(c, haze, veil); alpha = mix(alpha, 1.0, veil);
-        gl_FragColor = vec4(c / max(alpha, 1e-3), alpha * smoothstep(-0.02, 0.05, vDepth));
+        gl_FragColor = vec4(c / max(alpha, 1e-3), alpha * mix(smoothstep(-0.02, 0.05, vDepth), smoothstep(-0.05, -0.02, vDepth), snow));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -84,7 +103,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   };
   const water = new Reflector(g, { textureWidth: 960, textureHeight: 540, clipBias: 0.02, multisample: 0, shader });
   const mat = water.material as THREE.ShaderMaterial;
-  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist });
+  Object.assign(mat.uniforms, { time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, groundLight: u.groundLight, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);

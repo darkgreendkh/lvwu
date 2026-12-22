@@ -63,11 +63,11 @@ async function start(): Promise<void> {
     const showing = { season: settings.season, weather: settings.weather };
     hud.setLoading(`正在换成${sceneName(wish.season, wish.weather)}…`);
     try {
-      const next = await loadScene(sceneId(wish.season, wish.weather), assets.stamps);
-      if (mine !== order) { next.dispose(); return; }
+      const next = await loadScene(sceneId(wish.season, wish.weather), assets.stamps, assets.surfaces, world.sceneAssets);
+      if (mine !== order) { next.dispose(world.sceneAssets); return; }
       // Let the message show before the picture stands still for a moment.
       await new Promise((r) => setTimeout(r, 30));
-      if (mine !== order) { next.dispose(); return; }
+      if (mine !== order) { next.dispose(world.sceneAssets); return; }
       world.enter(next, renderer);
       Object.assign(settings, wish);
       saveSettings(settings);
@@ -99,7 +99,7 @@ async function start(): Promise<void> {
     // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
     { x: 3.1, y: 3.3, z: 2.45, w: 2.3, d: 1.5 }, { x: 2.6, y: 3.3, z: 0.06, w: 3.4, d: 0.72 },
   ];
-  const steps = new Footsteps((weight) => { const { surface, soft } = surfaceAt(player.position, rugs); sound.step(surface, soft, weight); });
+  const steps = new Footsteps((weight) => { const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position)); sound.step(surface, soft, weight); });
   input.onLockChange((on) => {
     hud.setPaused(!on);
     sound.setPaused(!on);
@@ -219,7 +219,7 @@ async function start(): Promise<void> {
     const gl = renderer.getContext();
     const pixel = new Uint8Array(4);
     Object.assign(window, {
-      __lvwu: {
+      __lvwu: { surfaces: assets?.surfaces,
         player, world, camera, sound, renderer,
         /** Same as picking it on the pause page. */
         pick(season: Season, weather: Weather): Promise<void> { Object.assign(now, { season, weather }); hud.showScene(); return change(); },

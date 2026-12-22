@@ -68,6 +68,27 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
       expect(existsSync(`${dir}/ground.exr`)).toBe(true);
       expect(existsSync(`${dir}/ground_sun.png`)).toBe(spec.sun.intensity > 0);
       expect(existsSync(`public/assets/sky/${spec.sky}.hdr`)).toBe(true);
+      for (const p of ['cards_color', 'cards_normal', 'far_color', 'far_normal']) expect(existsSync(`public/assets/plants/${spec.plants}/${p}.webp`), `${spec.plants} ${p}`).toBe(true);
+      expect(existsSync(`${dir}/snow.exr`)).toBe(spec.snow > 0);
+      if (spec.snow) expect(lit.snow, `${id} snow`).toBe(manifest.snow);
     }
+  });
+
+  it('keep snow out of the house', () => {
+    const b = readFileSync(`${DIR}/snow.glb`); const g = readModel('snow') as Gltf & { bufferViews: { byteOffset?: number; byteStride?: number }[]; accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[] };
+    const start = 20 + b.readUInt32LE(12) + 8;
+    let n = 0; const inside: string[] = [];
+    for (const node of g.nodes) if (node.mesh !== undefined) for (const p of g.meshes[node.mesh].primitives) {
+      const a = g.accessors[p.attributes.POSITION]; const v = g.bufferViews[a.bufferView];
+      expect(a.componentType).toBe(5126);
+      for (let i = 0; i < a.count; i++) {
+        const at = start + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (v.byteStride ?? 12);
+        const [x, y, z] = [0, 4, 8].map((o) => b.readFloatLE(at + o) as number).map((c, k) => c + (node.translation?.[k] ?? 0));
+        n++;
+        if (Math.abs(x) < 5.8 && Math.abs(z) < 3.8 && y > 0 && y < 5.9) inside.push(`${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
+      }
+    }
+    expect(n).toBeGreaterThan(10000);
+    expect(inside.slice(0, 5)).toEqual([]);
   });
 });

@@ -18,7 +18,11 @@ export interface SceneSpec {
   exposure: { outside: number; rooms: number; doors: number };
   /** 0..1: how wet everything under the open sky is. */
   wet: number;
-  fall: 'rain' | null;
+  /** 1: snow lies on everything under the open sky, and the lake freezes along its shore. */
+  snow: number;
+  fall: 'rain' | 'snow' | null;
+  /** Whose pictures the plants wear (public/assets/plants/<season>). */
+  plants: 'summer' | 'winter';
   /** Whether the hearth burns when one arrives. */
   fire: boolean;
 }

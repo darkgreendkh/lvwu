@@ -8,6 +8,7 @@ const POOLS = {
   gravel: ['steps/gravel-1', 'steps/gravel-2', 'steps/gravel-3', 'steps/gravel-4'],
   grass: ['steps/grass-1', 'steps/grass-2', 'steps/grass-3', 'steps/grass-4'],
   earth: ['steps/earth-1', 'steps/earth-2', 'steps/earth-3', 'steps/earth-4'],
+  snow: ['steps/snow-1', 'steps/snow-2', 'steps/snow-3', 'steps/snow-4'],
   doorOpen: ['sfx/door-open-1', 'sfx/door-open-2'],
   doorClose: ['sfx/door-close'],
   slide: ['sfx/glass-door'],
@@ -21,13 +22,13 @@ const POOLS = {
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
-const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', water: 'ambience/seaside-waves', rain: 'ambience/rain-open', rainIndoors: 'ambience/rain-greenhouse', fire: 'ambience/fireplace' } as const;
+const LOOPS = { wind: 'ambience/grassland-wind', high: 'ambience/terrace-wind', hush: 'ambience/snowpeak-wind', water: 'ambience/seaside-waves', rain: 'ambience/rain-open', rainIndoors: 'ambience/rain-greenhouse', fire: 'ambience/fireplace' } as const;
 /** Heard inside the house itself, not through its walls. */
 const INDOORS: ReadonlySet<keyof typeof LOOPS> = new Set(['rainIndoors', 'fire']);
 /** Every file is brought to the same loudness first, then to these. */
-const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, water: 0.42, rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
+const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { wind: 0.5, high: 0.45, hush: 0.34, water: 0.42, rain: 0.62, rainIndoors: 0.34, fire: 0.5 };
 const CUE_GAIN: Record<Cue, number> = {
-  wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3,
+  wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
   doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2,
 };
 const LOOP_RMS = 0.1;
@@ -58,6 +59,7 @@ export class Sound {
   private volume: number;
   private nextCall = 0;
   private birds = 0;
+  private singers = 1;
   private suspend: ReturnType<typeof setTimeout> | undefined;
   private readonly ear = new THREE.Vector3();
 
@@ -134,6 +136,7 @@ export class Sound {
     for (const [key, gain] of this.loops) glide(gain.gain, LOOP_GAIN[key] * levels[key], now, 0.25);
     glide(this.outside.frequency, MUFFLED * (OPEN_AIR / MUFFLED) ** THREE.MathUtils.clamp((levels.outside - 0.1) / 0.9, 0, 1), now, 0.25);
     this.birds = levels.birds;
+    this.singers = levels.singers;
     const e = camera.matrixWorld.elements;
     this.ear.setFromMatrixPosition(camera.matrixWorld);
     const l = ctx.listener;
@@ -141,7 +144,7 @@ export class Sound {
     l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10];
     l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6];
     if (this.paused || now < this.nextCall) return;
-    this.nextCall = now + CALLS[0] + Math.random() * (CALLS[1] - CALLS[0]);
+    this.nextCall = now + (CALLS[0] + Math.random() * (CALLS[1] - CALLS[0])) * (1 + 2 * (1 - this.singers));
     this.call();
   }
 
@@ -149,7 +152,7 @@ export class Sound {
   private call(): void {
     const a = Math.random() * Math.PI * 2; const r = 9 + Math.random() * 22;
     const at = new THREE.Vector3(this.ear.x + Math.cos(a) * r, this.ear.y + 3 + Math.random() * 6, this.ear.z + Math.sin(a) * r);
-    this.play(Math.random() < 0.7 ? 'woodBird' : 'sparrow', { at, gain: this.birds * (0.6 + Math.random() * 0.4), outdoors: true });
+    this.play(Math.random() < 0.7 * this.singers ? 'woodBird' : 'sparrow', { at, gain: this.birds * (0.6 + Math.random() * 0.4), outdoors: true });
   }
 
   step(surface: Surface, soft: boolean, weight: number): void {

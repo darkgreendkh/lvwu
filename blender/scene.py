@@ -67,7 +67,7 @@ def shut_doors():
 
 def assemble(what):
     out = {}
-    MATS.setdefault('ground', {'tex': 'grass'})
+    MATS.setdefault('ground', {'color': [0.80, 0.815, 0.84], 'rough': 0.9} if weather()['snow'] else {'tex': 'grass'})
     MATS.setdefault('water', {'color': [0.02, 0.035, 0.03], 'rough': 0.05})
     if 'house' in what:
         import house; out.update(house.build()); shut_doors()
@@ -79,7 +79,12 @@ def assemble(what):
         import terrace; out.update(terrace.build())
     if 'ground' in what: out['ground'] = terrain()
     if 'plants' in what:
-        import plants; out['plants'] = plants.build()
+        import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
+    if 'snow' in what:
+        import snow
+        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'green', 'glass') for o in out.get(k, []) if k != 'green' or not weather()['snow']])]
+        # Lavender and vines die back: their boxes are filled with snow.
+        for o in out.get('green', []): o.hide_render = True
     light()
     return out
 

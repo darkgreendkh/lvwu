@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Airs } from '../audio/soundscape';
 import { EXPOSURE } from '../config';
 import type { Interactable } from '../interact/Interactable';
 import { groundSolids, jettySeat } from '../layout/grounds';
@@ -21,9 +22,10 @@ import { SHADOW_CENTRE } from '../render/shadows';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SCENES, type SceneSpec } from '../scenes';
 import { QUALITY, type Quality } from '../settings';
+import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
 import { Rain } from '../weather/Rain';
-import { mapShelter } from '../weather/shelter';
+import { isOpen, mapShelter } from '../weather/shelter';
 import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { ROOMS, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
@@ -56,6 +58,7 @@ export class World {
   private readonly sunlight = new THREE.Color();
   readonly fire = new Fire();
   private readonly rain = new Rain();
+  private readonly flakes = new Flakes();
   private readonly panes = new Panes();
   private storeys: Record<'ground' | 'first' | 'roof', THREE.Object3D[]> = { ground: [], first: [], roof: [] };
   private readonly feet = new THREE.Vector3();
@@ -153,9 +156,10 @@ export class World {
       () => [models.room, models.suite, ...this.items.values(), ...this.falling()]);
     this.surroundings.add(this.outdoors.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
-    this.panes.cover(models.glass, clear);
+    // Windows reach this far into their frames (FRAME in src/layout/house.ts).
+    this.panes.cover(models.glass, clear, 0.056);
     for (const d of this.doors) if (d.id === 'slider') this.panes.cover(d.object, clear);
-    this.scene.add(this.fire.flames, this.fire.back, this.fire.object, this.rain.group);
+    this.scene.add(this.fire.flames, this.fire.back, this.fire.object, this.rain.group, this.flakes.group);
     this.interactables.push(this.fire);
     this.scene.updateMatrixWorld(true);
     WEATHER.shelterMap.value = mapShelter(renderer, this.scene, [models.shell, models.outside, models.upper, models.terrace, ...level(2)]);
@@ -172,8 +176,8 @@ export class World {
     this.enter(first, renderer);
   }
 
-  /** Rain and wet panes: left out of mirrors and of the rooms' reflections. */
-  private falling(): THREE.Object3D[] { return [this.rain.group, ...this.panes.meshes]; }
+  /** Rain, snowflakes and wet panes: left out of mirrors and of the rooms' reflections. */
+  private falling(): THREE.Object3D[] { return [this.rain.group, this.flakes.group, ...this.panes.meshes]; }
 
   private aimSun(sun: SceneSpec['sun']): void {
     const az = THREE.MathUtils.degToRad(sun.azimuthDeg);
@@ -199,7 +203,11 @@ export class World {
     for (const [g, materials] of Object.entries(assets.lit) as [Group, THREE.MeshStandardMaterial[]][]) for (const m of materials) m.lightMap = next.light[g];
     outdoors.uniforms.groundLight.value = next.groundLight;
     outdoors.uniforms.groundSun.value = next.groundSun;
-    const rains = spec.fall === 'rain';
+    const rains = spec.fall === 'rain'; const snows = spec.fall === 'snow';
+    if (before?.snow) this.scene.remove(before.snow);
+    if (next.snow) { this.scene.add(next.snow); next.snow.updateMatrixWorld(true); }
+    WEATHER.snow.value = spec.snow;
+    if (before?.plants !== next.plants) outdoors.wear(next.plants, spec.plants === 'winter');
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? 1 : 0;
     WEATHER.haze.value.copy(haze);
@@ -213,8 +221,9 @@ export class World {
     if (!spec.wet) this.reflections?.dryDeck();
     this.photograph(Object.keys(ROOMS) as RoomId[], spec.wet > 0);
     this.rain.group.visible = rains;
-    this.panes.visible = rains;
-    before?.dispose();
+    this.flakes.group.visible = snows;
+    this.panes.wears = spec.fall;
+    before?.dispose(next);
     this.shadowsStale = true;
     this.update(0, feet);
   }
@@ -227,17 +236,20 @@ export class World {
     for (const h of hidden) h.visible = true;
   }
 
+  get sceneAssets(): SceneAssets | null { return this.current; }
   get sceneId(): string | null { return this.current?.id ?? null; }
 
   /** How hard it rains and how high the fire burns, for the sound. */
-  get airs(): { rain: number; fire: number } { return { rain: WEATHER.rain.value, fire: this.fire.burning ? 1 : 0 }; }
+  get airs(): Airs { return { rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0 }; }
+  /** Whether snow lies at a spot: winter, and nothing overhead. */
+  snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p); }
 
   /** Seconds of wind and water so far. */
   set clock(t: number) { WEATHER.clock.value = t; }
 
   setQuality(q: Quality): void {
     const { shadowMap, lake, mirror, grass, rain } = QUALITY[q];
-    this.rain.density = rain;
+    this.rain.density = this.flakes.density = rain;
     const { shadow } = this.sun;
     if (shadow.mapSize.x !== shadowMap) {
       shadow.mapSize.set(shadowMap, shadowMap);
@@ -302,6 +314,8 @@ export class World {
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet) : { ground: true, first: true, roof: true };
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
+    // The terrace's lavender and vines have died back.
+    if (this.assets && WEATHER.snow.value) this.assets.models.green.visible = false;
     const shown = `${seen.ground}${seen.first}${seen.roof}`;
     const was = this.casting;
     const cast = !camera || !farFromHouse(feet);

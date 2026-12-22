@@ -67,6 +67,13 @@ export function mapShelter(renderer: THREE.WebGLRenderer, scene: THREE.Scene, so
   return map;
 }
 
+/** Whether a spot lies under the open sky, by the same map the shaders read. */
+export function isOpen(map: THREE.DataTexture | null, p: THREE.Vector3Like): boolean {
+  const n = map?.image.width ?? 0;
+  const i = Math.floor((p.x / SQUARE + 0.5) * n); const j = Math.floor((p.z / SQUARE + 0.5) * n);
+  return !map || i < 0 || j < 0 || i >= n || j >= n || (map.image.data as unknown as Float32Array)[j * n + i] < p.y + 0.15;
+}
+
 /** `roofAt(xz)`: height of the open surface there, or far below everything beside the house. `openSky(p)`: 0..1, soft along the drip edge. */
 export const SHELTER_GLSL = /* glsl */`
 uniform highp sampler2D shelterMap;

@@ -29,6 +29,13 @@ describe('changes to three\'s shaders', () => {
     expect(wet.indexOf('#include <roughnessmap_fragment>')).toBeLessThan(wet.indexOf('soaked = wet'));
   });
 
+  it('still finds where snow goes in', () => {
+    const f = THREE.ShaderLib.physical.fragmentShader;
+    for (const line of ['#include <map_fragment>', '#include <roughnessmap_fragment>', '#include <normal_fragment_maps>', '#include <common>']) expect(f).toContain(line);
+    expect(THREE.ShaderChunk.normal_fragment_begin).toContain('vec3 nonPerturbedNormal = normal;');
+    expect(THREE.ShaderChunk.common).toContain('#define inverseTransformDirection ');
+  });
+
   it('still finds the tone curve', () => {
     installToneMapping({} as THREE.WebGLRenderer);
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('11.6519');

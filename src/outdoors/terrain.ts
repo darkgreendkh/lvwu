@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
+import { SHELTER_GLSL } from '../weather/shelter';
+import { bindSnow } from '../weather/snow';
+import { WEATHER } from '../weather/state';
 import { GROUND_LIGHT_GLSL, bindGround, withFarSun, type OutdoorUniforms } from './shared';
 
 const [PX, PZ] = GROUNDS.play.center;
@@ -15,32 +18,43 @@ export function groundCover(x: number, z: number): [number, number, number] {
 function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = g.attributes.position as THREE.BufferAttribute;
   const cover = new Float32Array(p.count * 3);
+  // How deep snow lies: less on the trodden path, none right at the house or in the water.
+  const drift = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i); const z = p.getZ(i);
     p.setY(i, groundHeight(x, z) + p.getY(i));
-    cover.set(groundCover(x, z), i * 3);
+    const c = groundCover(x, z);
+    cover.set(c, i * 3);
+    drift[i] = 0.075 * (1 - 0.8 * c[1]) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
   }
   g.setAttribute('cover', new THREE.BufferAttribute(cover, 3));
+  g.setAttribute('drift', new THREE.BufferAttribute(drift, 1));
   g.computeVertexNormals();
   return g;
 }
+
+/** The photos of snow, given to the ground once a winter scene has brought them in. */
+export const SNOW = { color: { value: null as THREE.Texture | null }, normal: { value: null as THREE.Texture | null } };
 
 export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THREE.Texture): THREE.Group {
   const tex = (n: string, k: 'color' | 'normal'): { value: THREE.Texture } => ({ value: surfaces.texture(n, k, false) });
   const maps = {
     grassC: tex('grass', 'color'), meadowC: tex('meadow', 'color'), woodsC: tex('forest-floor', 'color'), stonesC: tex('pebbles', 'color'),
-    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise },
+    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, snowC: SNOW.color, snowN: SNOW.normal, shelterMap: WEATHER.shelterMap, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, maps);
     bindGround(s, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 cover;\nvarying vec3 vCover;\nvarying vec3 vAt;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCover = cover;\nvAt = position;');
+    bindSnow(s);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 cover;\nattribute float drift;\nuniform float snow;\nvarying vec3 vCover;\nvarying vec3 vAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCover = cover;\nvAt = position;\ntransformed.y += drift * snow;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vCover; varying vec3 vAt;
-        uniform sampler2D grassC, meadowC, woodsC, stonesC, grassN, woodsN, stonesN, patches;
+        uniform sampler2D grassC, meadowC, woodsC, stonesC, grassN, woodsN, stonesN, patches, snowC, snowN;
+        uniform float snow; uniform vec3 skyGlow;
+        ${SHELTER_GLSL}
         ${GROUND_LIGHT_GLSL}
         vec4 blend4; // grass, woods, gravel, shore`)
       .replace('#include <map_fragment>', `
@@ -68,16 +82,41 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         diffuseColor.rgb = lawn * blend4.x + leaf * blend4.y + path * blend4.z + beach * blend4.w;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.63, 0.60) * (1.0 - 0.22 * blend4.z), weathered);
         // The far slopes are roofed over by trees.
-        diffuseColor.rgb *= mix(vec3(0.17, 0.25, 0.12), vec3(1.0), inField(vAt));`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, damp * blend4.w);\nroughnessFactor = mix(mix(roughnessFactor, 0.55, weathered * (blend4.z + blend4.w)), 0.06, pool);')
+        diffuseColor.rgb *= mix(vec3(0.17, 0.25, 0.12), vec3(1.0), inField(vAt));
+        // Snow: thin over the path's stones and the leaves under the trees, gone where a roof keeps it off.
+        float lies = 0.0;
+        if (snow > 0.5) {
+          float grain = texture2D(patches, at / 0.77).b;
+          float hold = 0.55 * blend4.z + 0.42 * blend4.w * smoothstep(${(GROUNDS.lake.waterY + 0.06).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y) + 0.24 * blend4.y;
+          float heap = fine * 0.5 + grain * 0.3 + big.b * 0.25;
+          lies = smoothstep(hold - 0.14, hold + 0.05, heap) * openSky(vAt + vec3(0.0, 0.25, 0.0));
+          lies *= smoothstep(${(GROUNDS.lake.waterY - 0.16).toFixed(2)}, ${(GROUNDS.lake.waterY - 0.06).toFixed(2)}, vAt.y);
+          vec3 white = mix(texture2D(snowC, at / 2.6).rgb, texture2D(snowC, turned / 6.1).rgb, 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb * 0.75, mix(vec3(0.80, 0.815, 0.84), white, 0.8) * mix(0.62, 1.0, inField(vAt)), lies);
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, damp * blend4.w);\nroughnessFactor = mix(mix(roughnessFactor, 0.55, weathered * (blend4.z + blend4.w)), 0.06, pool);\nroughnessFactor = mix(roughnessFactor, 0.95, lies);')
       .replace('#include <normal_fragment_maps>', `
         vec3 nt = (texture2D(grassN, at / 2.0).rgb * blend4.x + texture2D(woodsN, at / 3.0).rgb * blend4.y
           + texture2D(stonesN, at / 0.9).rgb * blend4.z + texture2D(stonesN, turned / 1.7).rgb * blend4.w) * 2.0 - 1.0;
-        normal = normalize(normal + (viewMatrix * vec4(nt.x, 0.0, -nt.y, 0.0)).xyz * 0.9 * (1.0 - pool));`)
+        normal = normalize(normal + (viewMatrix * vec4(nt.x, 0.0, -nt.y, 0.0)).xyz * 0.9 * (1.0 - pool));
+        float relief = 1.0;
+        if (lies > 0.0) {
+          // Soft drifts, wind-worn dimples, and the photo's own grain close by.
+          vec3 swell = texture2D(patches, at / 9.0).rgb; vec3 dimple = texture2D(patches, turned / 2.1).rgb;
+          vec2 sn = texture2D(snowN, at / 2.6).rg * 2.0 - 1.0;
+          // The photo's few steep pits would read as stains.
+          sn *= 0.42 / (1.0 + 2.5 * length(sn)) * (1.0 - smoothstep(4.0, 22.0, length(vViewPosition)));
+          vec2 lean = (swell.rg - 0.5) * 0.26 + (dimple.rg - 0.5) * 0.10 + vec2(sn.x, -sn.y);
+          vec3 heaped = normalize(nonPerturbedNormal + (viewMatrix * vec4(-lean.x, 0.0, -lean.y, 0.0)).xyz);
+          normal = normalize(mix(normal, heaped, lies));
+          // Even under cloud one side of the sky is brighter; without it snow has no shape at all.
+          float facing = 0.85 * dot(inverseTransformDirection(normal - nonPerturbedNormal, viewMatrix) * length(normal - nonPerturbedNormal), skyGlow);
+          relief = mix(1.0, 1.0 + facing / (1.0 + 1.6 * abs(facing)), lies);
+        }`)
       .replace('#include <lights_fragment_begin>', withFarSun('vAt'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'iblIrradiance += getIBLIrradiance( geometryNormal );',
-        'iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.2, bakedSky(vAt), inField(vAt));').replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.35, 0.7, pool);'));
+        'iblIrradiance += mix(getIBLIrradiance( geometryNormal ) * 0.2, bakedSky(vAt), inField(vAt)) * relief;').replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.35, 0.7, pool) * (1.0 - 0.7 * lies);'));
   };
   const group = new THREE.Group();
   const near = new THREE.Mesh(drape(new THREE.PlaneGeometry(100, 100, 300, 300).rotateX(-Math.PI / 2).translate(PX, 0, PZ)), m);
@@ -124,13 +163,15 @@ export function buildRidges(noise: THREE.Texture): THREE.Mesh {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.35 });
   m.onBeforeCompile = (s) => {
     s.uniforms.patches = { value: noise };
+    bindSnow(s);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D patches;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D patches; uniform float snow;')
       .replace('#include <map_fragment>', `
         // Stands of broadleaf and conifer, and the speckle of single crowns.
         float stands = texture2D(patches, vAt.xz / 310.0).b;
         vec3 crowns = texture2D(patches, (vAt.xz + vAt.y * vec2(0.31, 0.23)) / 52.0).rgb;
-        diffuseColor.rgb = mix(vec3(0.022, 0.042, 0.020), vec3(0.042, 0.070, 0.026), smoothstep(0.35, 0.65, stands)) * (0.35 + 1.3 * crowns.b);`)
+        diffuseColor.rgb = mix(vec3(0.022, 0.042, 0.020), vec3(0.042, 0.070, 0.026), smoothstep(0.35, 0.65, stands)) * (0.35 + 1.3 * crowns.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.36, 0.39), snow * (0.35 + 0.65 * smoothstep(0.4, 0.75, crowns.b)));`)
       // Woods have no sheen; without this every crest gets a white rim against the sun.
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.0); material.specularF90 = 0.0;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(crowns.r - 0.5, 0.0, crowns.g - 0.5, 0.0)).xyz * 0.7);');

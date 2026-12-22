@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GROUNDS } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
+import { SETTLE_GLSL, SNOW_COLOR, TWIG_GLSL, bindSnow } from '../weather/snow';
 import { WEATHER } from '../weather/state';
 
 /** The square covered by the baked ground light: same as the physics ground. */
@@ -156,8 +157,9 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
   m.onBeforeCompile = (s) => {
     s.uniforms.time = u.time;
     s.uniforms.eye = u.eye;
+    bindSnow(s);
     if (spec.low) bindGround(s, u); else s.uniforms.wet = WEATHER.wet;
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem;`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${to === undefined ? 'attribute float share;' : ''} uniform float time; uniform vec3 eye; varying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward; uniform float snow;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 stem = instanceMatrix[3].xyz;
         float dist = length(stem.xz - eye.xz);
@@ -167,17 +169,26 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
         transformed.x += gust * color.r * (0.10 * sin(phase) + 0.03 * sin(phase * 2.7 + position.y));
         transformed.z += gust * color.r * (0.08 * cos(phase * 0.8) + 0.03 * sin(phase * 3.1 + position.x * 2.0));
         ${leaf ? `transformed.y += gust * ${spec.low ? '0.004' : '0.012'} * sin(time * 4.3 + position.x * 5.0 + position.z * 7.0 + stem.x);` : ''}
-        vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;`);
+        vPlant = position; vStem = (instanceMatrix * vec4(position, 1.0)).xyz;
+        vUpward = normalize(mat3(instanceMatrix) * normal).y;
+        ${leaf && !spec.plain ? `// Bare crowns are thinner: broadleaf twigs (the first six tiles) lose some of their number in winter.
+        if (snow > 0.5 && (uv.y < 0.25 || (uv.y < 0.5 && uv.x < 0.5)) && color.g < ${spec.low ? '0.2' : '0.55'}) transformed = vec3(0.0, -5.0, 0.0);` : ''}`);
     let f = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem;\n${DITHER}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
+      .replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vPlant; varying vec3 vStem; varying float vUpward;\n${DITHER}\n${leaf ? TWIG_GLSL : SETTLE_GLSL}\n${spec.low ? GROUND_LIGHT_GLSL : 'uniform float wet;'}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
       // vColor: sway, hue (leaves) or kind of bark (0 reddish pine, 0.5 plain, 1 white birch), how deep inside the crown.
       .replace('#include <color_fragment>', leaf
         ? (spec.plain ? 'diffuseColor.rgb *= (0.8 + 0.35 * vColor.g) * mix(0.55, 1.0, vColor.b);'
-          : `diffuseColor.rgb *= mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g) * mix(${spec.low ? '0.8, 1.35' : '0.42, 1.0'}, vColor.b) * mix(vec3(1.0), ${WET_LEAVES}, wet);`)
+          : `vec3 card = normalize(cross(dFdx(vStem), dFdy(vStem)));
+            diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.62, 0.76, 0.50), vec3(0.86, 0.86, 0.52), vColor.g), card.y)
+              * mix(${spec.low ? '0.8, 1.35' : 'mix(0.42, 0.75, snow), 1.0'}, vColor.b) * mix(vec3(1.0), ${WET_LEAVES}, wet);`)
         : `diffuseColor.rgb *= (0.8 + 0.3 * smoothstep(0.0, 1.2, vPlant.y))
             * (vColor.g < 0.5 ? mix(vec3(1.7, 1.05, 0.7), vec3(1.0), vColor.g * 2.0) : mix(vec3(1.0), vec3(4.5, 4.8, 5.2), (vColor.g - 0.5) * 2.0));
-          diffuseColor.rgb *= 1.0 - 0.45 * wet;`);
+          diffuseColor.rgb *= 1.0 - 0.45 * wet;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * vec3(0.92, 0.84, 0.76), snow * 0.6);
+          // On top of boughs, and blown against one side of the trunks.
+          float lumps = fract(sin(dot(floor(vPlant * 23.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, settle(vUpward, 0.35 + 0.3 * lumps));`);
     if (leaf) {
       f = f.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
         .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
@@ -190,6 +201,7 @@ export function leafy(u: OutdoorUniforms, spec: LeafySpec, tex: PlantTextures, s
     if (spec.low) f = groundLit(f, 'vStem');
     s.fragmentShader = leaf ? softGloss(f) : f;
   };
+  if (leaf) m.userData.wears = 'cards';
   m.customProgramCacheKey = () => `leafy-${JSON.stringify(spec)}`;
   return m;
 }

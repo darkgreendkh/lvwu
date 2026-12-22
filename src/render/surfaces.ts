@@ -48,6 +48,7 @@ float boards(float z, float up) {
 /** Loads surface photos and builds the materials named in layout/materials.json. */
 export class Surfaces {
   private readonly cache = new Map<string, THREE.Texture>();
+  private readonly arriving = new Map<string, Promise<unknown>>();
   private readonly loader: THREE.TextureLoader;
 
   constructor(manager: THREE.LoadingManager, private readonly anisotropy: number) {
@@ -59,7 +60,12 @@ export class Surfaces {
     const key = `${name}_${kind}_${flipped}`;
     let t = this.cache.get(key);
     if (!t) {
-      t = this.loader.load(`/assets/textures/${name}_${kind}.webp`);
+      const url = `/assets/textures/${name}_${kind}.webp`;
+      const arrived = new Promise((resolve, reject) => { t = this.loader.load(url, resolve, undefined, () => reject(new Error(`${url} 没能加载`))); });
+      // Whoever wants to know asks `ready`; otherwise the loading manager keeps count.
+      arrived.catch(() => this.cache.delete(key));
+      this.arriving.set(key, arrived);
+      t = t!;
       const size = TEX[name].size;
       const [u, v] = Array.isArray(size) ? size : [size, size];
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -70,6 +76,12 @@ export class Surfaces {
       this.cache.set(key, t);
     }
     return t;
+  }
+
+  /** Brings in a surface that only some scenes need, for the ground and for models. */
+  async ready(name: string): Promise<void> {
+    const kinds = ['color', 'normal', 'arm'] as const;
+    await Promise.all(kinds.flatMap((k) => (k === 'arm' ? [true] : [true, false]).map((flipped) => { this.texture(name, k, flipped); return this.arriving.get(`${name}_${k}_${flipped}`); })));
   }
 
   make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors'): THREE.MeshStandardMaterial {

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight, houseDistance, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
+import { bindSnow } from '../weather/snow';
+import { WEATHER } from '../weather/state';
 import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
 import { behindHouse, gapsSee, type Gap } from '../world/rooms';
 import { groundCover } from './terrain';
@@ -109,9 +111,10 @@ export class Grass {
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { time: u.time, eye: u.eye, coverMap: { value: maps.cover }, heightMap: { value: maps.height }, patches: { value: noise }, lawnMap: { value: surfaces.texture('grass', 'color', false) }, meadowMap: { value: surfaces.texture('meadow', 'color', false) } });
         bindGround(s, u);
+        bindSnow(s);
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
           attribute vec4 root; attribute vec2 cell;
-          uniform float time; uniform vec3 eye; uniform sampler2D coverMap, heightMap, patches;
+          uniform float time; uniform float snow; uniform vec3 eye; uniform sampler2D coverMap, heightMap, patches;
           varying vec3 vRoot; varying float vUp; varying float vSeed; varying float vDry;`)
           .replace('#include <beginnormal_vertex>', `
             vec2 at = cell + root.xy;
@@ -123,6 +126,8 @@ export class Grass {
             float reach = ${i === 0 ? '1.0' : `smoothstep(${(spec.from - 1.5).toFixed(1)}, ${(spec.from + 1).toFixed(1)}, away + seed2 * 1.2)`} * (1.0 - smoothstep(${(spec.to - (i === 2 ? 14 : 1.5)).toFixed(1)}, ${(spec.to + 1).toFixed(1)}, away + seed2 * ${i === 2 ? '6.0' : '1.2'}));
             float grown = step(seed2, cover.r * (0.55 + 0.6 * wide.b)) * step(max(abs(field.x - 0.5), abs(field.y - 0.5)), 0.495) * reach;
             float tall = (0.05 + 0.30 * cover.g * cover.g + 0.05 * wide.b) * (0.55 + 0.75 * seed) * (seed > 0.975 ? 1.7 : 1.0) * grown;
+            // Snow bows the grass down and swallows all but the longest.
+            tall *= 1.0 - 0.25 * snow;
             float ang = root.w * 6.2831853;
             vec2 face = vec2(cos(ang), sin(ang));
             vec2 lean = vec2(-face.y, face.x) * (0.25 + 0.55 * seed2);
@@ -137,14 +142,15 @@ export class Grass {
             transformed.y += tall * up * (1.0 - 0.18 * up * dot(lean, lean));
             vRoot = vec3(at.x, transformed.y, at.y); vUp = up; vSeed = seed; vDry = wide.g;`);
         s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>
-          varying vec3 vRoot; varying float vUp; varying float vSeed; varying float vDry; uniform sampler2D lawnMap, meadowMap, patches;\n${GROUND_LIGHT_GLSL}`)
+          varying vec3 vRoot; varying float vUp; varying float vSeed; varying float vDry; uniform sampler2D lawnMap, meadowMap, patches; uniform float snow;\n${GROUND_LIGHT_GLSL}`)
           .replace('#include <map_fragment>', `
             // The same colour the ground has here, so blades grow out of it without a seam.
             vec2 turned = mat2(0.8, 0.6, -0.6, 0.8) * vRoot.xz;
             vec3 lawn = mix(textureLod(lawnMap, vRoot.xz / 2.0, 5.0).rgb, textureLod(meadowMap, turned / 5.3, 5.0).rgb, smoothstep(0.35, 0.7, texture2D(patches, vRoot.xz / 37.0).b));
             vec3 tip = mix(lawn * vec3(1.2, 1.45, 0.85), vec3(0.27, 0.25, 0.09), smoothstep(0.45, 0.95, vDry * 0.5 + fract(vSeed * 13.7) * 0.6) * 0.45);
             if (fract(vSeed * 91.7) > 0.96) tip = vec3(0.38, 0.32, 0.16);
-            diffuseColor.rgb = mix(lawn * 0.78, tip * 1.15, vUp) * (0.85 + 0.4 * fract(vSeed * 7.9)) * (1.0 - 0.30 * wet);`)
+            diffuseColor.rgb = mix(lawn * 0.78, tip * 1.15, vUp) * (0.85 + 0.4 * fract(vSeed * 7.9)) * (1.0 - 0.30 * wet);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.24, 0.18, 0.095), vec3(0.42, 0.34, 0.20), fract(vSeed * 13.7)) * (0.7 + 0.5 * vUp), snow);`)
           .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
           .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
             'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
@@ -187,7 +193,7 @@ export class Grass {
       cells.needsUpdate = true;
       const { geometry } = mesh;
       // Tufts lie in random order, so the first part of them is an even thinning.
-      geometry.setDrawRange(0, Math.floor((spec.blades * this.density) / 7) * 7 * (spec.steps * 2 - 1) * 3);
+      geometry.setDrawRange(0, Math.floor((spec.blades * this.density * (WEATHER.snow.value ? 0.16 : 1)) / 7) * 7 * (spec.steps * 2 - 1) * 3);
       (geometry as THREE.InstancedBufferGeometry).instanceCount = n;
       mesh.visible = n > 0;
     }

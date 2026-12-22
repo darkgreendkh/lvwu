@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { undergrowth, type PlantSpot } from '../layout/undergrowth';
 import type { Surfaces } from '../render/surfaces';
+import { SETTLE_GLSL, SNOW_COLOR, bindSnow } from '../weather/snow';
 import { behindHouse } from '../world/rooms';
 import { GROUND_LIGHT_GLSL, bindGround, groundLit, leafy, wedgeSees, type OutdoorUniforms, type Wedge } from './shared';
 
@@ -11,13 +12,16 @@ const FADE = 5;
 /** Shadows are drawn this far: the edge of the live shadow box. */
 const CASTS = 28;
 
-interface Batch { spots: PlantSpot[]; reach: number; meshes: THREE.InstancedMesh[] }
+interface Batch { family: string; spots: PlantSpot[]; reach: number; meshes: THREE.InstancedMesh[] }
 
 /** Shrubs, ferns, reeds, wild flowers, stones and fallen trunks. */
 export class Undergrowth {
   readonly group = new THREE.Group();
   private readonly batches: Batch[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
+  /** Winter: ferns and flowers lie under the snow. */
+  private bare = false;
+  set winter(on: boolean) { this.bare = on; this.last.set(1e9, 0, 0); }
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal', THREE.Texture>, noise: THREE.Texture, surfaces: Surfaces, u: OutdoorUniforms) {
     const all = undergrowth();
@@ -41,7 +45,7 @@ export class Undergrowth {
         this.group.add(mesh);
         return [mesh];
       });
-      this.batches.push({ spots, reach, meshes });
+      this.batches.push({ family, spots, reach, meshes });
     }
   }
 
@@ -50,7 +54,8 @@ export class Undergrowth {
     if (!turned && this.last.distanceToSquared(eye) < 1) return false;
     this.last.copy(eye);
     const matrix = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
-    for (const { spots, reach, meshes } of this.batches) {
+    for (const { family, spots, reach, meshes } of this.batches) {
+      if (this.bare && (family === 'fern' || family === 'flower')) { for (const m of meshes) { m.count = m.userData.shadows = 0; m.visible = false; } continue; }
       let n = 0; let shadows = 0;
       const near = spots.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) })).filter(({ d }) => d <= reach + 1.5).sort((a, b) => a.d - b.d);
       for (const { t, d } of near) {
@@ -73,11 +78,12 @@ function rockMaterial(u: OutdoorUniforms, noise: THREE.Texture): THREE.MeshStand
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, envMapIntensity: 0.6 });
   m.onBeforeCompile = (s) => {
     bindGround(s, u);
+    bindSnow(s);
     s.uniforms.patches = { value: noise };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vUpward;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (instanceMatrix * vec4(position, 1.0)).xyz;\nvUpward = normalize(mat3(instanceMatrix) * normal);');
     s.fragmentShader = groundLit(s.fragmentShader, 'vAt')
-      .replace('#include <common>', `#include <common>\nvarying vec3 vAt; varying vec3 vUpward; uniform sampler2D patches;\n${GROUND_LIGHT_GLSL}
+      .replace('#include <common>', `#include <common>\nvarying vec3 vAt; varying vec3 vUpward; uniform sampler2D patches;\n${GROUND_LIGHT_GLSL}\n${SETTLE_GLSL}
         // The same grain from three sides.
         vec3 grain(float size) {
           vec3 w = pow(abs(vUpward), vec3(4.0)); w /= w.x + w.y + w.z;
@@ -92,10 +98,12 @@ function rockMaterial(u: OutdoorUniforms, noise: THREE.Texture): THREE.MeshStand
         float moss = smoothstep(0.45, 0.75, vUpward.y * 0.6 + coarse.b * 0.55) * smoothstep(-0.7, 0.2, vAt.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.12, 0.03) * (0.6 + 0.9 * fine.b), moss * 0.85);
         dry *= 1.0 - 0.75 * wet;
-        diffuseColor.rgb *= mix(0.38, 1.0, dry);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.35, roughness, dry);')
+        diffuseColor.rgb *= mix(0.38, 1.0, dry);
+        float capped = settle(vUpward.y, coarse.b * 0.5 + medium.b * 0.5) * smoothstep(-0.02, 0.05, vAt.y - (${GROUNDS.lake.waterY.toFixed(2)}));
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR} * (0.94 + 0.12 * fine.b) * mix(0.66, 1.0, smoothstep(0.5, 0.96, vUpward.y)), capped);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(mix(0.35, roughness, dry), 0.9 * capped);')
       .replace('#include <normal_fragment_maps>', `
-        vec2 bump = (medium.rg - 0.5) * 0.7 + (fine.rg - 0.5) * 0.6;
+        vec2 bump = (medium.rg - 0.5) * 0.7 + (fine.rg - 0.5) * 0.6; bump *= 1.0 - 0.75 * capped;
         normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz);`);
   };
   m.customProgramCacheKey = () => 'rock';

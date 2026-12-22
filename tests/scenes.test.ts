@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FIRST, SCENES, SEASONS, isMade, sceneId, sceneName, weatherName, type Season } from '../src/scenes';
-import { withoutNarrow } from '../src/weather/shelter';
+import * as THREE from 'three';
+import { paneEdges } from '../src/weather/Panes';
+import { SQUARE, isOpen, withoutNarrow } from '../src/weather/shelter';
 
 describe('seasons and weather', () => {
   it('make eight scenes, with snow in place of winter rain', () => {
@@ -21,10 +23,37 @@ describe('seasons and weather', () => {
   it('are described sensibly', () => {
     for (const [id, s] of Object.entries(SCENES)) {
       expect(s.wet > 0, id).toBe(s.fall === 'rain');
+      // Snow never lies in a wet or a green world.
+      expect(s.snow > 0, id).toBe(s.plants === 'winter');
+      if (s.snow) expect(s.wet, id).toBe(0);
+      if (s.fall === 'snow') expect(s.snow, id).toBe(1);
       // Overcast skies have neither sun nor shadows.
       if (s.fall) expect(s.sun.intensity, id).toBe(0);
       for (const v of Object.values(s.exposure)) expect(v, id).toBeGreaterThan(0);
     }
+    expect(SCENES['winter-snow']!.fall).toBe('snow');
+  });
+});
+
+describe('snow', () => {
+  it('lies in the open, not under a roof', () => {
+    const n = 48; const y = new Float32Array(n * n).fill(-100);
+    for (let j = 16; j < 32; j++) for (let i = 16; i < 32; i++) y[j * n + i] = 6;
+    const map = new THREE.DataTexture(y, n, n, THREE.RedFormat, THREE.FloatType);
+    expect(isOpen(map, { x: 0, y: 0.3, z: 0 })).toBe(false);
+    expect(isOpen(map, { x: 0, y: 6, z: 0 })).toBe(true);
+    expect(isOpen(map, { x: 8, y: 0, z: 0 })).toBe(true);
+    expect(isOpen(map, { x: SQUARE, y: 0, z: 0 })).toBe(true);
+  });
+
+  it('gathers along the lower edge of each pane, however many share a mesh', () => {
+    // Two panes in the wall plane, one above and beside the other.
+    const position = new Float32Array([0, 0, 0, 1, 0, 0, 1, 2, 0, 0, 2, 0, 3, 5, 0, 5, 5, 0, 5, 6, 0, 3, 6, 0]);
+    const normal = new Float32Array(24).map((_, i) => (i % 3 === 2 ? 1 : 0));
+    const edges = paneEdges(position, normal, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    for (let i = 0; i < 4; i++) expect([...edges.slice(i * 4, i * 4 + 4)]).toEqual([0, 2, 0, 1]);
+    for (let i = 4; i < 8; i++) expect([...edges.slice(i * 4, i * 4 + 4)]).toEqual([5, 6, 3, 5]);
+    expect([...paneEdges(position, normal, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], 0.25).slice(0, 4)]).toEqual([0.25, 1.75, 0.25, 0.75]);
   });
 });
 

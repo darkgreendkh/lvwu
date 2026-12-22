@@ -37,6 +37,7 @@
   "glow-strip":   { "color": [0.95, 0.88, 0.76], "rough": 0.6, "glow": [6.0, 4.5, 2.8] },
   "rubber":       { "color": [0.06, 0.10, 0.065], "rough": 0.42 },
   "soot":         { "color": [0.025, 0.022, 0.02], "rough": 0.95 },
+  "snow":         { "tex": "snow", "color": [1.19, 1.155, 1.09], "rough": 0.9, "normal": 0.5 },
   "log-bark":     { "tex": "bark" },
   "log-end":      { "tex": "oak", "color": [0.85, 0.72, 0.55] },
   "leaf":         { "color": [0.09, 0.16, 0.05], "rough": 0.5, "translucent": 0.4 },

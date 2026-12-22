@@ -2,7 +2,7 @@
 blender -b -P blender/bake.py -- <scene> [samples] [group,...]   -> public/assets/scenes/<scene>/<group>.exr, manifest.json
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
-light the same layout, kept in build/uv. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
+light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `fire` as the scene bakes the hearth's glow on the hall, shared by all scenes.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
 Stored as Cycles' colourless diffuse light, i.e. irradiance / pi."""
 import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
@@ -13,12 +13,15 @@ import scene
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 BASE = 'summer-clear'
+WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
 FIRE = SCENE == 'fire'
 if not FIRE: scene.NOW['scene'] = SCENE; scene.weather()
 SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
+if not FIRE and scene.weather()['snow']: SIZE['snow'] = 2048
+makes = lambda group: SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 LIT = OUT if FIRE else path('public/assets/scenes', SCENE)
@@ -47,6 +50,19 @@ def unwrap(obs, size):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
+def unwrap_flat(ob, size):
+    """Snow is all tops: every patch as seen from above."""
+    me = ob.data; uv = me.uv_layers.new(name='Lightmap')
+    co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co)
+    li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); t = co.reshape(-1, 3)[li][:, :2].ravel(); uv.data.foreach_set('uv', t / 40 + 0.5)
+    me.uv_layers.active = uv
+    select([ob])
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=3 / size, shape_method='AABB')
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
 def keep_layout(group, obs):
     data = {}
     for o in obs:
@@ -56,7 +72,7 @@ def keep_layout(group, obs):
 
 def use_layout(group, obs):
     file = path('build/uv', f'{group}.npz')
-    if not os.path.exists(file): raise SystemExit(f'{file} is missing: bake {BASE} first')
+    if not os.path.exists(file): raise SystemExit(f'{file} is missing: bake {WINTER if group == "snow" else BASE} first')
     data = np.load(file)
     if int(data['build']) != stamp.get(group): raise SystemExit(f'{group}: the kept layout belongs to other models; bake {BASE} again')
     for o in obs:
@@ -226,6 +242,11 @@ def bake_ground(ground, water):
     if shines:
         img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
         img.pixels.foreach_set(sky + bounce); img.update()
+    if scene.weather()['snow']:
+        # Light tumbling between the flat cards of snowy trees turns far bluer than the sky it came from.
+        a = sky.reshape(-1, 4)[:, :3]; grey = a.mean(1, keepdims=True); near = grey * np.array([0.965, 1.0, 1.035], np.float32)
+        a[:] = near + (a - near) * 0.25
+        img.pixels.foreach_set(sky); img.update()
     denoise(img, path(LIT, 'ground.exr'))
     if not shines: water.hide_render = False; return
     _, sun = pass_(2048, False, True, {'DIRECT'}, 16)
@@ -252,8 +273,8 @@ def export(name, obs):
 
 bpy.context.preferences.view.show_splash = False
 reset()
-made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'])
-groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace']}
+made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
+groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'snow': made.get('snow')}
 say('built')
 file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
 read = lambda f: json.load(open(f)) if os.path.exists(f) else {}
@@ -264,7 +285,7 @@ bpy.ops.object.select_all(action='DESELECT')
 light_ground = 'ground' in only
 only = [g for g in only if g != 'ground']
 for g in only:
-    if SCENE == BASE: unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
+    if makes(g): unwrap_flat(groups[g][0], SIZE[g]) if g == 'snow' else unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
     else: use_layout(g, groups[g])
 # Bump maps are finer than the light texels: bake on the plain surface.
 for m in bpy.data.materials:
@@ -279,11 +300,11 @@ def note():
 
 
 for g in only:
-    if SCENE == BASE:
+    if makes(g):
         stamp[g] = int(time.time())
         for o in groups[g]: o['build'] = stamp[g]
     bake(g, groups[g])
-    if SCENE == BASE: export(g, groups[g]); keep_layout(g, groups[g])
+    if makes(g): export(g, groups[g]); keep_layout(g, groups[g])
     if FIRE: stamp[f'fire-{g}'] = stamp[g]
     else: lit[g] = stamp[g]
     note()

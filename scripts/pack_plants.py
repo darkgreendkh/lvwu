@@ -1,5 +1,5 @@
-"""Puts the plant pictures Blender rendered (build/plants) into the atlases the page loads. Usage: pack_plants.py cards|far"""
-import sys
+"""Puts the plant pictures Blender rendered (build/plants) into the atlases the page loads. Usage: pack_plants.py <season> cards|far"""
+import os, sys
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
@@ -20,16 +20,19 @@ def bleed(im):
     return np.concatenate([fill, al], 2)
 
 
-kind = sys.argv[1]
+season, kind = sys.argv[1:]
 cards = kind == 'cards'
 n, cols, rows, size = (14, 4, 4, 1024) if cards else (30, 6, 5, 512)
 
 
 def load(job):
     i, ch = job
-    return i, bleed(Image.open(f"build/plants/{'card' if cards else 'far'}{i}_{ch}.png").convert('RGBA'))
+    file = f"build/plants/{season}/{'card' if cards else 'far'}{i}_{ch}.png"
+    # Some plants have no picture in winter.
+    return i, bleed(Image.open(file).convert('RGBA')) if os.path.exists(file) else 0
 
 
+os.makedirs(f'public/assets/plants/{season}', exist_ok=True)
 for ch in ('color', 'normal'):
     sheet = np.zeros((rows * size, cols * size, 4), np.float32)
     with ThreadPoolExecutor(6) as pool:
@@ -37,6 +40,6 @@ for ch in ('color', 'normal'):
             x, y = i % cols, i // cols
             sheet[y * size:(y + 1) * size, x * size:(x + 1) * size] = im
     im = Image.fromarray((sheet.clip(0, 1) * 255 + 0.5).astype(np.uint8))
-    name = f"public/assets/plants/{'cards' if cards else 'far'}_{ch}.webp"
+    name = f"public/assets/plants/{season}/{'cards' if cards else 'far'}_{ch}.webp"
     (im if ch == 'color' else im.convert('RGB')).save(name, quality=88, method=4, exact=True)
     print(name, im.size)

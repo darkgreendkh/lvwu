@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { OutdoorAssets } from '../outdoors/Outdoors';
+import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { SCENES, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, type RoomId } from '../world/rooms';
 import { mergeStatic } from './merge';
@@ -42,7 +42,11 @@ export interface SceneAssets {
   light: Record<Group, THREE.Texture>;
   groundLight: THREE.Texture;
   groundSun: THREE.Texture;
-  dispose(): void;
+  plants: PlantPictures;
+  /** Settled snow, with its own light. */
+  snow: THREE.Object3D | null;
+  /** Frees everything but what `next` goes on using. */
+  dispose(next?: SceneAssets | null): void;
 }
 
 async function readJson(url: string): Promise<Record<string, number>> {
@@ -63,34 +67,66 @@ function asLight(t: THREE.Texture): THREE.Texture {
   return t;
 }
 
-/** Downloads one scene's sky and light. Rejects when something is missing or was baked for other models. */
-export async function loadScene(id: SceneId, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<SceneAssets> {
+export async function loadPlants(season: string, manager?: THREE.LoadingManager): Promise<PlantPictures> {
+  const loader = new THREE.TextureLoader(manager);
+  const [cardsColor, cardsNormal, farColor, farNormal] = await Promise.all(['cards_color', 'cards_normal', 'far_color', 'far_normal'].map(async (n) => {
+    const t = await loader.loadAsync(`/assets/plants/${season}/${n}.webp`);
+    if (n.endsWith('color')) t.colorSpace = THREE.SRGBColorSpace;
+    // The models' texture coordinates run top-down.
+    if (n.startsWith('cards')) { t.repeat.y = -1; t.offset.y = 1; }
+    t.anisotropy = 4;
+    return t;
+  }));
+  return { cardsColor, cardsNormal, farColor, farNormal };
+}
+
+/** Downloads one scene's sky and light, and its season's plants unless `shown` already wears them.
+ *  Rejects when something is missing or was baked for other models. */
+export async function loadScene(id: SceneId, stamps: Record<string, number>, surfaces: Surfaces, shown?: SceneAssets | null, manager?: THREE.LoadingManager): Promise<SceneAssets> {
   const spec = SCENES[id];
   if (!spec) throw new Error(`${id} 还没有做好`);
   const base = `/assets/scenes/${id}`;
   const made = await readJson(`${base}/manifest.json`);
   // Models and light must come from the same bake, or the light lands on the wrong surfaces.
-  for (const g of GROUPS) if (made[g] !== stamps[g]) throw new Error(`${id} 的 ${g} 光照和模型不是同一次生成的，请重新运行 npm run assets bake`);
+  for (const g of [...GROUPS, ...(spec.snow ? ['snow'] : [])]) if (made[g] === undefined || made[g] !== stamps[g]) throw new Error(`${id} 的 ${g} 光照和模型不是同一次生成的，请重新运行 npm run assets bake`);
   const shines = spec.sun.intensity > 0;
   const wanted = [
     loadLight(`/assets/sky/${spec.sky}.hdr`, manager), loadLight(`${base}/ground.exr?${made.made}`, manager),
     shines ? new THREE.TextureLoader(manager).loadAsync(`${base}/ground_sun.png?${made.made}`) : Promise.resolve(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)),
-    ...GROUPS.map((n) => loadLight(`${base}/${n}.exr?${made.made}`, manager)),
+    ...[...GROUPS, ...(spec.snow ? ['snow'] : [])].map((n) => loadLight(`${base}/${n}.exr?${made.made}`, manager)),
   ];
-  const got = await Promise.allSettled(wanted);
-  const failed = got.find((r) => r.status === 'rejected');
+  const wears = shown?.spec.plants === spec.plants ? Promise.resolve(shown.plants) : loadPlants(spec.plants, manager);
+  const model = spec.snow ? new GLTFLoader(manager).loadAsync(`/assets/house/snow.glb?${stamps.snow}`) : Promise.resolve(null);
+  const [got, [dressed, settled, covered]] = await Promise.all([Promise.allSettled(wanted), Promise.allSettled([wears, model, spec.snow ? surfaces.ready('snow') : null])]);
+  const failed = [...got, dressed, settled, covered].find((r) => r.status === 'rejected');
   const textures = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value as THREE.Texture] : []));
-  if (failed) { for (const t of textures) t.dispose(); throw failed.reason as Error; }
+  if (failed || dressed.status === 'rejected' || settled.status === 'rejected') {
+    for (const t of textures) t.dispose();
+    if (dressed.status === 'fulfilled' && dressed.value !== shown?.plants) for (const t of Object.values(dressed.value)) t.dispose();
+    throw (failed as PromiseRejectedResult).reason as Error;
+  }
+  const plants = dressed.value;
   const [sky, groundLight, groundSun, ...maps] = textures;
   sky.mapping = THREE.EquirectangularReflectionMapping;
   groundLight.minFilter = groundLight.magFilter = THREE.LinearFilter;
   groundLight.generateMipmaps = false;
   groundSun.anisotropy = 4;
   groundSun.needsUpdate = true;
+  const snow = settled.value?.scene ?? null;
+  snow?.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.material = surfaces.make('snow', { map: asLight(maps[GROUPS.length]) });
+    mesh.castShadow = mesh.receiveShadow = true;
+  });
   return {
-    id, spec, sky: sky as THREE.DataTexture, groundLight, groundSun,
+    id, spec, plants, snow, sky: sky as THREE.DataTexture, groundLight, groundSun,
     light: Object.fromEntries(GROUPS.map((g, i) => [g, asLight(maps[i])])) as Record<Group, THREE.Texture>,
-    dispose: () => { for (const t of textures) t.dispose(); },
+    dispose: (next) => {
+      for (const t of textures) t.dispose();
+      if (next?.plants !== plants) for (const t of Object.values(plants)) t.dispose();
+      snow?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    },
   };
 }
 
@@ -108,22 +144,13 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const manifest = await readJson('/assets/house/manifest.json');
   const gltf = new GLTFLoader(manager);
   const names = [...GROUPS, ...PLAIN] as const;
-  const textures = new THREE.TextureLoader(manager);
-  const picture = async (url: string, color: boolean): Promise<THREE.Texture> => {
-    const t = await textures.loadAsync(url);
-    if (color) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
-    return t;
-  };
-  const [plants, farColor, farNormal, cardsColor, cardsNormal, models, scene, fireShell, fireRoom] = await Promise.all([
+  const surfaces = new Surfaces(manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const [plants, models, scene, fireShell, fireRoom] = await Promise.all([
     gltf.loadAsync('/assets/plants/plants.glb'),
-    picture('/assets/plants/far_color.webp', true), picture('/assets/plants/far_normal.webp', false), picture('/assets/plants/cards_color.webp', true), picture('/assets/plants/cards_normal.webp', false),
     Promise.all(names.map((n) => gltf.loadAsync(`/assets/house/${n}.glb?${manifest[n] ?? 0}`))),
-    loadScene(id, manifest, manager),
+    loadScene(id, manifest, surfaces, null, manager),
     loadLight(`/assets/house/fire-shell.exr?${manifest['fire-shell']}`, manager), loadLight(`/assets/house/fire-room.exr?${manifest['fire-room']}`, manager),
   ]);
-  // The models' texture coordinates run top-down.
-  for (const t of [cardsColor, cardsNormal]) { t.repeat.y = -1; t.offset.y = 1; }
   GROUPS.forEach((g, i) => {
     models[i].scene.traverse((o) => {
       const b = o.userData.build as number | undefined;
@@ -134,10 +161,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   if (manifest['fire-shell'] === manifest.shell) fire.shell = asLight(fireShell);
   if (manifest['fire-room'] === manifest.room) fire.room = asLight(fireRoom);
 
-  const surfaces = new Surfaces(manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const blank = new THREE.WebGLCubeRenderTarget(16).texture;
   const result: Assets = {
-    surfaces, blank, stamps: manifest, outdoors: { plants: plants.scene, tex: { cardsColor, cardsNormal, farColor, farNormal } },
+    surfaces, blank, stamps: manifest, outdoors: { plants: plants.scene, tex: scene.plants },
     models: Object.fromEntries(names.map((n, i) => [n, models[i].scene])) as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
     lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] },

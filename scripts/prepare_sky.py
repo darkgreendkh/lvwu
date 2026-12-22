@@ -17,6 +17,12 @@ for name in sys.argv[1:] or scenes:
         im = np.roll(im, int(round(want * w - xs.mean())), 1)
         lum = np.roll(lum, int(round(want * w - xs.mean())), 1)
         im *= np.minimum(1, 4.0 / np.maximum(lum, 1e-6))[..., None]
+    # Falling snow hides the clouds: the same light, evened out.
+    if c.get('flat'):
+        rows = im[:h // 2]; soft = cv2.GaussianBlur(np.tile(rows, (1, 3, 1)), (0, 0), h * 0.06)[:, w:2 * w]
+        lum = (soft @ np.array([0.0722, 0.7152, 0.2126], np.float32))[..., None]
+        even = np.repeat(lum * (1 - c['flat']) + lum.mean() * c['flat'], 3, 2) * np.array([1.05, 1.0, 0.965], np.float32)
+        im[:h // 2] = rows * (1 - c['flat']) + even * c['flat']
     # Below the horizon: the lit ground, for light bounced up onto things.
     ground = np.array(c['below'][::-1], np.float32)
     k = np.clip((np.arange(h) - h / 2 + 6) / 24, 0, 1)[:, None, None]

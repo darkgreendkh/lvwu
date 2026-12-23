@@ -165,6 +165,8 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
 
 /** Three wooded ridges one behind the other, each higher and bluer than the last: distance, crest height, its variation. */
 const RIDGES = [[430, 96, 30], [720, 186, 62], [1060, 300, 112]] as const;
+/** What stands above the treetops (this rise per metre of distance, seen from the lake) is pressed down to this share: low hills, with dips that still show above the woods. */
+const TREETOPS = 0.17; const LOW = 0.6;
 
 export function buildRidges(noise: THREE.Texture): THREE.Mesh {
   const rings = 64; const seg = 560;
@@ -179,6 +181,8 @@ export function buildRidges(noise: THREE.Texture): THREE.Mesh {
       const d = Math.abs(r - at) / (at * 0.24 * spur);
       best = Math.max(best, top * Math.max(0, 1 - d ** 1.25) + 8);
     });
+    const treetops = TREETOPS * r;
+    if (best > treetops) best = treetops + (best - treetops) * LOW;
     return best + 2.2 * wave(x, z, 0.11, 3);
   };
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) {

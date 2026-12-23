@@ -35,8 +35,16 @@ const TEX = textures as unknown as Record<string, TextureDef>;
 /** The rooms' windows all face the lake (south): fine relief is lit from there. */
 const WINDOW = 'normalize(vec3(-0.15, 0.25, 1.0))';
 
+/** Daylight indoors that needs no evening out, in the scene's own units: World keeps it in step with how wide the eyes are open. */
+export const EYES_AT = { value: 0.3 };
+/** How far dark corners and bright spots of a room are brought together, 0..1. */
+const LOCAL = 0.35;
+
 /** Lamps that are always on: same strength as GLOW in blender/lib.py. */
 const GLOW = 2.2;
+
+/** The room one looks out of, for its reflection in the windows; `paneGloss` 0 outdoors. */
+export const PANE = { paneMin: { value: new THREE.Vector3() }, paneMax: { value: new THREE.Vector3() }, paneGloss: { value: 0 } };
 
 /** Gaps between deck boards every 14.5 cm (BOARD in blender/house.py). Averaged over the pixel, so they fade
  *  into a slightly darker deck with distance where real slits would break up into dots. */
@@ -111,8 +119,24 @@ export class Surfaces {
       m.color.set(0xdfeeea);
       // Keep reflections at full strength however clear the pane is.
       m.onBeforeCompile = (s) => {
-        s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>',
-          'vec3 gloss = reflectedLight.directSpecular + reflectedLight.indirectSpecular;\n gl_FragColor = vec4(outgoingLight * diffuseColor.a * 0.25 + gloss, clamp(diffuseColor.a + dot(gloss, vec3(0.2)), 0.0, 1.0));');
+        Object.assign(s.uniforms, PANE);
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld; uniform vec3 paneMin; uniform vec3 paneMax; uniform float paneGloss;')
+          .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+            'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', `
+            vec3 seenAt = reflectVec;
+            if (paneGloss > 0.0) {
+              // Seen from the room: where the ray meets its walls. Panes stand in the wall itself, so start a little inside.
+              vec3 from = clamp(vProbeWorld, paneMin + 0.02, paneMax - 0.02);
+              vec3 inv = 1.0 / (reflectVec + step(abs(reflectVec), vec3(1e-5)) * 1e-5);
+              vec3 far3 = max((paneMax - from) * inv, (paneMin - from) * inv);
+              seenAt = normalize(from + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - (paneMin + paneMax) * 0.5);
+            }
+            vec4 envMapColor = textureLod( envMap, envMapRotation * seenAt, roughnessToMip( roughness ) );`))
+          // Two panes with two faces each: together they throw back some three and a half times as much as one.
+          .replace('#include <opaque_fragment>',
+          'vec3 gloss = reflectedLight.directSpecular + reflectedLight.indirectSpecular * (paneGloss > 0.0 ? paneGloss : 1.0);\n gl_FragColor = vec4(outgoingLight * diffuseColor.a * 0.25 + gloss, clamp(diffuseColor.a + dot(gloss, vec3(0.2)), 0.0, 1.0));');
       };
       return m;
     }
@@ -195,7 +219,9 @@ ${probe ? `
           // Eyes indoors get used to the sky's blue, less so to the warmth of wood and lamps.
           float grey = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
           float blue = smoothstep(-0.25, 0.25, (lightMapIrradiance.b - lightMapIrradiance.r) / max(grey, 1e-5));
-          lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));` : ''}
+          lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));
+          // Eyes also get used to each corner of the room by itself: daylight there is evened out a little.
+          if (eyesAt > 0.0) lightMapIrradiance *= pow(clamp(eyesAt / max(grey, 1e-6), 0.2, 12.0), ${LOCAL.toFixed(2)});` : ''}
 ${fire ? `
           // Right by the flames it would burn out: ease off there.
           vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
@@ -226,6 +252,10 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         s.uniforms.spillLevel = lamps.spill.level;
         f = f.replace('#include <common>', '#include <common>\nuniform sampler2D spillMap;\nuniform vec4 spillLevel;');
       }
+    }
+    if (probe) {
+      s.uniforms.eyesAt = EYES_AT;
+      f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;');
     }
     if (probe || outdoors && boards) {
       s.uniforms.probeMin = probe ? { value: probe.min } : DECK.min;

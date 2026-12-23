@@ -13,8 +13,8 @@ export function installToneMapping(renderer: THREE.WebGLRenderer): void {
     // Sunlit walls and floors indoors: the eye takes the glare down and still sees their grain. Fades out toward the door.
     .replace('color *= toneMappingExposure;', `color *= toneMappingExposure;
       float glare = max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-      float over = max(glare - 1.2, 0.0);
-      color *= mix(1.0, (glare - over + over / (1.0 + over / 2.2)) / glare, smoothstep(0.0, 0.5, 1.0 - toneMappingRatio));`)
+      float over = max(glare - 0.9, 0.0);
+      color *= mix(1.0, (glare - over + over / (1.0 + over / 1.5)) / glare, smoothstep(0.0, 0.5, 1.0 - toneMappingRatio));`)
     .replace('color = agxDefaultContrastApprox( color );', `
       color = 0.9719 / pow(1.0 + exp(-11.6519 * (color - 0.6381)), vec3(0.914)) + 0.0213;
       color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.0683);

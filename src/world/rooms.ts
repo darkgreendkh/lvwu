@@ -26,9 +26,9 @@ const room = (id: RoomId, min: [number, number, number], max: [number, number, n
 export const ROOMS: Record<RoomId, Room> = {
   hall: room('hall', [INNER.x0, 0.3, INNER.z0], [INNER.x1, 3.02, INNER.z1], [5.6, 3.73]),
   bed: room('bed', [INNER.x0, 3.3, INNER.z0], [BED_E - HALF, 6.02, INNER.z1], [9, 3.7]),
-  bath: room('bath', [BED_E + HALF, 3.3, INNER.z0], [STAIR_W - HALF, 6.02, BATH_S - HALF], [17, 17]),
+  bath: room('bath', [BED_E + HALF, 3.3, INNER.z0], [STAIR_W - HALF, 6.02, BATH_S - HALF], [8.5, 8.5]),
   study: room('study', [BED_E + HALF, 3.3, STUDY_N + HALF], [INNER.x1, 6.02, INNER.z1], [4.8, 3.0]),
-  landing: room('landing', [BED_E + HALF, 3.3, BATH_S + HALF], [INNER.x1, 6.02, STUDY_N - HALF], [11, 11]),
+  landing: room('landing', [BED_E + HALF, 3.3, BATH_S + HALF], [INNER.x1, 6.02, STUDY_N - HALF], [4.6, 4.6]),
 };
 
 /** The room a point in the house belongs to; the stairs count as the storey they lead to. */
@@ -82,6 +82,9 @@ export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean
   const well = room === 'landing' ? insideness(p) > 0.5 : room !== 'hall' && !shut(room === 'bed' ? 'bedroom' : room);
   return { ground: p.y < 2.9 || well, first: p.y > 1.7 && p.y < 6.2, roof: p.y > 4.8 };
 }
+
+/** 0..1: how far one has walked out of the light of the house's lamps. */
+export const awayFromHouse = (p: THREE.Vector3): number => THREE.MathUtils.smoothstep(-depthIn(OUTER, p.x, p.z), 9, 26);
 
 /** From this far outside, furniture behind the windows needs no shadows of its own. */
 export function farFromHouse(p: THREE.Vector3): boolean {

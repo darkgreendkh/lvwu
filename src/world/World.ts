@@ -23,6 +23,7 @@ import { Reflections, type Assets, type Group, type SceneAssets } from '../rende
 import { buildMirror } from '../render/mirror';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { EYES_AT, PANE } from '../render/surfaces';
 import { KEEP, SCENES, type SceneSpec } from '../scenes';
 import { QUALITY, type Quality } from '../settings';
 import { Flakes } from '../weather/Flakes';
@@ -35,10 +36,12 @@ import { Fire } from './Fire';
 import { Halos } from './Halos';
 import { GlowMixer, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
-import { ROOMS, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
+import { ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
 const OUT_THERE = 1.6;
+/** Light in a room that looks neither bright nor dark, times how wide the eyes are open. */
+const EVEN = 2.2;
 const HORIZON = 0xdfe9ee;
 const SHADOW_HALF = 26;
 /** Things smaller than this (radius, metres) are left out from afar, once they look smaller than SPECK (radius over distance; about five pixels across). */
@@ -407,13 +410,20 @@ export class World {
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;
       // At night the front door has a lamp of its own.
       const dim = camera ? facingShade(feet, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : 1.3) : 0;
-      const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + dim);
+      // Away from the lamps eyes open to the night, most of all under rain clouds.
+      const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(feet) : 0;
+      const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + dim + dark);
       const here = roomAt(feet.x, feet.y, feet.z);
       // From a lamp-lit room the night outside looks darker than to eyes used to it.
       MOON_INDOORS.value = night ? 1 - Math.max(0.92 * this.circuits.lampLit(here), 0.2 + (here === 'hall' ? 0.4 * this.fire.glow : 0)) * inside : 1;
       const window = night ? lerp(1.1, EXPOSURE.night, this.circuits.lampLit(here)) : EXPOSURE.window; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
       this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms, this.circuits.lampLit(here), night) * this.circuits.eyes(here), inside) / this.exposure) ** settle;
       this.view *= (lerp(open, open * window, inside) / this.view) ** settle;
+      EYES_AT.value = night ? 0 : EVEN / this.exposure;
+      const pane = inside > 0.5 ? ROOMS[here] : null;
+      // Double glazing throws back three and a half times what a single face does; at night, with nothing behind it, the eye makes more of that.
+      PANE.paneGloss.value = pane ? (night ? 11 : 3.5) : 0;
+      if (pane) { PANE.paneMin.value.copy(pane.min); PANE.paneMax.value.copy(pane.max); }
       const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
       for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
     }

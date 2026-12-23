@@ -364,6 +364,133 @@ def cushion(w, h, d, at, mat, puff=2.2, slack=0.05, step=0.03, rot=(0, 0, 0), cr
     return ob
 
 
+def _steps(half, r, step):
+    """Places along one side of a box: close together where it is rounded, wider between."""
+    a = [half - r * (1 - math.cos(math.pi / 2 * k / 5)) if k else half for k in range(6)][::-1]
+    n = max(2, round((2 * half - 2 * r) / step))
+    mid = [-(half - r) + (2 * half - 2 * r) * i / n for i in range(1, n)]
+    return [-v for v in a[::-1]] + mid + a
+
+
+def soft_box(w, h, d, at, mat, r=0.035, puff=(0, 0.012, 0), step=0.036, rot=(0, 0, 0), wrinkle=0.0035, sag=0.0, seed=0, piping=True, weave=1.0):
+    """An upholstered block: evenly rounded, a little domed, faint creases running in from its seams, and a welt along the edges of its top and bottom."""
+    half = np.array([w, h, d]) / 2; r = min(r, min(half) * 0.8)
+    axes = [_steps(half[a], r, step) for a in range(3)]
+
+    def shape(p):
+        p = Vector(p); core = Vector([max(-half[i] + r, min(half[i] - r, p[i])) for i in range(3)])
+        out = p - core; n = out.normalized() if out.length > 1e-9 else Vector((0, 1, 0))
+        q = [p[i] / half[i] for i in range(3)]; e = core + n * r
+        for a in range(3):
+            b, c = [i for i in range(3) if i != a]
+            k = abs(q[a]) ** 6 * (1 - q[b] ** 2) ** 0.7 * (1 - q[c] ** 2) ** 0.7 if abs(q[b]) < 1 and abs(q[c]) < 1 else 0
+            e[a] += math.copysign(puff[a], q[a]) * k
+            if a == 1 and q[1] > 0 and sag: e[1] -= sag * k * (0.8 + 0.5 * noise.noise(Vector((q[0] * 1.7, seed, q[2] * 1.7))))
+        # Metres to the nearest edge of the face this lies on.
+        gaps = sorted(half[i] - abs(p[i]) for i in range(3)); near = gaps[1]
+        along = p.x * 21 + p.z * 23 + p.y * 19
+        crease = noise.noise(Vector((along, near * 6, seed * 3.7))) * math.exp(-near / 0.07) * min(1, near / 0.012)
+        e += n * (wrinkle * (1.7 * crease + 0.9 * noise.noise(Vector((p.x * 6, p.y * 6 + seed, p.z * 6)))))
+        return e
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); verts = {}
+    shift = (rng.random() * 5, rng.random() * 5)
+    for a in range(3):
+        u, v = [i for i in range(3) if i != a]
+        for end in (0, len(axes[a]) - 1):
+            for i in range(len(axes[u]) - 1):
+                for j in range(len(axes[v]) - 1):
+                    q = []
+                    for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        key = [0, 0, 0]; key[a] = end; key[u] = i + di; key[v] = j + dj; key = tuple(key)
+                        if key not in verts: verts[key] = bm.verts.new(shape([axes[k][key[k]] for k in range(3)]))
+                        q.append((verts[key], (axes[u][i + di], axes[v][j + dj])))
+                    f = bm.faces.new([x for x, _ in q])
+                    for lp, (_, (s_, t_)) in zip(f.loops, q): lp[layer].uv = (s_ * weave + shift[0], t_ * weave + shift[1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
+    bm.transform(m)
+    out = [finish(bm, 'soft', mat, uv=True)]
+    if piping:
+        for y in (-half[1], half[1]):
+            xs, zs = axes[0], axes[2]
+            ring = [(x, y, -half[2]) for x in xs] + [(half[0], y, z) for z in zs[1:]] + [(x, y, half[2]) for x in xs[::-1][1:]] + [(-half[0], y, z) for z in zs[::-1][1:]]
+            out.append(tube([m @ shape(q) for q in ring], 0.0042, mat, segs=6, caps=False))
+    return out
+
+
+def pillow(s, t, at, mat, rot=(0, 0, 0), chop=0.0, seed=0, n=24, tall=None):
+    """A scatter cushion: thin at the seam, full in the middle, its sides drawn in between pointed corners; `chop` dents the top."""
+    hs, ht = s / 2, (tall or s) / 2
+    grid = [math.sin(math.pi / 2 * (i / n * 2 - 1)) * 0.55 + (i / n * 2 - 1) * 0.45 for i in range(n + 1)]
+
+    def spot(u, v, side):
+        x = hs * u * (1 - 0.075 * (1 - v * v) * u * u); y = ht * v * (1 - 0.075 * (1 - u * u) * v * v)
+        full = max(0.0, (1 - u ** 4) * (1 - v ** 4)) ** 0.62
+        dent = chop * math.exp(-(u / 0.22) ** 2) * max(0, v) ** 1.5
+        y -= dent * 0.16 * ht * 2
+        edge = 1 - max(abs(u), abs(v))
+        crease = noise.noise(Vector((u * 7 + side * 3, v * 7, seed * 1.9))) * 0.10 + noise.noise(Vector(((u if abs(v) > abs(u) else v) * 13, edge * 2.5, seed + side))) * 0.17 * math.exp(-edge * 4)
+        return (x, y, side * t / 2 * full * (1 - 0.55 * dent) * (1 + crease) + 0.004 * noise.noise(Vector((u * 2, v * 2, seed))))
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); rim = {}
+    for side in (-1, 1):
+        rows = []
+        for j, v in enumerate(grid):
+            row = []
+            for i, u in enumerate(grid):
+                if i in (0, n) or j in (0, n):
+                    if (i, j) not in rim: rim[i, j] = bm.verts.new(spot(u, v, 1))
+                    row.append(rim[i, j])
+                else: row.append(bm.verts.new(spot(u, v, side)))
+            rows.append(row)
+        for j in range(n):
+            for i in range(n):
+                f = bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
+                for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[layer].uv = (grid[a] * hs + side, grid[b] * ht)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
+    bm.transform(m)
+    ring = [(u, -1) for u in grid] + [(1, v) for v in grid[1:]] + [(u, 1) for u in grid[::-1][1:]] + [(-1, v) for v in grid[::-1][1:]]
+    return [finish(bm, 'pillow', mat, uv=True), tube([m @ Vector(spot(u, v, 1)) for u, v in ring], 0.0032, mat, segs=6, caps=False)]
+
+
+def throw_over(path_, wide, at, mat, thick=0.007, seed=0, turn=0, fringe=0.05):
+    """A woollen throw lying over an edge: `path_` is its way across, [(x, y), ...]; it runs `wide` metres along z in soft folds that deepen where it hangs."""
+    pts = [Vector((x, y, 0)) for x, y in path_]; fine = []
+    for i in range(len(pts) - 1):
+        p0, p1, p2, p3 = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(len(pts) - 1, i + 2)]
+        for k in range(8):
+            t = k / 8; fine.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    fine.append(pts[-1]); top = max(p.y for p in fine); long = [0.0]
+    for a, b in zip(fine, fine[1:]): long.append(long[-1] + (b - a).length)
+    nz = 64
+    def spot(i, z):
+        p = fine[i]; d = (fine[min(i + 1, len(fine) - 1)] - fine[max(i - 1, 0)]).normalized(); n = Vector((-d.y, d.x, 0))
+        if n.y < 0 and abs(d.x) > 0.3: n = -n
+        hang = min(1, (top - p.y) / 0.16); u = z / wide
+        fold = (0.5 + 0.5 * math.sin(u * 31 + 1.4 * math.sin(u * 9 + seed) + long[i] * 1.5)) * (0.004 + 0.022 * hang) + 0.004 * noise.noise(Vector((z * 9, long[i] * 9, seed)))
+        skew = 0.035 * math.sin(long[i] * 5 + seed)
+        return p + n * (0.004 + fold) + Vector((0, 0, z * (1 - 0.10 * hang) + skew))
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
+    rows = [[bm.verts.new(spot(i, (j / nz - 0.5) * wide)) for j in range(nz + 1)] for i in range(len(fine))]
+    for i in range(len(fine) - 1):
+        for j in range(nz):
+            f = bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
+            for lp, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[layer].uv = (b / nz * wide, long[a])
+    m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(turn), 4, 'Y')
+    bm.normal_update(); bm.transform(m)
+    ob = finish(bm, 'throw', mat, uv=True)
+    so = ob.modifiers.new('Solidify', 'SOLIDIFY'); so.thickness = thick; so.offset = 0
+    apply_modifiers(ob)
+    for p in ob.data.polygons: p.use_smooth = True
+    out = [ob]
+    if fringe:
+        for i, down in ((0, -1), (len(fine) - 1, 1)):
+            for j in range(1, nz, 2):
+                a = spot(i, (j / nz - 0.5) * wide); q = rng.uniform(-0.006, 0.006)
+                out.append(tube([m @ a, m @ (a + Vector((q * 0.4, -fringe * 0.5, q))), m @ (a + Vector((q, -fringe * rng.uniform(0.85, 1.1), q * 2)))], [0.0028, 0.0024, 0.0012], mat, segs=5))
+    return out
+
+
 def drape(w, d, at, mat, colliders, rot=0, frames=70, step=0.022, thickness=0.006, tilt=(0, 0)):
     """A cloth dropped from `at` onto the collider objects."""
     nx, nz = round(w / step), round(d / step)

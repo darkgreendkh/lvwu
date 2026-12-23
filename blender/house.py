@@ -464,17 +464,17 @@ def upper_fixed():
     y, z = F2 + 2.6, 3.56
     out['bed'].append(tube([(-5.6, y, z), (-0.45, y, z)], 0.011, 'black-metal', segs=10))
     for x in (-5.55, -3.0, -0.5): out['bed'].append(box((0.016, 0.03, 0.19), (x, y, 3.66), 'black-metal'))
-    for x0, x1, seed in ((-5.6, -4.95, 5), (-1.05, -0.45, 6)): out['bed'].append(curtain(x0, x1, y - 0.03, F2 + 0.012, z, seed, 8))
+    for x0, x1, seed in ((-5.6, -4.95, 5), (-1.05, -0.45, 6)): curtain(x0, x1, y - 0.03, F2 + 0.012, z, seed, 8)
     return out
 
 
 def curtains():
+    """The rail. The cloth itself is drawn by the game, where it can be pulled to (src/world/Curtains.ts); while light is baked it hangs here pushed aside."""
     y, z = F1 + 2.62, 3.56
     parts = [tube([(-5.6, y, z), (X1 - 0.15, y, z)], 0.011, 'black-metal', segs=10)]
     for x in (-5.55, -1.6, 1.6, 4.4, X1 - 0.2): parts.append(box((0.016, 0.03, 0.19), (x, y, 3.66), 'black-metal'))
     for x0, x1, seed in ((-5.66, -5.18, 1), (X1 - 0.57, X1 - 0.09, 4)):
-        parts.append(curtain(x0, x1, y - 0.03, F1 + 0.012, z, seed, 7))
-        for i in range(8): parts.append(lathe([(0.016, -0.002), (0.019, 0), (0.016, 0.002), (0.0145, 0)], (x0 + (x1 - x0) * i / 7, y, z), 'black-metal', segs=14, rot=(0, 0, 90)))
+        curtain(x0, x1, y - 0.03, F1 + 0.012, z, seed, 7)
     return parts
 
 

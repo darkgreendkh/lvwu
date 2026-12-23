@@ -110,5 +110,61 @@
     "fog": { "color": [0.0048, 0.0058, 0.0075], "density": 0.0075 },
     "exposure": { "outside": 8.5, "rooms": 2.0, "doors": 0.012 },
     "plants": "spring", "wet": 0.85, "snow": 0, "fall": "rain", "drops": 0.5, "fire": true
+  },
+  "summer-clear-dusk": {
+    "sky": "summer-clear-dusk", "photo": "kloofendal_48d_partly_cloudy_puresky", "air": {"sunAt": 3, "dust": 3, "ozone": 1.6, "light": 0.105}, "clouds": {"turn": 200, "amount": 0.9}, "below": [0.013, 0.014, 0.008],
+    "sun": { "azimuthDeg": 240, "elevationDeg": 9.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
+    "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
+    "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
+    "plants": "summer", "wet": 0, "snow": 0, "fall": null, "fire": false
+  },
+  "summer-clear-dawn": {
+    "sky": "summer-clear-dawn", "photo": "kloofendal_48d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 80, "amount": 0.6}, "below": [0.0163, 0.0175, 0.01],
+    "sun": { "azimuthDeg": 116, "elevationDeg": 12.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
+    "plants": "summer", "wet": 0, "snow": 0, "fall": null, "fire": false
+  },
+  "autumn-clear-dusk": {
+    "sky": "autumn-clear-dusk", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 3, "dust": 3, "ozone": 1.6, "light": 0.105}, "clouds": {"turn": 150, "amount": 0.9}, "below": [0.017, 0.012, 0.007],
+    "sun": { "azimuthDeg": 240, "elevationDeg": 8.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
+    "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
+    "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
+    "plants": "autumn", "wet": 0, "snow": 0, "fall": null, "fire": true
+  },
+  "autumn-clear-dawn": {
+    "sky": "autumn-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 20, "amount": 0.6}, "below": [0.0213, 0.015, 0.0088],
+    "sun": { "azimuthDeg": 116, "elevationDeg": 11.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
+    "plants": "autumn", "wet": 0, "snow": 0, "fall": null, "fire": false
+  },
+  "winter-clear-dusk": {
+    "sky": "winter-clear-dusk", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 3, "dust": 3, "ozone": 1.6, "light": 0.105}, "clouds": {"turn": 60, "amount": 0.5}, "below": [0.055, 0.05, 0.058],
+    "sun": { "azimuthDeg": 240, "elevationDeg": 7.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
+    "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
+    "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
+    "plants": "winter", "wet": 0, "snow": 1, "fall": null, "fire": true
+  },
+  "winter-clear-dawn": {
+    "sky": "winter-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 250, "amount": 0.35}, "below": [0.0688, 0.0625, 0.0725],
+    "sun": { "azimuthDeg": 116, "elevationDeg": 10.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
+    "plants": "winter", "wet": 0, "snow": 1, "fall": null, "fire": true
+  },
+  "spring-clear-dusk": {
+    "sky": "spring-clear-dusk", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 3, "dust": 3, "ozone": 1.6, "light": 0.105}, "clouds": {"turn": 320, "amount": 0.9}, "below": [0.013, 0.016, 0.008],
+    "sun": { "azimuthDeg": 240, "elevationDeg": 9.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
+    "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
+    "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
+    "plants": "spring", "wet": 0, "snow": 0, "fall": null, "fire": false
+  },
+  "spring-clear-dawn": {
+    "sky": "spring-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 120, "amount": 0.6}, "below": [0.0163, 0.02, 0.01],
+    "sun": { "azimuthDeg": 116, "elevationDeg": 12.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
+    "plants": "spring", "wet": 0, "snow": 0, "fall": null, "fire": false
   }
 }

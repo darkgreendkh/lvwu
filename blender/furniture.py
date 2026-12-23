@@ -18,24 +18,22 @@ def legs(w, d, h, mat, r=0.016, splay=0.03, inset=0.06, top=0):
 # ------------------------------------------------------------- living room
 
 def sofa(w, h, d):
-    p, arm, seat = [], 0.19, 0.40
+    p, arm, low = [], 0.19, 0.0
     iw = w - 2 * arm
     p.append(box((w - 0.06, 0.09, d - 0.1), (0, 0.155, 0.02), 'sofa', bevel=0.02, seg=3))
     p += legs(w - 0.1, d - 0.12, 0.12, 'walnut', r=0.02, splay=0.01)
-    for s in (-1, 1): p.append(cushion(arm + 0.015, 0.46, d - 0.05, (s * (w / 2 - arm / 2), 0.36, 0.0), 'sofa', puff=2.6, slack=0.05, step=0.035, seed=s + 5))
-    p.append(cushion(w - 0.05, 0.60, 0.2, (0, 0.46, d / 2 - 0.115), 'sofa', puff=2.0, slack=0.03, step=0.045, seed=2))
+    knit = 0.6        # a coarser cloth than the curtains: its threads show from across the room
+    for s in (-1, 1): p += soft_box(arm, 0.43, d - 0.05, (s * (w / 2 - arm / 2 - 0.006), 0.355, 0.0), 'sofa', r=0.05, puff=(0.012, 0.012, 0.008), seed=s + 5, weave=knit)
+    p += soft_box(iw + 0.02, 0.56, 0.17, (0, 0.45, d / 2 - 0.105), 'sofa', r=0.055, puff=(0, 0.008, 0.012), seed=2, weave=knit)
     for i in range(3):
-        cw = iw / 3
-        x = -iw / 2 + cw * (i + 0.5)
-        p.append(cushion(cw - 0.004, 0.17, d - 0.27, (x, 0.29 + rng.uniform(-0.003, 0.003), -0.115), 'sofa', puff=2.2, slack=0.05, seed=i + 11, rot=(0, rng.uniform(-0.6, 0.6), 0)))
-        p.append(cushion(cw - 0.012, 0.44, 0.17, (x, 0.59, d / 2 - 0.285), 'sofa', puff=2.8, slack=0.08, seed=i + 21, rot=(9 + rng.uniform(-2, 2), rng.uniform(-2, 2), rng.uniform(-1.2, 1.2))))
-    # Scatter cushions and a throw over the right arm.
-    for x, y, z, s, mat, r, seed in ((-0.84, 0.60, 0.03, 0.46, 'linen-green', (20, 14, 6), 31), (-0.52, 0.565, -0.06, 0.40, 'linen-rust', (24, -10, -8), 32), (0.52, 0.60, 0.04, 0.46, 'linen-white', (19, 8, -5), 33)):
-        p.append(cushion(s, s, 0.09, (x, y, z), mat, puff=5.5, slack=0.06, step=0.022, crown=0.6, rot=r, seed=seed))
-    solid = [box((arm, 0.46, d - 0.07), (w / 2 - arm / 2, 0.37, 0), 'sofa', bevel=0.05, seg=4), box((iw, 0.14, d - 0.27), (0, 0.32, -0.115), 'sofa', bevel=0.03), box((0.01, 0.6, 0.01), (0, 0, 0), 'sofa'),
-             box((w - 0.1, 0.62, 0.3), (0, 0.48, d / 2 - 0.2), 'sofa', bevel=0.05, seg=4)]
-    p.append(drape(0.62, 1.05, (w / 2 - 0.23, 0.98, -0.12), 'wool-throw', solid, rot=94, frames=60, step=0.024))
-    for o in solid: bpy.data.objects.remove(o, do_unlink=True)
+        cw = iw / 3; x = -iw / 2 + cw * (i + 0.5)
+        p += soft_box(cw - 0.006, 0.165, d - 0.25, (x, 0.285, -0.108), 'sofa', r=0.04, puff=(0.002, 0.026, 0.016), sag=(0.012, 0.02, 0.008)[i], seed=i + 11, rot=(0, rng.uniform(-0.5, 0.5), 0), weave=knit, wrinkle=0.0045)
+        p += soft_box(cw - 0.016, 0.42, 0.155, (x, 0.585 + rng.uniform(-0.006, 0.006), d / 2 - 0.272), 'sofa', r=0.055, puff=(0.004, 0.016, 0.042), seed=i + 21, rot=(9 + rng.uniform(-2, 2), rng.uniform(-1.5, 1.5), rng.uniform(-1.2, 1.2)), weave=knit, wrinkle=0.006)
+    # Scatter cushions, and a throw over the right arm.
+    for x, y, z, s, mat, r, seed, chop in ((-0.80, 0.585, 0.0, 0.46, 'linen-green', (20, 14, 5), 31, 0.35), (-0.48, 0.55, -0.075, 0.40, 'linen-rust', (24, -10, -7), 32, 0.15), (0.52, 0.585, 0.02, 0.46, 'linen-white', (19, 8, -4), 33, 0.45)):
+        p += pillow(s, 0.17, (x, y, z), mat, rot=r, chop=chop, seed=seed)
+    a, t = w / 2 - arm / 2 - 0.006, arm / 2 + 0.014
+    p += throw_over([(a - t - 0.10, 0.405), (a - t - 0.03, 0.41), (a - t, 0.47), (a - t + 0.012, 0.555), (a - t + 0.05, 0.588), (a, 0.594), (a + t - 0.05, 0.588), (a + t - 0.012, 0.555), (a + t, 0.47), (a + t + 0.004, 0.36), (a + t + 0.006, 0.25)], 0.46, (0, 0, -0.14), 'wool-throw', seed=3)
     return p
 
 
@@ -368,9 +366,9 @@ def nook_bench(w, h, d):
     p = [box((w, 0.028, d), (0, top - 0.014, 0), 'oak', bevel=0.004), box((w - 0.02, top - 0.09, d - 0.03), (0, (top - 0.03 + 0.06) / 2, 0.012), 'oak', bevel=0.002), box((w - 0.08, 0.06, d - 0.08), (0, 0.03, 0.02), 'soot', bevel=0)]
     for s in (-1, 1):
         p.append(box((w / 2 - 0.02, top - 0.1, 0.018), (s * (w / 4 - 0.003), (top - 0.03 + 0.065) / 2, -d / 2 + 0.012), 'oak', bevel=0.003)); p += handle_bar(s * w / 4 - 0.06, s * w / 4 + 0.06, top - 0.09, -d / 2 + 0.003)
-    p.append(cushion(w - 0.03, 0.09, d - 0.03, (0, top + 0.042, 0.0), 'linen-sand', puff=1.8, slack=0.03, step=0.034, crown=0.25, seed=181))
+    p += soft_box(w - 0.03, 0.09, d - 0.03, (0, top + 0.045, 0.0), 'linen-sand', r=0.022, puff=(0, 0.008, 0.004), seed=181)
     for x, s, mat, r, seed in ((-0.44, 0.44, 'linen-green', (20, 10, 5), 182), (-0.12, 0.38, 'linen-white', (24, -8, -6), 183), (0.46, 0.42, 'linen-rust', (18, -9, -4), 184)):
-        p.append(cushion(s, s, 0.09, (x, top + 0.27, d / 2 - 0.14), mat, puff=5.2, slack=0.06, step=0.024, crown=0.6, rot=r, seed=seed))
+        p += pillow(s, 0.15, (x, top + 0.27, d / 2 - 0.12), mat, rot=r, chop=0.25, seed=seed)
     p += book((0.1, top + 0.095, -0.1), 0.15, 0.22, 0.025, BOOK[3], rot=(0, 75, 0))
     return p
 
@@ -425,15 +423,6 @@ def counter(w, h, d, doors, sink=None, hob=None, oven=None):
         for x, z, r in ((-0.14, 0.08, 0.09), (0.14, 0.08, 0.075), (-0.14, -0.13, 0.075), (0.14, -0.13, 0.09)): p.append(lathe([(r, 0), (r, 0.0006), (r - 0.003, 0.0006), (r - 0.003, 0)], (hob + x, h + 0.0068, -0.02 + z), 'steel', segs=40))
         p += [lathe([(0, 0), (0.095, 0), (0.105, 0.008), (0.108, 0.12), (0.103, 0.12), (0.10, 0.012)], (hob - 0.14, h + 0.008, 0.06), 'ceramic-dark', segs=36), lathe([(0.108, 0), (0.09, 0.02), (0.02, 0.03), (0.016, 0.045), (0, 0.05)], (hob - 0.14, h + 0.128, 0.06), 'ceramic-dark', segs=36)]
         for s in (-1, 1): p.append(tube([(hob - 0.14 + s * 0.105, h + 0.1, 0.035), (hob - 0.14 + s * 0.135, h + 0.103, 0.045), (hob - 0.14 + s * 0.135, h + 0.103, 0.075), (hob - 0.14 + s * 0.105, h + 0.1, 0.085)], 0.006, 'ceramic-dark', segs=8))
-        p += kettle((hob + 0.14, h + 0.008, -0.14))
-    return p
-
-
-def kettle(at):
-    x, y, z = at
-    p = [lathe([(0, 0), (0.078, 0), (0.088, 0.012), (0.086, 0.06), (0.062, 0.108), (0.036, 0.12), (0.034, 0.126), (0.012, 0.132), (0.008, 0.14), (0.012, 0.15), (0, 0.156)], at, 'steel', segs=36)]
-    p.append(tube([(x - 0.07, y + 0.06, z), (x - 0.11, y + 0.1, z), (x - 0.128, y + 0.128, z)], [0.017, 0.011, 0.009], 'steel', segs=12, smooth_path=4))
-    p.append(tube([(x - 0.05, y + 0.1, z), (x - 0.045, y + 0.185, z), (x + 0.045, y + 0.185, z), (x + 0.05, y + 0.1, z)], 0.006, 'walnut', segs=10, smooth_path=6))
     return p
 
 

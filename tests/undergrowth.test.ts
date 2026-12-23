@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { JETTY, houseDistance, pathMask, shoreDistance } from '../src/layout/grounds';
+import { JETTY, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance } from '../src/layout/grounds';
 import { treeSpots } from '../src/layout/trees';
-import { solidRocks, undergrowth } from '../src/layout/undergrowth';
+import { solidRocks, undergrowth, waterweed } from '../src/layout/undergrowth';
 
 const spots = undergrowth();
 const count = (kind: string): number => spots.filter((p) => p.kind.startsWith(kind)).length;
@@ -21,6 +21,16 @@ describe('undergrowth', () => {
       const d = shoreDistance(p.x, p.z);
       if (p.kind === 'reed') expect(d).toBeLessThan(0);
       else if (!p.kind.startsWith('rock')) expect(d, p.kind).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the waterweed under water and off the beaches', () => {
+    const weed = waterweed();
+    expect(weed.length).toBeGreaterThan(60);
+    expect(weed.length).toBeLessThan(400);
+    for (const w of weed) {
+      expect(shoreDistance(w.x, w.z)).toBeLessThan(-0.9);
+      expect(groundHeight(w.x, w.z) + w.tall).toBeLessThan(WATER_Y - 0.1);
     }
   });
 

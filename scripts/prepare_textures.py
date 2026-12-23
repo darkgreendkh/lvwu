@@ -28,6 +28,13 @@ def one(item):
     res = (r, r * 2 if tall else r)
     color = to_lin(load(t['src'], ['_diff', '_albedo'], res))
     normal = load(t['src'], ['_nor_gl'], res)
+    if 'slope' in t:
+        # Two in one, for the ground's shader has no texture to spare: another photo's slope in red and green, this one's brightness in blue
+        # (0.5 = average), with its ripples lit from one side.
+        lum = color @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        lum = lum / lum.mean() * (1 + 0.9 * (normal[..., 0] - normal[..., 0].mean()) * 2)
+        save(np.concatenate([load(t['slope'], ['_nor_gl'], res)[..., :2], (lum * 0.5)[..., None]], -1), f'{name}_normal', 92)
+        return name
     arm = load(t['src'], ['_arm'], tuple(v // 2 for v in res))
     lum = (color @ np.array([0.2126, 0.7152, 0.0722], np.float32))[..., None]
     if 'clean' in t:

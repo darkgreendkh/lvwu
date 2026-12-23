@@ -49,8 +49,10 @@ def terrain():
             f = bm.faces.new((v[j][i], v[j + 1][i], v[j + 1][i + 1], v[j][i + 1]))
             for lp in f.loops: lp[layer].uv = (lp.vert.co.x, lp.vert.co.z)
     ground = finish(bm, 'ground', 'ground', uv=True)
-    water = lathe([(21, LAYOUT['waterY']), (0, LAYOUT['waterY'])], (0, 0, 0), 'water', segs=64)
-    move(water, (0, 0, 34))
+    bm = bmesh.new(); bm.loops.layers.uv.new('UVMap')
+    f = bm.faces.new([bm.verts.new((x, LAYOUT['waterY'], z)) for x, z in LAYOUT['shoreline']]); f.normal_update()
+    if f.normal.y < 0: f.normal_flip()
+    water = finish(bm, 'water', 'water', uv=True)
     return [ground, water]
 
 

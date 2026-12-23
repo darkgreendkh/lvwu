@@ -97,7 +97,7 @@ describe('house', () => {
 describe('grounds', () => {
   it('is level round the house and lower at the lake', () => {
     for (const [x, z] of [[-6, -5], [7.5, -5], [0, 7], [-1, -7]]) expect(Math.abs(groundHeight(x, z))).toBeLessThan(0.06);
-    const [x, z] = shorePoint(-Math.PI / 2, 0.01);
+    const [x, z] = shorePoint(0, 0.01);
     expect(groundHeight(x, z)).toBeGreaterThan(-1);
     expect(groundHeight(0, 34)).toBeLessThan(-3);
   });

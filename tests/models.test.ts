@@ -69,7 +69,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
       (readdirSync(dir) as string[]).filter((f) => !statSync(`${dir}/${f}`).isDirectory() && wanted(f)).reduce((sum, f) => sum + (statSync(`${dir}/${f}`).size as number), 0);
     const steps = weigh('public/audio') + (readdirSync('public/audio') as string[]).filter((d) => statSync(`public/audio/${d}`).isDirectory()).reduce((sum, d) => sum + weigh(`public/audio/${d}`), 0);
     // Made along with the rest, asked for by no surface.
-    const UNUSED = new Set(['forest-floor_arm.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
+    const UNUSED = new Set(['forest-floor_arm.webp', 'forest-floor_normal.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
     for (const [id, spec] of Object.entries(SCENES)) {
       const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (!!spec.night || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
         + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdr`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));

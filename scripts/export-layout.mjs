@@ -16,7 +16,7 @@ for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
 }
 await mkdir('build', { recursive: true });
 await writeFile('build/layout.json', JSON.stringify({
-  house: expandHouse(), decks: g.groundSolids(), waterY: g.WATER_Y,
+  house: expandHouse(), decks: g.groundSolids(), waterY: g.WATER_Y, shoreline: g.SHORELINE,
   ground: { center: [cx, cz], size, samples: n, heights }, trees: treeSpots(),
 }));
 await vite.close();

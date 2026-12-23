@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROUNDS, JETTY, WATER_Y, shoreDistance, shorePoint } from '../src/layout/grounds';
+import { GROUNDS, JETTY, LOOP_LINE, WATER_Y, shoreDistance, shorePoint } from '../src/layout/grounds';
 import { makeWorld, type Point } from './helpers';
 
 const up = (y: number): Point[] => [[6.55, -0.4, y], [6.55, -4, y + 1.588], [5.05, -4, y + 1.588], [5.05, -0.4, y + 3]];
@@ -27,8 +27,8 @@ describe('walking the whole place', () => {
   it('walks all the way round the lake and out along the jetty', async () => {
     const w = await makeWorld();
     w.start(0, 0.1, 10);
-    const loop: Point[] = [];
-    for (let i = 0; i <= 24; i++) loop.push(shorePoint(-Math.PI / 2 + (i / 24) * Math.PI * 2, GROUNDS.loop.offset));
+    // The line starts by the jetty.
+    const loop: Point[] = [...LOOP_LINE.filter((_, i) => i % 5 === 0), LOOP_LINE[0]].map(([x, z]) => [x, z]);
     w.route([...loop, [3, 12.6], [3, 14.5, JETTY.y], [3, 22.8, JETTY.y]]);
   });
 
@@ -62,17 +62,15 @@ describe('edges hold', () => {
   it('keeps the player out of the lake, on the jetty and inside the woods', async () => {
     const w = await makeWorld();
     for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const [x, z] = shorePoint(a, 3);
+      const [x, z] = shorePoint(i / 24, 3);
       w.start(x, 1.5, z);
-      const [cx, cz] = GROUNDS.lake.center as [number, number];
-      w.face(cx, cz);
+      w.face(...shorePoint(i / 24, -6));
       const onJetty = Math.abs(x - 3) < 1.3 && z < 20;
       for (let t = 0; t < 4; t += 1 / 60) w.tick(1, true);
       if (!onJetty) expect(shoreDistance(w.player.position.x, w.player.position.z), `shore ${i}`).toBeGreaterThan(-0.4);
       expect(w.player.position.y).toBeGreaterThan(WATER_Y - 0.1);
       w.start(x, 1.5, z);
-      w.face(x + (x - cx) * 10, z + (z - cz) * 10);
+      w.face(...shorePoint(i / 24, 90));
       for (let t = 0; t < 14; t += 1 / 30) w.tick(1, true, 1 / 30);
       const p = w.player.position;
       expect(Math.hypot(p.x - GROUNDS.play.center[0], p.z - GROUNDS.play.center[1]), `woods ${i}`).toBeLessThan(42.1);

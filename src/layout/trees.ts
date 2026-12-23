@@ -1,4 +1,4 @@
-import { GROUNDS, houseDistance, pathMask, rectDistance, shoreDistance } from './grounds';
+import { GROUNDS, houseDistance, pathDistance, rectDistance, shoreDistance } from './grounds';
 
 const [PX, PZ] = GROUNDS.play.center;
 
@@ -28,12 +28,18 @@ export function speciesAt(x: number, z: number, conifer: boolean): { species: Sp
   return { species, variant: Math.floor(chance(x, z, 2) * 3) as 0 | 1 | 2 };
 }
 
+/** The wood grew round an earlier, almost round lake. Its trees stay where they stood, or the light on the house would no longer be true. */
+function earlierShore(x: number, z: number): number {
+  const a = Math.atan2(z - 34, x);
+  return Math.hypot(x, z - 34) - 18 - 0.8 * Math.sin(2 * a + 1.1) - 0.45 * Math.sin(3 * a + 4.0) - 0.25 * Math.sin(5 * a + 2.2);
+}
+
 /** Seeded tree positions: none on paths, by the house, or in the view from the house over the lake. */
 export function treeSpots(): TreeSpot[] {
   const rng = random(GROUNDS.seed);
   const out: TreeSpot[] = [];
   const blocked = (x: number, z: number, r: number): boolean =>
-    rectDistance(GROUNDS.clearing, x, z) < 6.5 || shoreDistance(x, z) < 5.2 || pathMask(x, z) > 0 || (Math.abs(x) < 13 && z > 0 && z < 17)
+    rectDistance(GROUNDS.clearing, x, z) < 6.5 || earlierShore(x, z) < 5.2 || (Math.abs(x) < 13 && z > 0 && z < 17)
     || out.some((t) => Math.hypot(t.x - x, t.z - z) < (r < 45 ? 2.8 : 3.6));
   for (let i = 0; i < 9000 && out.length < 1100; i++) {
     const r = 12 + 118 * Math.pow(rng(), 0.7);
@@ -45,8 +51,9 @@ export function treeSpots(): TreeSpot[] {
     const conifer = rng() < 0.35;
     out.push({ x, z, conifer, height: (conifer ? 9 : 7) + rng() * 5, ...speciesAt(x, z, conifer) });
   }
-  // The wood grew round the clearing; the house reaches a little farther now, and the trees in its way are gone.
-  return out.filter((t) => houseDistance(t.x, t.z) > 5.4);
+  // The house reaches a little farther now, and so does the lake: the trees in their way are gone, and those on the path. A few stand on the headland.
+  return [...out.filter((t) => houseDistance(t.x, t.z) > 5.4 && shoreDistance(t.x, t.z) > 1 && pathDistance(t.x, t.z) > GROUNDS.loop.halfWidth + 0.45),
+    ...GROUNDS.headlandTrees.map((t) => ({ ...t, ...speciesAt(t.x, t.z, t.conifer) }))];
 }
 
 /** The few wild cherries: broadleaf trees near the house or the shore, well apart. White in spring, like the others for the rest of the year. */

@@ -36,7 +36,7 @@ function addRamp(physics: PhysicsWorld, r: Ramp): void {
 
 /** Keeps the player out of the water, with a gap for the jetty, and on the jetty once there. */
 function addShoreGuards(physics: PhysicsWorld): void {
-  const steps = 96;
+  const steps = 150;
   const wall = (x0: number, z0: number, x1: number, z1: number, y: number): void => {
     const length = Math.hypot(x1 - x0, z1 - z0);
     physics.addBox({ x: (x0 + x1) / 2, y: y + GUARD_HEIGHT / 2, z: (z0 + z1) / 2 },
@@ -44,9 +44,9 @@ function addShoreGuards(physics: PhysicsWorld): void {
   };
   const y = GROUNDS.lake.waterY - 0.5;
   for (let i = 0; i < steps; i++) {
-    const a = shorePoint((i / steps) * Math.PI * 2, -SHORE_GUARD);
-    const b = shorePoint(((i + 1) / steps) * Math.PI * 2, -SHORE_GUARD);
-    const north = a[1] < GROUNDS.lake.center[1];
+    const a = shorePoint(i / steps, -SHORE_GUARD);
+    const b = shorePoint((i + 1) / steps, -SHORE_GUARD);
+    const north = a[1] < JETTY.z1;
     const x0 = Math.min(a[0], b[0]);
     const x1 = Math.max(a[0], b[0]);
     if (north && x1 > JETTY.x0 && x0 < JETTY.x1) {

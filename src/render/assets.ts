@@ -259,7 +259,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     if (n !== 'doors') mergeStatic(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror']));
   }
   // The ground's photos too, though Outdoors asks for them later: it would be black at first, also in the rooms' reflections.
-  for (const n of ['grass', 'meadow', 'forest-floor', 'pebbles']) for (const kind of ['color', 'normal'] as const) if (n !== 'meadow' || kind === 'color') surfaces.texture(n, kind, false);
+  surfaces.texture('woods-bed', 'normal', false);
+  for (const n of ['grass', 'meadow', 'forest-floor', 'pebbles']) for (const kind of ['color', 'normal'] as const) if ((n !== 'meadow' && n !== 'forest-floor') || kind === 'color') surfaces.texture(n, kind, false);
   for (const kind of ['color', 'normal'] as const) surfaces.texture('bark', kind);
   manager.itemEnd('setup');
   await settled;

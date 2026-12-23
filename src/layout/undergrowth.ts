@@ -1,4 +1,4 @@
-import { GROUNDS, JETTY, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
+import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
@@ -29,7 +29,8 @@ export function undergrowth(): PlantSpot[] {
     const z = PZ + (j + chance(i, j, 2) * 0.9) * step;
     const r = Math.hypot(x - PX, z - PZ);
     const d = shoreDistance(x, z);
-    if (r > 60 || d < 4.6) continue;
+    // On the far shores the bushes come down to the water; from the house the view stays open.
+    if (r > 60 || d < (z > 26 ? 1.7 : 4.6)) continue;
     const near = treeGap(x, z);
     const pick = chance(i, j, 3);
     const size = 0.7 + 0.7 * chance(i, j, 4);
@@ -45,19 +46,23 @@ export function undergrowth(): PlantSpot[] {
       else if (pick < 0.57) put('log', x, z, size, 1.8);
     }
   }
-  for (let i = 0; i < 260; i++) {
-    const a = chance(i, 1, 5) * Math.PI * 2;
-    // Stones along the waterline, gathered in places.
-    const crowd = 0.5 + 0.5 * Math.sin(a * 5 + 1.7);
-    if (chance(i, 2, 5) < crowd * 0.8) {
-      const [x, z] = shorePoint(a, -0.7 + 1.7 * chance(i, 3, 5));
-      put(`rock-${i % 3}` as PlantKind, x, z, 0.12 + 0.55 * chance(i, 4, 5) ** 3, 0.3);
+  for (let i = 0; i < 520; i++) {
+    const along = chance(i, 1, 5); const a = along * Math.PI * 2;
+    const [sx, sz] = shorePoint(along, 0);
+    const [pebbly, rocky] = [beach(sx, sz), headland(sx, sz)];
+    // Stones along the waterline: gathered in places on the beaches, boulders round the headland, hardly any where grass meets the water.
+    const crowd = pebbly * 0.5 * (0.5 + 0.5 * Math.sin(a * 9 + 1.7)) + 0.95 * rocky + 0.06;
+    if (chance(i, 2, 5) < crowd) {
+      const [x, z] = shorePoint(along, rocky > 0.3 ? -0.9 + 1.7 * chance(i, 3, 5) : -0.7 + 1.7 * chance(i, 3, 5));
+      put(`rock-${i % 3}` as PlantKind, x, z, 0.12 + 0.55 * chance(i, 4, 5) ** 3 + 1.5 * rocky * chance(i, 7, 5) ** 2, 0.3);
     }
-    // Reeds in the shallows on the far and side shores; the house keeps its open view.
-    if (i < 190 && Math.sin(a * 3 + 0.6) + 0.5 * Math.sin(a * 7) > 0.15) {
-      const [x, z] = shorePoint(a, -1.5 + 1.4 * chance(i, 5, 5));
+    // Reeds in the shallows along the grassy banks, in beds with gaps between; the house keeps its open view.
+    if (pebbly < 0.35 && rocky < 0.25 && Math.sin(a * 5 + 0.6) + 0.6 * Math.sin(a * 13 + 2) > -0.15) {
+      const [x, z] = shorePoint(along, -0.15 - 1.5 * chance(i, 5, 5) ** 1.3);
       if (z > 24 || Math.abs(x) > 14) put('reed', x, z, 0.7 + 0.45 * chance(i, 6, 5), 0.2);
     }
+    // A few single stones lie on the bottom.
+    if (i % 9 === 0) { const [x, z] = shorePoint(along, -1.3 - 3 * chance(i, 8, 5)); put(`rock-${i % 3}` as PlantKind, x, z, 0.16 + 0.3 * chance(i, 9, 5), 0.3); }
   }
   for (let i = 0; i < 1500; i++) {
     const x = PX - 40 + 80 * chance(i, 1, 6);
@@ -75,6 +80,22 @@ export function undergrowth(): PlantSpot[] {
     const patch = Math.sin(x * 0.37 + kind * 2.6 + 1) * Math.cos(z * 0.33 + kind * 1.9) + 0.35 * Math.sin((x + z) * 0.8);
     if (patch < 0.02 || shoreDistance(x, z) < 1 || Math.hypot(x - PX, z - PZ) > 41 || treeGap(x, z) < 1.2) continue;
     put(`flower-${kind}` as PlantKind, x, z, 0.75 + 0.55 * chance(i, 3, 7), 0.35, true);
+  }
+  return out;
+}
+
+export interface WeedSpot { x: number; z: number; /** Height in metres. */ tall: number; yaw: number }
+
+/** Tufts of waterweed on the bottom, in loose beds, never up to the surface. Most stand in the shallow arm. */
+export function waterweed(): WeedSpot[] {
+  const out: WeedSpot[] = [];
+  for (let i = 0; i < 2600; i++) {
+    const x = -24 + 50 * chance(i, 1, 8); const z = 15 + 41 * chance(i, 2, 8);
+    if (shoreDistance(x, z) > -1) continue;
+    const deep = WATER_Y - groundHeight(x, z);
+    const bed = Math.sin(x * 0.55 + 1.4) * Math.cos(z * 0.47 + 0.8) + 0.45 * Math.sin((x + z) * 0.9);
+    if (deep < 0.45 || deep > 2 || beach(x, z) > 0.5 || bed < 0.42 || chance(i, 3, 8) > 0.55) continue;
+    out.push({ x, z, tall: Math.min(0.75, deep * 0.72) * (0.55 + 0.45 * chance(i, 4, 8)), yaw: chance(i, 5, 8) * Math.PI * 2 });
   }
   return out;
 }

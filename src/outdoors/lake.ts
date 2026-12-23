@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { GROUNDS, WATER_Y, groundHeight, shoreRadius } from '../layout/grounds';
+import { GROUNDS, WATER_Y, groundHeight, shoreDistance } from '../layout/grounds';
 import { WEATHER } from '../weather/state';
 import { RINGS_GLSL } from '../weather/wet';
 import { withTwins } from '../render/twins';
@@ -9,23 +9,31 @@ import { FIELD, type OutdoorUniforms } from './shared';
 /** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
 export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THREE.Vector3, sun: THREE.Color, hide: () => THREE.Object3D[]): THREE.Mesh {
   const [cx, cz] = GROUNDS.lake.center;
-  const seg = 160; const rings = 40;
+  // Small squares over all the water and a strip of bank, so that any outline will do. The shader finds the edge by the depth.
+  const step = 0.4; const nx = Math.ceil(56 / step); const nz = Math.ceil(48 / step);
   const pos: number[] = []; const depth: number[] = []; const index: number[] = [];
-  for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) {
-    const a = (i / seg) * Math.PI * 2;
-    const r = (shoreRadius(a) + 1.2) * Math.sqrt(j / rings);
-    const x = Math.cos(a) * r; const z = Math.sin(a) * r;
-    // The mirror wants its plane in xy, facing +z.
-    pos.push(x, -z, 0);
-    depth.push(WATER_Y - groundHeight(cx + x, cz + z));
-    if (i < seg && j < rings) { const k = j * (seg + 1) + i; index.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
+  const known = new Map<number, number>();
+  const at = (i: number, j: number): [number, number] => [-28 + i * step, -23 + j * step];
+  const corner = (i: number, j: number): number => {
+    const key = j * (nx + 1) + i; let k = known.get(key);
+    if (k === undefined) {
+      known.set(key, k = depth.length);
+      const [x, z] = at(i, j);
+      // The mirror wants its plane in xy, facing +z.
+      pos.push(x, -z, 0); depth.push(WATER_Y - groundHeight(cx + x, cz + z));
+    }
+    return k;
+  };
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const [x, z] = at(i + 0.5, j + 0.5);
+    if (shoreDistance(cx + x, cz + z) > 0.6) continue;
+    const [a, b, c, d] = [corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)];
+    index.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('depth', new THREE.Float32BufferAttribute(depth, 1));
   g.setIndex(index);
-  // Seen from above the winding must face up.
-  if (new THREE.Triangle(...[0, seg + 1, seg + 2].map((k) => new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], 0)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]).getNormal(new THREE.Vector3()).z < 0) g.setIndex(index.map((_, i) => index[i - (i % 3) + (2 - (i % 3))]));
   g.computeVertexNormals();
 
   const shader = {
@@ -112,13 +120,13 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   water.renderOrder = 2;
   const mirror = water.onBeforeRender;
   // Drawing all that is mirrored costs a second view. The waves never let one see that it is a frame old, so it is done every other frame, and not in one that draws shadows anew.
-  const drawn = { at: new THREE.Vector3(1e9, 0, 0), gaze: new THREE.Vector3(), age: 0 }; const at = new THREE.Vector3(); const gaze = new THREE.Vector3();
+  const drawn = { at: new THREE.Vector3(1e9, 0, 0), gaze: new THREE.Vector3(), age: 0 }; const spot = new THREE.Vector3(); const gaze = new THREE.Vector3();
   water.onBeforeRender = function (...args) {
     const camera = args[2] as THREE.PerspectiveCamera;
-    at.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(gaze);
-    const jumped = at.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
+    spot.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(gaze);
+    const jumped = spot.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
     if (!jumped && ++drawn.age < (water.userData.busy ? 3 : 2)) return;
-    drawn.at.copy(at); drawn.gaze.copy(gaze); drawn.age = 0;
+    drawn.at.copy(spot); drawn.gaze.copy(gaze); drawn.age = 0;
     const hidden = hide().filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
     withTwins(args[1], () => mirror.apply(this, args));

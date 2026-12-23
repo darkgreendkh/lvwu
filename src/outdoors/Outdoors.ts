@@ -9,6 +9,7 @@ import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { Litter } from './litter';
 import { COVER, buildRidges, buildTerrain } from './terrain';
 import { Undergrowth } from './undergrowth';
+import { buildWaterweed } from './waterweed';
 import { NightSky, buildFireflies } from './nightsky';
 import { undergrowth } from '../layout/undergrowth';
 import { groundHeight } from '../layout/grounds';
@@ -34,6 +35,7 @@ export class Outdoors {
   readonly undergrowth: Undergrowth;
   readonly litter: Litter;
   readonly water: THREE.Mesh;
+  private readonly weed: THREE.Mesh;
   readonly night: NightSky;
   /** On warm clear nights; left out of the rooms' reflections. */
   readonly fireflies: THREE.Points;
@@ -47,12 +49,13 @@ export class Outdoors {
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
     this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
-    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, ...hideInWater()]);
+    this.weed = buildWaterweed(this.uniforms);
+    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, ...hideInWater()]);
     this.night = new NightSky(toSun, noise);
     // Where flowers and ferns grow.
     const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34).filter((_, i) => i % 7 === 0);
     this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
-    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.water);
+    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -88,6 +91,8 @@ export class Outdoors {
     const cover = GROUND_COVER[plants];
     if (cover) for (const k of ['color', 'normal'] as const) COVER[k].value = this.surfaces.texture(cover, k, false);
     this.undergrowth.plants = plants;
+    // Died back under the ice.
+    this.weed.visible = plants !== 'winter';
     this.forest.turn();
     this.grass.refresh();
   }

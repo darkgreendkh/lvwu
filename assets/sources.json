@@ -620,5 +620,19 @@
    "size": 3601680,
    "md5": "90bae07acc5c44fb63d0648e815b1869"
   }
+ ],
+ "sand_03": [
+  {
+   "file": "sand_03_diff_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sand_03/sand_03_diff_2k.jpg",
+   "size": 3353581,
+   "md5": "7732acef12dc23c8f7eda65f5cea0ab6"
+  },
+  {
+   "file": "sand_03_nor_gl_2k.jpg",
+   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sand_03/sand_03_nor_gl_2k.jpg",
+   "size": 3654915,
+   "md5": "c87f87cc0cdf6c88fdc227b119f8a77b"
+  }
  ]
 }

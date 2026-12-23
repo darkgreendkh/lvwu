@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import { GROUNDS, groundHeight, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
+import { GROUNDS, beach, groundHeight, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import { OUTER } from '../layout/house';
 import { groundCover } from '../outdoors/terrain';
 import { insideness, roomAt } from '../world/rooms';
@@ -14,7 +14,7 @@ export function surfaceAt(p: Vector3, rugs: readonly Rug[] = [], snowed = false)
   if (x > OUTER.x0 && x < OUTER.x1 && z > OUTER.z0 && z < OUTER.z1 && y > 0.2) return { surface: y > 2.9 && y < 4 && insideness(p) > 0.5 && roomAt(x, y, z) === 'bath' ? 'stone' : 'wood', soft };
   // Decks, steps, porch and jetty stand clear of the ground.
   if (GROUNDS.platforms.some((b) => x > b.min[0] - 0.1 && x < b.max[0] + 0.1 && z > b.min[2] - 0.1 && z < b.max[2] + 0.1 && y > b.max[1] - 0.12) && y > groundHeight(x, z) + 0.02) return { surface: 'wood', soft };
-  if (pathMask(x, z) > 0.45 || shoreDistance(x, z) < 1) return { surface: 'gravel', soft };
+  if (pathMask(x, z) > 0.45 || (shoreDistance(x, z) < 1 && beach(x, z) > 0.4)) return { surface: 'gravel', soft };
   return { surface: groundCover(x, z)[0] > 0.45 ? 'earth' : 'grass', soft };
 }
 

@@ -30,6 +30,7 @@
 | [oak_veneer_01](https://polyhaven.com/a/oak_veneer_01) | 表面照片 |
 | [poly_wool_herringbone](https://polyhaven.com/a/poly_wool_herringbone) | 表面照片 |
 | [rough_linen](https://polyhaven.com/a/rough_linen) | 表面照片 |
+| [sand_03](https://polyhaven.com/a/sand_03) | 表面照片（湖底） |
 | [shrub_01](https://polyhaven.com/a/shrub_01) | 叶片照片（只用贴图，未用模型） |
 | [snow_02](https://polyhaven.com/a/snow_02) | 表面照片（冬天，待用） |
 | [tree_small_02](https://polyhaven.com/a/tree_small_02) | 叶片照片（只用贴图，未用模型） |

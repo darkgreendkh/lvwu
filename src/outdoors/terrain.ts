@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { leafFall } from '../layout/litter';
-import { GROUNDS, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
+import { GROUNDS, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { SHELTER_GLSL, shelterUniforms } from '../weather/shelter';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
@@ -10,16 +10,18 @@ import { GROUND_LIGHT_GLSL, bindGround, withFarSun, type OutdoorUniforms } from 
 
 const [PX, PZ] = GROUNDS.play.center;
 
-/** x: woodland floor, y: gravel path, z: pebbly shore. The rest is grass. */
-export function groundCover(x: number, z: number): [number, number, number] {
+/** x: woodland floor, y: gravel path, z: pebbly shore, w: sand and silt, the bed of the lake. The rest is grass. */
+export function groundCover(x: number, z: number): [number, number, number, number] {
   const d = shoreDistance(x, z);
   const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z));
-  return [woods, pathMask(x, z), 1 - smoothstep(0.25, 1.5, d)];
+  // Pebbles lie on the beaches, a few between the headland's rocks, and stop just past the waterline.
+  const pebbles = Math.max(beach(x, z), 0.6 * headland(x, z)) * (1 - smoothstep(0.25, 1.5, d)) * smoothstep(-1.5, -0.7, d);
+  return [woods, pathMask(x, z), pebbles, 1 - smoothstep(-0.4, 0.2, d)];
 }
 
 function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = g.attributes.position as THREE.BufferAttribute;
-  const cover = new Float32Array(p.count * 3);
+  const cover = new Float32Array(p.count * 4);
   // How deep snow lies: less on the trodden path, none right at the house or in the water.
   const drift = new Float32Array(p.count);
   // How thick autumn leaves lie.
@@ -28,11 +30,11 @@ function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
     const x = p.getX(i); const z = p.getZ(i);
     p.setY(i, groundHeight(x, z) + p.getY(i));
     const c = groundCover(x, z);
-    cover.set(c, i * 3);
+    cover.set(c, i * 4);
     fallen[i] = Math.max(leafFall(x, z), 0.8 * c[0]);
     drift[i] = 0.075 * (1 - 0.8 * c[1]) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
   }
-  g.setAttribute('cover', new THREE.BufferAttribute(cover, 3));
+  g.setAttribute('cover', new THREE.BufferAttribute(cover, 4));
   g.setAttribute('drift', new THREE.BufferAttribute(drift, 1));
   g.setAttribute('fallen', new THREE.BufferAttribute(fallen, 1));
   g.computeVertexNormals();
@@ -46,24 +48,25 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
   const tex = (n: string, k: 'color' | 'normal'): { value: THREE.Texture } => ({ value: surfaces.texture(n, k, false) });
   const maps = {
     grassC: tex('grass', 'color'), meadowC: tex('meadow', 'color'), woodsC: tex('forest-floor', 'color'), stonesC: tex('pebbles', 'color'),
-    grassN: tex('grass', 'normal'), woodsN: tex('forest-floor', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, coverC: COVER.color, coverN: COVER.normal, ...shelterUniforms(), mist: WEATHER.mist, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
+    grassN: tex('grass', 'normal'), woodsBed: tex('woods-bed', 'normal'), stonesN: tex('pebbles', 'normal'), patches: { value: noise }, coverC: COVER.color, coverN: COVER.normal, ...shelterUniforms(), mist: WEATHER.mist, skyGlow: { value: new THREE.Vector3(-0.62, 0.45, 0.64).normalize() },
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, maps);
     bindGround(s, u);
     bindSeason(s);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 cover;\nattribute float drift;\nattribute float fallen;\nuniform float snow;\nvarying vec3 vCover;\nvarying float vFallen;\nvarying vec3 vAt;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 cover;\nattribute float drift;\nattribute float fallen;\nuniform float snow;\nvarying vec4 vCover;\nvarying float vFallen;\nvarying vec3 vAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCover = cover;\nvFallen = fallen;\nvAt = position;\ntransformed.y += drift * snow;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vCover; varying float vFallen; varying vec3 vAt;
-        uniform sampler2D grassC, meadowC, woodsC, stonesC, grassN, woodsN, stonesN, patches, coverC, coverN;
+        varying vec4 vCover; varying float vFallen; varying vec3 vAt;
+        uniform sampler2D grassC, meadowC, woodsC, stonesC, grassN, woodsBed, stonesN, patches, coverC, coverN;
         uniform float snow; uniform float mist; uniform vec3 skyGlow;
         ${LAWN_TONE_GLSL}
         ${SHELTER_GLSL}
         ${GROUND_LIGHT_GLSL}
-        vec4 blend4; // grass, woods, gravel, shore`)
+        vec4 blend4; // grass, woods, gravel, shore
+        float bed;`)
       .replace('#include <map_fragment>', `
         vec2 at = vAt.xz;
         vec3 big = texture2D(patches, at / 37.0).rgb;
@@ -71,7 +74,9 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         float gravel = smoothstep(0.35, 0.65, vCover.y + (fine - 0.5) * 0.55);
         float shore = smoothstep(0.3, 0.7, vCover.z + (fine - 0.5) * 0.5) * (1.0 - gravel);
         float woods = smoothstep(0.25, 0.75, vCover.x + (big.b - 0.5) * 0.9 + (fine - 0.5) * 0.4) * (1.0 - gravel) * (1.0 - shore);
-        blend4 = vec4(1.0 - gravel - shore - woods, woods, gravel, shore);
+        bed = smoothstep(0.3, 0.7, vCover.w + (fine - 0.5) * 0.5) * (1.0 - gravel) * (1.0 - shore);
+        woods *= 1.0 - bed;
+        blend4 = vec4(1.0 - gravel - shore - woods - bed, woods, gravel, shore);
         // Two scales of the same photo, turned, hide the repeat.
         vec2 turned = mat2(0.8, 0.6, -0.6, 0.8) * at;
         vec3 lawn = mix(texture2D(grassC, at / 2.0).rgb, texture2D(meadowC, turned / 5.3).rgb, smoothstep(0.35, 0.7, big.b));
@@ -83,15 +88,22 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         vec3 beach = texture2D(stonesC, turned / 1.7).rgb;
         float damp = 1.0 - smoothstep(${(GROUNDS.lake.waterY + 0.02).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y);
         beach *= mix(vec3(1.1, 1.03, 0.92), vec3(0.42, 0.44, 0.38), damp);
+        // The lake's bed: damp earth at the bank, fine sand in the shallows, darker and darker silt where it is deep.
+        float ripple = mix(texture2D(woodsBed, at / 2.4).b, texture2D(woodsBed, turned / 5.7).b, 0.45);
+        float under = ${GROUNDS.lake.waterY.toFixed(2)} - vAt.y;
+        vec3 sand = mix(vec3(0.185, 0.142, 0.084), vec3(0.262, 0.212, 0.134), smoothstep(0.0, 0.5, under + (big.b - 0.5) * 0.3));
+        sand = mix(vec3(0.075, 0.056, 0.034), sand, smoothstep(-0.05, 0.12, under + (fine - 0.5) * 0.1));
+        float silty = smoothstep(0.35, 2.0, under + (big.b - 0.5) * 1.1 + (fine - 0.5) * 0.9);
+        vec3 bottom = mix(sand, vec3(0.040, 0.040, 0.022), silty) * (0.1 + 1.8 * ripple);
         // Rain: everything darker, and shallow water standing on the path.
         float weathered = wet;
         float pool = weathered * blend4.z * 0.85 * smoothstep(0.54, 0.68, texture2D(patches, at / 2.7).b * 0.6 + fine * 0.4) * inField(vAt);
-        diffuseColor.rgb = lawn * blend4.x + leaf * blend4.y + path * blend4.z + beach * blend4.w;
+        diffuseColor.rgb = lawn * blend4.x + leaf * blend4.y + path * blend4.z + beach * blend4.w + bottom * bed;
         // Autumn: fallen leaves. Few of them show only as the brightest leaves of the photo; many hide the ground.
         float strewn = 0.0;
         if (autumn > 0.5 && vFallen > 0.01) {
           vec3 one = texture2D(coverC, at / 2.4).rgb; vec3 two = texture2D(coverC, turned / 3.7).rgb;
-          float lots = clamp(vFallen * (0.75 + 0.7 * (big.b * 0.5 + fine * 0.5)) * (1.0 - 0.6 * blend4.z - 0.4 * blend4.w), 0.0, 1.0);
+          float lots = clamp(vFallen * (0.75 + 0.7 * (big.b * 0.5 + fine * 0.5)) * (1.0 - 0.6 * blend4.z - 0.4 * blend4.w - 0.85 * bed), 0.0, 1.0);
           vec2 bright = vec2(one.r - 0.55 * one.b, two.r - 0.55 * two.b);
           float cut = mix(0.52, -0.06, pow(lots, 0.7));
           vec2 shows = smoothstep(cut, cut + 0.07, bright);
@@ -112,10 +124,10 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
           vec3 white = mix(texture2D(coverC, at / 2.6).rgb, texture2D(coverC, turned / 6.1).rgb, 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb * 0.75, mix(vec3(0.80, 0.815, 0.84), white, 0.8) * mix(0.62, 1.0, inField(vAt)), lies);
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, damp * blend4.w);\nroughnessFactor = mix(mix(roughnessFactor, 0.55, weathered * (blend4.z + blend4.w)), 0.06, pool);\nroughnessFactor = mix(roughnessFactor, 0.7, weathered * strewn);\nroughnessFactor = mix(roughnessFactor, 0.95, lies);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.4, damp * (blend4.w + 0.6 * bed));\nroughnessFactor = mix(mix(roughnessFactor, 0.55, weathered * (blend4.z + blend4.w)), 0.06, pool);\nroughnessFactor = mix(roughnessFactor, 0.7, weathered * strewn);\nroughnessFactor = mix(roughnessFactor, 0.95, lies);')
       .replace('#include <normal_fragment_maps>', `
-        vec3 nt = (texture2D(grassN, at / 2.0).rgb * blend4.x + texture2D(woodsN, at / 3.0).rgb * blend4.y
-          + texture2D(stonesN, at / 0.9).rgb * blend4.z + texture2D(stonesN, turned / 1.7).rgb * blend4.w) * 2.0 - 1.0;
+        vec3 nt = (texture2D(grassN, at / 2.0).rgb * blend4.x + vec3(texture2D(woodsBed, at / 3.0).rg, 1.0) * blend4.y
+          + texture2D(stonesN, at / 0.9).rgb * blend4.z + texture2D(stonesN, turned / 1.7).rgb * blend4.w + vec3(0.5, 0.5, 1.0) * bed) * 2.0 - 1.0;
         if (strewn > 0.01) nt = mix(nt, texture2D(coverN, at / 2.4).rgb * 2.0 - 1.0, strewn);
         normal = normalize(normal + (viewMatrix * vec4(nt.x, 0.0, -nt.y, 0.0)).xyz * 0.9 * (1.0 - pool));
         float relief = 1.0;

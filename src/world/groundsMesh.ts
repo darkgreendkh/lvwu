@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GROUNDS, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
+import { GROUNDS, SHORELINE, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint, smoothstep } from '../layout/grounds';
 import type { TreeSpot } from '../layout/trees';
 
 const [PX, PZ] = GROUNDS.play.center;
@@ -46,8 +46,9 @@ export function buildGround(): THREE.Group {
 }
 
 export function buildLake(): THREE.Mesh {
-  const [x, z] = GROUNDS.lake.center;
-  const g = new THREE.CircleGeometry(GROUNDS.lake.radius + 3, 64).rotateX(-Math.PI / 2).translate(x, WATER_Y, z);
+  // Drawn a little past the shoreline: the ground hides the rest.
+  const edge = SHORELINE.map((_, i) => new THREE.Vector2(...shorePoint(i / SHORELINE.length, 0.4)));
+  const g = new THREE.ShapeGeometry(new THREE.Shape(edge.map((p) => new THREE.Vector2(p.x, -p.y)))).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0);
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x86abb5, roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.86 }));
   mesh.receiveShadow = true;
   return mesh;

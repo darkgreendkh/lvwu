@@ -1,4 +1,4 @@
-import { GROUNDS, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, smoothstep } from './grounds';
+import { GROUNDS, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint, smoothstep } from './grounds';
 import { blossoming, chance, treeSpots, type TreeSpot } from './trees';
 
 const [PX, PZ] = GROUNDS.play.center;
@@ -87,11 +87,13 @@ export function leavesOnBoards(open: (p: { x: number; y: number; z: number }) =>
 export function afloat(petals: boolean): Fallen[] {
   const out: Fallen[] = [];
   for (let i = 0; i < 5200; i++) {
-    const a = chance(i, 1, 31) * Math.PI * 2; const r = GROUNDS.lake.radius + 1.5 - 5 * chance(i, 2, 31) ** 1.6;
-    const x = GROUNDS.lake.center[0] + Math.cos(a) * r; const z = GROUNDS.lake.center[1] + Math.sin(a) * r;
+    const along = chance(i, 1, 31); const off = -3.5 * chance(i, 2, 31) ** 1.6;
+    const [x, z] = shorePoint(along, off);
     const d = shoreDistance(x, z);
     if (d > -0.12 || onBoards(x, z, 0)) continue;
-    const thick = petals ? petalFall(x + (x - GROUNDS.lake.center[0]) * 0.22, z + (z - GROUNDS.lake.center[1]) * 0.22) : 0.22 * (0.5 + 0.5 * Math.sin(a * 9 + 2 * Math.sin(a * 4))) ** 2;
+    const a = along * Math.PI * 2;
+    // Petals drift out from the trees on the bank.
+    const thick = petals ? petalFall(...shorePoint(along, off + 4)) : 0.22 * (0.5 + 0.5 * Math.sin(a * 9 + 2 * Math.sin(a * 4))) ** 2;
     if (chance(i, 3, 31) > thick) continue;
     out.push({ x, y: WATER_Y + 0.004, z, yaw: chance(i, 4, 31) * 6.283, tilt: 0, scale: 0.6 + 0.5 * chance(i, 5, 31), kind: Math.floor(chance(i, 6, 31) * (petals ? 3 : 4)) });
   }

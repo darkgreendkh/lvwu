@@ -31,8 +31,8 @@ function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; gro
     const inHouse = rectDistance(HOUSE, x, z) < 0.1 || PLATFORMS.some((p) => rectDistance(p, x, z) < 0.1);
     const onJetty = x > 2 && x < 4 && z > 13.3;
     let thick = (1 - smoothstep(0.1, 0.6, path)) * (1 - smoothstep(0.15, 0.7, shore)) * (1 - 0.8 * woods);
-    if (inHouse || onJetty || shoreDistance(x, z) < 0.3) thick = 0;
-    // Mown round the house, taller toward the woods and along the shore.
+    if (inHouse || onJetty || shoreDistance(x, z) < -0.2) thick = 0;
+    // Mown round the house, taller toward the woods and along the shore, where it hangs over the water.
     const tall = 0.32 + 0.35 * smoothstep(4, 14, houseDistance(x, z)) + 0.3 * smoothstep(3.2, 1.0, shoreDistance(x, z)) * (1 - path);
     cover.set([thick * 255, Math.min(1, tall) * 255, 0, 255], (j * MAP + i) * 4);
     height[j * MAP + i] = groundHeight(x, z);

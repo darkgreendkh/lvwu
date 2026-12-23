@@ -11,6 +11,7 @@ const BLOOM: Record<string, [strength: number, radius: number]> = { lantern: [1,
 export class Halos {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly levels = new THREE.Vector3();
+  private readonly strength = { value: 1 };
 
   constructor() {
     const all = OUTDOOR_LIGHTS.flatMap((g, i) => g.fixtures.flatMap((f) => bulbsOf(f, groundHeight).map((at) => ({ at, i, bloom: BLOOM[f.type] }))));
@@ -18,9 +19,9 @@ export class Halos {
     g.setAttribute('kind', new THREE.InstancedBufferAttribute(Float32Array.from(all.flatMap(({ i, bloom }) => [i, ...bloom])), 3));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { levels: { value: this.levels }, mist: WEATHER.mist },
+      uniforms: { levels: { value: this.levels }, mist: WEATHER.mist, strength: this.strength },
       vertexShader: /* glsl */`
-        attribute vec3 kind; uniform vec3 levels; uniform float mist; varying vec2 vAt; varying float vGlow;
+        attribute vec3 kind; uniform vec3 levels; uniform float mist; uniform float strength; varying vec2 vAt; varying float vGlow;
         void main() {
           vAt = position.xy;
           float level = kind.x < 0.5 ? levels.x : kind.x < 1.5 ? levels.y : levels.z;
@@ -29,7 +30,7 @@ export class Halos {
           // In front of the lamp's own frame.
           v.xyz *= max(0.0, far - 0.12) / far;
           v.xy += position.xy * kind.z * (1.0 + 1.1 * wet) * (0.8 + 0.02 * min(far, 40.0));
-          vGlow = level * kind.y * (1.0 + 0.7 * wet) * exp(-mist * far) * smoothstep(0.25, 1.2, far);
+          vGlow = strength * level * kind.y * (1.0 + 0.7 * wet) * exp(-mist * far) * smoothstep(0.25, 1.2, far);
           gl_Position = vGlow > 0.001 ? projectionMatrix * v : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */`
@@ -49,9 +50,10 @@ export class Halos {
     this.mesh.visible = false;
   }
 
-  /** 0..1 for porch, garden and roof. By day (`night` false) lamps have no halo. */
-  show(night: boolean, porch: number, garden: number, roof: number): void {
+  /** 0..1 for porch, garden and roof. By day (`strength` 0) lamps have no halo; at dusk eyes are less open than at night, so it takes more. */
+  show(strength: number, porch: number, garden: number, roof: number): void {
+    this.strength.value = strength;
     this.levels.set(porch, garden, roof);
-    this.mesh.visible = night && porch + garden + roof > 0;
+    this.mesh.visible = strength > 0 && porch + garden + roof > 0;
   }
 }

@@ -1,7 +1,10 @@
 import { FIRST, isMade, isSeason, isTime, isWeather, type Pick as ScenePick } from './scenes';
 
 export type Quality = 'high' | 'medium';
-export interface Settings extends ScenePick { quality: Quality; volume: number }
+export interface Settings extends ScenePick { quality: Quality; volume: number; /** Mouse, next to the usual speed. */ look: number; /** Degrees seen from top to bottom. */ fov: number }
+/** Least, most and step of what the sliders on the pause page set. */
+export const RANGES = { volume: [0, 1, 0.05], look: [0.3, 2.5, 0.1], fov: [50, 85, 1] } as const;
+export type Slider = keyof typeof RANGES;
 
 const KEY = 'lvwu.settings';
 
@@ -16,11 +19,11 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const local = (): Store => localStorage;
 
 export function loadSettings(store: () => Store = local): Settings {
-  const s: Settings = { quality: 'high', volume: 0.8, ...FIRST };
+  const s: Settings = { quality: 'high', volume: 0.8, look: 1, fov: 65, ...FIRST };
   try {
     const saved = JSON.parse(store().getItem(KEY) ?? '{}') as Partial<Settings> | null;
     if (saved?.quality === 'high' || saved?.quality === 'medium') s.quality = saved.quality;
-    if (typeof saved?.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) s.volume = saved.volume;
+    for (const k of Object.keys(RANGES) as Slider[]) { const v = saved?.[k]; if (typeof v === 'number' && v >= RANGES[k][0] && v <= RANGES[k][1]) s[k] = v; }
     if (isSeason(saved?.season) && isWeather(saved?.weather) && isMade(saved.season, saved.weather)) { s.season = saved.season; s.weather = saved.weather; if (isTime(saved.time) && isMade(saved.season, saved.weather, saved.time)) s.time = saved.time; }
   } catch { /* unreadable: start afresh */ }
   return s;

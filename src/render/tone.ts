@@ -32,18 +32,32 @@ export function installToneMapping(renderer: THREE.WebGLRenderer): void {
 }
 
 /** Eyes get used to a dim room and to the bright day in its window at the same time; one exposure for the whole picture cannot.
- *  So everything beyond the walls has its own. x: here, y: beyond the walls, next to x; zw: picture size in pixels, w negative at night. */
+ *  So everything beyond the walls has its own. x: here, y: beyond the walls, next to x; zw: picture size in pixels, z negative on misty mornings, w negative at night. */
 const EXPOSURE_GLSL = /* glsl */`
 uniform vec4 toneMappingExposure;
 uniform mat4 projectionMatrix;
+// Where in the world this pixel lies.
+vec3 placeHere() {
+  vec2 at = gl_FragCoord.xy / abs(toneMappingExposure.zw) * 2.0 - 1.0;
+  vec3 ray = vec3((at + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
+  return ray / gl_FragCoord.w * mat3(viewMatrix) + cameraPosition;
+}
+// Morning mist: a thin layer that lies on the lake (at -1 m) and thins out upward, golden toward the low sun (azimuth 116 in layout/scenes.json).
+vec3 lowMist(vec3 seen) {
+  vec3 p = placeHere(); vec3 way = p - cameraPosition; float far = length(way);
+  float a = max(cameraPosition.y + 1.0, 0.0) / 1.7; float b = max(p.y + 1.0, 0.0) / 1.7;
+  float mean = abs(b - a) < 0.01 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a);
+  float drifts = 1.0 + 0.45 * sin(p.x * 0.11 + 1.7 * sin(p.z * 0.07)) * sin(p.z * 0.09 + 1.3);
+  float thick = min(0.72, 1.0 - exp(-0.05 * drifts * mean * max(0.0, far - 12.0)));
+  float sunward = smoothstep(0.1, 1.0, dot(normalize(way.xz + 1e-5), vec2(0.899, 0.438)));
+  return mix(seen, mix(vec3(0.62, 0.67, 0.74), vec3(0.90, 0.78, 0.63), sunward), thick);
+}
 float exposureHere() {
   if (toneMappingExposure.y == 1.0) return toneMappingExposure.x;
   float beyond = 1.0;
   // The sky is drawn at the very back.
   if (gl_FragCoord.z < 0.999999) {
-    vec2 at = gl_FragCoord.xy / abs(toneMappingExposure.zw) * 2.0 - 1.0;
-    vec3 ray = vec3((at + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
-    vec3 p = ray / gl_FragCoord.w * mat3(viewMatrix) + cameraPosition;
+    vec3 p = placeHere();
     float out_ = ${beside(OUTER)};
     // On the roof only the stair hut is indoors.
     if (p.y > 6.2) out_ = ${beside(HUT)};
@@ -56,11 +70,11 @@ const size = new THREE.Vector2();
 const exposure = new THREE.Vector4();
 
 /** Sets both exposures for the next picture on the canvas. */
-export function expose(renderer: THREE.WebGLRenderer, here: number, beyond: number, night = false): void {
+export function expose(renderer: THREE.WebGLRenderer, here: number, beyond: number, night = false, mist = false): void {
   // The plain grey model keeps three's own tone curve.
   if (renderer.toneMapping !== THREE.CustomToneMapping) { renderer.toneMappingExposure = here; return; }
   renderer.getDrawingBufferSize(size);
-  exposure.set(here, Math.abs(beyond / here - 1) < 1e-3 ? 1 : beyond / here, size.x, night ? -size.y : size.y);
+  exposure.set(here, Math.abs(beyond / here - 1) < 1e-3 ? 1 : beyond / here, mist ? -size.x : size.x, night ? -size.y : size.y);
   // three hands the value to the shader as it is; the shader above takes four numbers.
   renderer.toneMappingExposure = exposure as unknown as number;
 }
@@ -77,5 +91,8 @@ export function installSkyFog(): void {
       // Falling water thickens evenly with distance, sooner than haze does.
       if (fogDensity < 0.0) fogFactor = 1.0 - exp(fogDensity * vFogDepth);
     #endif
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);`);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);
+    #if defined( TONE_MAPPING ) && defined( FOG_EXP2 )
+      if (toneMappingExposure.z < 0.0) gl_FragColor.rgb = lowMist(gl_FragColor.rgb);
+    #endif`);
 }

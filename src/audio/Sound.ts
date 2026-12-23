@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { ECHOES, clap } from './echo';
 import { glide, rampTo } from './ramp';
-import type { Levels, Surface } from './soundscape';
+import type { RoomId } from '../world/rooms';
+import { HEARTH, type Levels, type Surface } from './soundscape';
 
 const POOLS = {
   wood: ['steps/wood-1', 'steps/wood-2', 'steps/wood-3', 'steps/wood-4'],
@@ -53,6 +55,9 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private outside!: BiquadFilterNode;
+  /** Whatever sounds inside the house also goes in here, and comes back from the walls of the room one stands in. */
+  private walls!: GainNode;
+  private readonly rooms = new Map<RoomId, GainNode>();
   private readonly loops = new Map<keyof typeof LOOPS, GainNode>();
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly files = new Map<string, Promise<ArrayBuffer | null>>();
@@ -86,9 +91,21 @@ export class Sound {
     this.master.connect(rumble).connect(limiter).connect(ctx.destination);
     this.outside = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_AIR, Q: 0.3 });
     this.outside.connect(this.master);
+    this.walls = new GainNode(ctx);
+    for (const [id, echo] of Object.entries(ECHOES) as [RoomId, (typeof ECHOES)[RoomId]][]) {
+      const buffer = new AudioBuffer({ numberOfChannels: 2, length: Math.ceil(ctx.sampleRate * echo.seconds * 1.1), sampleRate: ctx.sampleRate });
+      clap(ctx.sampleRate, echo).forEach((side, i) => buffer.copyToChannel(side as Float32Array<ArrayBuffer>, i));
+      const heard = new GainNode(ctx, { gain: 0 });
+      this.walls.connect(new ConvolverNode(ctx, { buffer, disableNormalization: true })).connect(heard).connect(this.master);
+      this.rooms.set(id, heard);
+    }
     for (const key of Object.keys(LOOPS) as (keyof typeof LOOPS)[]) {
       const gain = new GainNode(ctx, { gain: 0 });
-      gain.connect(INDOORS.has(key) ? this.master : this.outside);
+      if (key === 'fire') {
+        // From where the hearth is; how loud it is there, `levelsAt` has already reckoned.
+        const hearth = new PannerNode(ctx, { panningModel: 'HRTF', rolloffFactor: 0, positionX: HEARTH.x, positionY: HEARTH.y, positionZ: HEARTH.z });
+        gain.connect(hearth); hearth.connect(this.master); hearth.connect(this.walls);
+      } else gain.connect(INDOORS.has(key) ? this.master : this.outside);
       this.loops.set(key, gain);
     }
     this.nextCall = ctx.currentTime + 3;
@@ -133,13 +150,14 @@ export class Sound {
     rampTo(this.master.gain, this.hidden ? 0 : MASTER * this.volume ** 2 * (this.paused ? PAUSED : 1), seconds, this.ctx.currentTime);
   }
 
-  /** Follows the player. `camera` is where the ears are. */
-  update(levels: Levels, camera: THREE.Camera): void {
+  /** Follows the player. `camera` is where the ears are; `room`: whose walls answer, none out of doors. */
+  update(levels: Levels, camera: THREE.Camera, room: RoomId | null = null): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     for (const [key, gain] of this.loops) glide(gain.gain, LOOP_GAIN[key] * levels[key], now, 0.25);
     glide(this.outside.frequency, MUFFLED * (OPEN_AIR / MUFFLED) ** THREE.MathUtils.clamp((levels.outside - 0.1) / 0.9, 0, 1), now, 0.25);
+    for (const [id, heard] of this.rooms) glide(heard.gain, id === room ? ECHOES[id].wet : 0, now, 0.18);
     this.birds = levels.birds;
     this.singers = levels.singers;
     this.crickets = levels.crickets; this.frogs = levels.frogs;
@@ -150,14 +168,14 @@ export class Sound {
     l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10];
     l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6];
     if (this.paused || now < this.nextCall) return;
-    this.nextCall = now + (CALLS[0] + Math.random() * (CALLS[1] - CALLS[0])) * (1 + 2 * (1 - this.singers));
+    this.nextCall = now + (CALLS[0] + Math.random() * (CALLS[1] - CALLS[0])) * Math.max(0.4, 1 + 2 * (1 - this.singers));
     this.call();
   }
 
   /** One bird somewhere in the trees around; at night a cricket in the grass or a frog by the lake, if there are any. */
   private call(): void {
     const { crickets, frogs } = this;
-    if (crickets + frogs > 0) {
+    if (Math.random() * (crickets + frogs + this.birds) < crickets + frogs) {
       const frog = Math.random() * (crickets + frogs) < frogs; const a = Math.random() * Math.PI * 2; const r = 6 + Math.random() * 16;
       // The lake lies to the south.
       const at = frog ? new THREE.Vector3(this.ear.x + (Math.random() - 0.5) * 24, 0, Math.max(this.ear.z + 4, 18 + Math.random() * 8)) : new THREE.Vector3(this.ear.x + Math.cos(a) * r, 0, this.ear.z + Math.sin(a) * r);
@@ -188,10 +206,17 @@ export class Sound {
     const gain = new GainNode(ctx, { gain: CUE_GAIN[cue] * (o.gain ?? 1) * (0.88 + Math.random() * 0.24) });
     const chain: AudioNode[] = [src, gain];
     if (o.dull) chain.push(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: o.dull }));
-    if (o.at) chain.push(new PannerNode(ctx, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: o.outdoors ? 12 : 1.5, rolloffFactor: 1, positionX: o.at.x, positionY: o.at.y, positionZ: o.at.z }));
+    if (o.at) {
+      // Air takes the high notes first.
+      const far = this.ear.distanceTo(o.at as THREE.Vector3);
+      if (far > 8) chain.push(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_AIR / (1 + far / 22), Q: 0.3 }));
+    }
+    if (o.at) chain.push(new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: o.outdoors ? 12 : 1.5, rolloffFactor: 1, positionX: o.at.x, positionY: o.at.y, positionZ: o.at.z }));
     chain.push(o.outdoors ? this.outside : this.master);
     chain.reduce((a, b) => a.connect(b));
-    src.onended = () => chain[chain.length - 2].disconnect();
+    const last = chain[chain.length - 2];
+    if (!o.outdoors) last.connect(this.walls);
+    src.onended = () => last.disconnect();
     src.start();
   }
 

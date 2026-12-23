@@ -20,6 +20,7 @@ import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season, type Time, type Weather } from './scenes';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
+import { insideness, roomAt } from './world/rooms';
 
 const rad = THREE.MathUtils.degToRad;
 
@@ -45,14 +46,17 @@ async function start(): Promise<void> {
   const sharpness = (): number => Math.min(devicePixelRatio, QUALITY[settings.quality].pixelRatio) * pace.share;
   renderer.setPixelRatio(sharpness());
 
-  const camera = new THREE.PerspectiveCamera(PLAYER.fovDeg, 1, 0.05, 1200);
+  const camera = new THREE.PerspectiveCamera(viewId ? PLAYER.fovDeg : settings.fov, 1, 0.05, 1200);
   const physics = new PhysicsWorld();
   const player = new PlayerController(camera);
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
   const input = new Input(canvas);
+  input.sensitivity = settings.look;
   const sound = new Sound(settings.volume);
   const hud = new Hud(() => { sound.unlock(); input.requestLock(); }, settings, now, (what) => {
     if (what === 'volume') sound.setVolume(settings.volume);
+    else if (what === 'look') input.sensitivity = settings.look;
+    else if (what === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
     else if (what === 'season') { void change(); return; }
     else { renderer.setPixelRatio(sharpness()); world.setQuality(settings.quality); }
     saveSettings(settings);
@@ -202,11 +206,11 @@ async function start(): Promise<void> {
       world.update(dt, player.position, camera);
       physics.step(dt);
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
     }
-    expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night);
+    expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
     renderer.render(world.scene, shot);
   };

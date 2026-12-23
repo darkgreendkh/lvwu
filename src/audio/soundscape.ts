@@ -39,8 +39,8 @@ export interface Levels {
 }
 
 /** What the scene adds: `rain`, settled `snow` and `fire`, each 0..1. */
-export interface Airs { rain: number; snow: number; fire: number; /** 1: the terrace cloth is right overhead, and rain drums on it. */ cloth?: number; /** Birds sleep. */ night?: boolean; crickets?: number; frogs?: number }
-const HEARTH = { x: -5.2, y: 1, z: 0.3 };
+export interface Airs { rain: number; snow: number; fire: number; /** 1: the terrace cloth is right overhead, and rain drums on it. */ cloth?: number; /** Birds sleep. */ night?: boolean; /** Birds sing their fill. */ dawn?: boolean; crickets?: number; frogs?: number }
+export const HEARTH = { x: -5.2, y: 1, z: 0.3 };
 
 /** What passes through shut windows and walls. */
 const THROUGH = 0.1;
@@ -61,7 +61,7 @@ export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { r
     birds: outside * (1 - 0.92 * airs.rain) * (1 - 0.7 * airs.snow) * (airs.night ? 0 : 1),
     crickets: outside * (airs.crickets ?? 0),
     frogs: outside * (airs.frogs ?? 0),
-    singers: 1 - airs.snow,
+    singers: (1 - airs.snow) * (airs.dawn ? 1.3 : 1),
     rain: outside * airs.rain,
     // Loudest right under the roof.
     rainIndoors: airs.rain * Math.max(inside * (0.7 + 0.3 * smoothstep(2.5, 3.3, p.y)), 0.65 * (airs.cloth ?? 0)),

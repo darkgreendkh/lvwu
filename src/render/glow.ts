@@ -58,8 +58,8 @@ export class GlowMixer {
     return t;
   }
 
-  /** Paints every part anew. `level`: how strongly each lamp burns. `base` holds the scene's own light, KEEP times as strong as it is. */
-  paint(maps: GlowMaps, base: Partial<Record<GlowPart, THREE.Texture>>, level: (id: GlowSource) => number): void {
+  /** Paints every part anew. `level`: how strongly each lamp burns. `base` holds the scene's own light, `keep` times as strong as it is (KEEP at night, 1 at dusk). */
+  paint(maps: GlowMaps, base: Partial<Record<GlowPart, THREE.Texture>>, level: (id: GlowSource) => number, keep = KEEP): void {
     const { renderer, material: { uniforms: u } } = this;
     GLOW.forEach((ids, i) => (u.power.value as THREE.Vector3[])[i].fromArray(ids.map((id) => (id === 'fire' ? 0 : level(id)))));
     u.fire.value = level('fire');
@@ -69,7 +69,7 @@ export class GlowMixer {
       if (!from || !glow || !to) continue;
       u.base.value = from; u.glow.value = glow;
       // Light maps keep the scale they were stored in; the ground's light is read as it is.
-      (u.scale.value as THREE.Vector2).set(1 / KEEP, part === 'ground' ? 1 : KEEP);
+      (u.scale.value as THREE.Vector2).set(1 / keep, part === 'ground' ? 1 : keep);
       renderer.setRenderTarget(to);
       renderer.render(this.scene, this.camera);
     }

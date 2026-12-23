@@ -10,6 +10,8 @@ export class Input {
   /** Where the browser refuses pointer lock (embedded views): look by dragging, leave with Esc. */
   private dragging = false;
   private interactPending = false;
+  /** How far the view turns with the mouse, next to the usual. */
+  sensitivity = 1;
   private lockCallbacks: Array<(locked: boolean) => void> = [];
 
   constructor(
@@ -47,15 +49,16 @@ export class Input {
 
   moveInput(): MoveInput {
     const k = this.keys;
+    const held = (a: string, b: string): number => (k.has(a) || k.has(b) ? 1 : 0);
     return {
-      forward: (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0),
-      right: (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0),
+      forward: held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown'),
+      right: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
       run: k.has('ShiftLeft') || k.has('ShiftRight'),
     };
   }
 
   consumeMouseDelta(): { dx: number; dy: number } {
-    const d = { dx: this.dx, dy: this.dy };
+    const d = { dx: this.dx * this.sensitivity, dy: this.dy * this.sensitivity };
     this.dx = 0;
     this.dy = 0;
     return d;
@@ -102,6 +105,8 @@ export class Input {
       for (const cb of this.lockCallbacks) cb(false);
       return;
     }
+    // Arrow keys walk here; they must not move a slider left in focus on the pause page.
+    if (this.active && e.code.startsWith('Arrow')) e.preventDefault();
     this.keys.add(e.code);
     if (e.code === 'KeyE' && !e.repeat) this.interactPending = true;
   };

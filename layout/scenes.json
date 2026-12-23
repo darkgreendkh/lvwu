@@ -116,12 +116,12 @@
     "sun": { "azimuthDeg": 240, "elevationDeg": 9.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
     "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
     "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
-    "plants": "summer", "wet": 0, "snow": 0, "fall": null, "fire": false
+    "plants": "summer", "lamps": true, "wet": 0, "snow": 0, "fall": null, "fire": false
   },
   "summer-clear-dawn": {
     "sky": "summer-clear-dawn", "photo": "kloofendal_48d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 80, "amount": 0.6}, "below": [0.0163, 0.0175, 0.01],
     "sun": { "azimuthDeg": 116, "elevationDeg": 12.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
-    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": true },
     "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
     "plants": "summer", "wet": 0, "snow": 0, "fall": null, "fire": false
   },
@@ -130,12 +130,12 @@
     "sun": { "azimuthDeg": 240, "elevationDeg": 8.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
     "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
     "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
-    "plants": "autumn", "wet": 0, "snow": 0, "fall": null, "fire": true
+    "plants": "autumn", "lamps": true, "wet": 0, "snow": 0, "fall": null, "fire": true
   },
   "autumn-clear-dawn": {
     "sky": "autumn-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 20, "amount": 0.6}, "below": [0.0213, 0.015, 0.0088],
     "sun": { "azimuthDeg": 116, "elevationDeg": 11.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
-    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": true },
     "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
     "plants": "autumn", "wet": 0, "snow": 0, "fall": null, "fire": false
   },
@@ -144,12 +144,12 @@
     "sun": { "azimuthDeg": 240, "elevationDeg": 7.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
     "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
     "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
-    "plants": "winter", "wet": 0, "snow": 1, "fall": null, "fire": true
+    "plants": "winter", "lamps": true, "wet": 0, "snow": 1, "fall": null, "fire": true
   },
   "winter-clear-dawn": {
     "sky": "winter-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 250, "amount": 0.35}, "below": [0.0688, 0.0625, 0.0725],
     "sun": { "azimuthDeg": 116, "elevationDeg": 10.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
-    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": true },
     "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
     "plants": "winter", "wet": 0, "snow": 1, "fall": null, "fire": true
   },
@@ -158,12 +158,12 @@
     "sun": { "azimuthDeg": 240, "elevationDeg": 9.5, "color": [1, 0.52, 0.24], "intensity": 2.0 },
     "fog": { "color": [0.36, 0.27, 0.27], "density": 0.0016 },
     "exposure": { "outside": 2.5, "rooms": 2.2, "doors": 0.3 },
-    "plants": "spring", "wet": 0, "snow": 0, "fall": null, "fire": false
+    "plants": "spring", "lamps": true, "wet": 0, "snow": 0, "fall": null, "fire": false
   },
   "spring-clear-dawn": {
     "sky": "spring-clear-dawn", "photo": "kloofendal_38d_partly_cloudy_puresky", "air": {"sunAt": 5, "dust": 0.9, "ozone": 1.2, "light": 0.13}, "clouds": {"turn": 120, "amount": 0.6}, "below": [0.0163, 0.02, 0.01],
     "sun": { "azimuthDeg": 116, "elevationDeg": 12.0, "color": [1, 0.72, 0.47], "intensity": 2.6 },
-    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": 0.02 },
+    "fog": { "color": [0.42, 0.44, 0.5], "density": 0.0022, "low": true },
     "exposure": { "outside": 2.2, "rooms": 2.0, "doors": 0.35 },
     "plants": "spring", "wet": 0, "snow": 0, "fall": null, "fire": false
   }

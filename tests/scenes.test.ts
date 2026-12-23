@@ -5,9 +5,10 @@ import { paneEdges } from '../src/weather/Panes';
 import { SQUARE, isOpen, withoutNarrow } from '../src/weather/shelter';
 
 describe('seasons and weather', () => {
-  it('make sixteen scenes by day and night, with snow in place of winter rain', () => {
-    const ids = (Object.keys(SEASONS) as Season[]).flatMap((s) => (['day', 'night'] as const).flatMap((t) => [sceneId(s, 'clear', t), sceneId(s, 'wet', t)]));
-    expect(new Set(ids).size).toBe(16);
+  it('make sixteen scenes by day and night and eight at dawn and dusk, with snow in place of winter rain', () => {
+    const ids = (Object.keys(SEASONS) as Season[]).flatMap((s) => (['day', 'night'] as const).flatMap((t) => [sceneId(s, 'clear', t), sceneId(s, 'wet', t)])).concat((Object.keys(SEASONS) as Season[]).flatMap((s) => [sceneId(s, 'clear', 'dawn'), sceneId(s, 'clear', 'dusk')]));
+    expect(new Set(ids).size).toBe(24);
+    expect(sceneName('autumn', 'clear', 'dusk')).toBe('秋天的黄昏'); expect(isMade('autumn', 'wet', 'dusk')).toBe(false);
     expect(sceneId('winter', 'wet')).toBe('winter-snow');
     expect(sceneId('autumn', 'wet')).toBe('autumn-rain');
     expect(weatherName('winter', 'wet')).toBe('雪');
@@ -29,6 +30,19 @@ describe('seasons and weather', () => {
       for (const k of ['plants', 'wet', 'snow', 'fall', 'drops'] as const) expect(s[k], `${id} ${k}`).toEqual(day[k]);
       expect(s.sun.intensity, id).toBeLessThan(0.5);
       expect(Math.max(...s.fog.color), id).toBeLessThan(0.1);
+    }
+  });
+
+  it('have a low sun at dawn and dusk, in the east and in the west, with lamps lit in the evening only', () => {
+    for (const [id, s] of Object.entries(SCENES)) {
+      const [season] = id.split('-') as [Season]; const dusk = id.endsWith('-dusk'); const dawn = id.endsWith('-dawn');
+      expect(!!s.lamps, id).toBe(dusk); expect(!!s.fog.low, id).toBe(dawn);
+      if (!dusk && !dawn) continue;
+      const day = SCENES[sceneId(season, 'clear')]!;
+      for (const k of ['plants', 'wet', 'snow', 'fall'] as const) expect(s[k], `${id} ${k}`).toEqual(day[k]);
+      expect(s.sun.elevationDeg, id).toBeLessThan(16); expect(s.sun.azimuthDeg > 180, id).toBe(dusk);
+      expect(s.sun.color[0] / s.sun.color[2], id).toBeGreaterThan(day.sun.color[0] / day.sun.color[2]);
+      expect(s.sun.intensity, id).toBeLessThan(day.sun.intensity);
     }
   });
 

@@ -20,7 +20,7 @@ describe('the scenes', () => {
 
   it('keep the sun in the same quarter, lower in spring and lower still in autumn', () => {
     const at = (id: keyof typeof SCENES): number => SCENES[id]!.sun.elevationDeg;
-    for (const night of [false, true]) expect(new Set(Object.values(SCENES).filter((s) => !!s.night === night).map((s) => s.sun.azimuthDeg)).size).toBe(1);
+    for (const night of [false, true]) expect(new Set(Object.entries(SCENES).filter(([id, s]) => !!s.night === night && !/-(dawn|dusk)$/.test(id)).map(([, s]) => s.sun.azimuthDeg)).size).toBe(1);
     expect(at('summer-clear')).toBeGreaterThan(at('spring-clear'));
     expect(at('spring-clear')).toBeGreaterThan(at('autumn-clear'));
     expect(at('autumn-clear')).toBeGreaterThan(at('winter-clear'));

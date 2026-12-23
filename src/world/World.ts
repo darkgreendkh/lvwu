@@ -24,7 +24,7 @@ import { buildMirror } from '../render/mirror';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { EYES_AT, PANE } from '../render/surfaces';
-import { KEEP, SCENES, type SceneSpec } from '../scenes';
+import { KEEP, SCENES, lamplit, type SceneSpec } from '../scenes';
 import { QUALITY, type Quality } from '../settings';
 import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
@@ -40,6 +40,8 @@ import { ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, g
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
 const OUT_THERE = 1.6;
+/** At dusk eyes are far less open than at night, yet lamps already look lit: so much more of them shows. */
+const AT_DUSK = 3.2;
 /** Light in a room that looks neither bright nor dark, times how wide the eyes are open. */
 const EVEN = 2.2;
 const HORIZON = 0xdfe9ee;
@@ -260,7 +262,7 @@ export class World {
     outdoors.uniforms.groundLight.value = glow ? mixer.target('ground', next.groundLight) : next.groundLight;
     if (next.snow && next.snowLight && glow) {
       const map = mixer.target('snow', next.snowLight);
-      next.snow.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) { m.lightMap = map; m.lightMapIntensity = Math.PI / KEEP; } });
+      next.snow.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) { m.lightMap = map; m.lightMapIntensity = night ? Math.PI / KEEP : Math.PI; } });
     }
     WEATHER.day.value = night ? 0.012 : 1;
     outdoors.night.show(night && !spec.fall ? next.sky : null);
@@ -278,7 +280,7 @@ export class World {
     WEATHER.mist.value = lit ? 0 : spec.fog.density;
     WEATHER.doors.value = spec.exposure.doors;
     this.fire.set(spec.fire);
-    this.circuits.turn(night);
+    this.circuits.turn(lamplit(spec));
     this.circuits.stale = true;
     this.paintLamps();
     this.awning.settle();
@@ -313,14 +315,15 @@ export class World {
     const fire = Math.round(this.fire.glow * 20) / 20;
     if (!current || !this.mixer || !circuits.stale && fire === this.fireShown) return;
     circuits.stale = false; this.fireShown = fire;
-    const night = current.glow !== null; const level = (id: string): number => circuits.get(id).level;
-    this.halos.show(night, level('porch'), level('garden'), level('roof'));
-    setNearLamps((id) => (night ? (id === 'fire' ? fire : level(id)) : 0));
+    const night = current.spec.night ?? false; const shows = current.glow !== null; const level = (id: string): number => circuits.get(id).level;
+    this.halos.show(night ? 1 : shows ? 4 : 0, level('porch'), level('garden'), level('roof'));
+    setNearLamps((id) => (shows ? (id === 'fire' ? fire : level(id)) : 0));
     if (!current.glow) return;
-    const power = (id: string): number => level(id) * LAMP_TUNING[id].power * OUT_THERE;
+    const there = night ? OUT_THERE : OUT_THERE * AT_DUSK;
+    const power = (id: string): number => level(id) * LAMP_TUNING[id].power * there;
     this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
       // Two pairs share a picture.
-      (id === 'fire' ? fire * OUT_THERE : id === 'stairs' ? (power('stairs') + power('corridor')) / 2 : id === 'bath' ? Math.max(power('bath'), power('vanity') / 2) : power(id)));
+      (id === 'fire' ? fire * there : id === 'stairs' ? (power('stairs') + power('corridor')) / 2 : id === 'bath' ? Math.max(power('bath'), power('vanity') / 2) : power(id)), night ? KEEP : 1);
   }
 
   /** Renews the reflections, without glass and rain in the picture. */
@@ -342,8 +345,10 @@ export class World {
   /** How hard it rains and how high the fire burns, for the sound. */
   get airs(): Airs {
     const { night = false, fall = null, plants = 'summer' } = this.current?.spec ?? {};
-    const voices = { night, crickets: night && !fall && (plants === 'summer' || plants === 'autumn') ? 1 : 0, frogs: night && (plants === 'summer' || plants === 'spring') ? (fall ? 0.6 : 1) : 0 };
-    return { ...voices, rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0, cloth: underCloth(this.feet) ? 1 : 0 };
+    // They tune up at dusk, while the last birds still sing.
+    const late = night ? 1 : this.current?.spec.lamps ? 0.45 : 0;
+    const voices = { night, crickets: !fall && (plants === 'summer' || plants === 'autumn') ? late : 0, frogs: plants === 'summer' || plants === 'spring' ? (fall ? 0.6 * late : late) : 0 };
+    return { ...voices, dawn: this.current?.spec.fog.low ?? false, rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0, cloth: underCloth(this.feet) ? 1 : 0 };
   }
   /** Whether snow lies at a spot: winter, and nothing overhead. */
   snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p) && !(AWNING.state.value.w > 0.6 && overBoards(p)); }

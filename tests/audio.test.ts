@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync } from 'node:fs';
 import { Footsteps } from '../src/audio/Footsteps';
+import { ECHOES, clap } from '../src/audio/echo';
 import { levelsAt, surfaceAt } from '../src/audio/soundscape';
 import { groundHeight } from '../src/layout/grounds';
 import { loadSettings, saveSettings } from '../src/settings';
@@ -10,6 +11,21 @@ import { makeWorld } from './helpers';
 
 const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const onGround = (x: number, z: number): THREE.Vector3 => at(x, groundHeight(x, z), z);
+
+describe('the echo of a room', () => {
+  const loud = (a: Float32Array, from: number, to: number): number => { let s = 0; for (let i = Math.floor(from * a.length); i < Math.floor(to * a.length); i++) s += a[i] ** 2; return s; };
+  it('dies away, is about as loud everywhere, and differs between the ears', () => {
+    for (const [id, echo] of Object.entries(ECHOES)) {
+      const [l, r] = clap(24000, echo);
+      expect(loud(l, 0, 0.5) / loud(l, 0.5, 1), id).toBeGreaterThan(20);
+      expect(loud(l, 0, 1), id).toBeGreaterThan(0.4); expect(loud(l, 0, 1), id).toBeLessThan(1.6);
+      expect(l.some((v, i) => Math.abs(v - r[i]) > 0.01), id).toBe(true);
+    }
+  });
+  it('rings longest among the bathroom tiles', () => {
+    for (const [id, e] of Object.entries(ECHOES)) if (id !== 'bath') { expect(e.seconds).toBeLessThan(ECHOES.bath.seconds); expect(e.bright).toBeLessThan(ECHOES.bath.bright); }
+  });
+});
 
 describe('what one hears', () => {
   it('sounds like the floor underfoot', () => {
@@ -109,15 +125,15 @@ describe('settings', () => {
   it('are remembered, and survive nonsense or forbidden storage', () => {
     const kept = new Map<string, string>();
     const store = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } });
-    const picked = { quality: 'medium', volume: 0.25, season: 'summer', weather: 'wet', time: 'night' } as const;
+    const picked = { quality: 'medium', volume: 0.25, look: 1.4, fov: 72, season: 'summer', weather: 'wet', time: 'night' } as const;
     saveSettings(picked, store);
     expect(loadSettings(store)).toEqual(picked);
-    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7}', '{"season":"monsoon","weather":"wet"}', '{"season":"toString","weather":"clear"}', '{"weather":"wet"}', '{"time":"night"}', '{"season":"summer","weather":"clear","time":"dusk"}']) {
+    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7,"look":0,"fov":170}', '{"season":"monsoon","weather":"wet"}', '{"season":"toString","weather":"clear"}', '{"weather":"wet"}', '{"time":"night"}', '{"season":"summer","weather":"clear","time":"noon"}']) {
       kept.set('lvwu.settings', bad);
-      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8, season: 'summer', weather: 'clear', time: 'day' });
+      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day' });
     }
     const forbidden = () => { throw new Error('SecurityError'); };
     expect(loadSettings(forbidden).quality).toBe('high');
-    expect(() => saveSettings({ quality: 'high', volume: 1, season: 'summer', weather: 'clear', time: 'day' }, forbidden)).not.toThrow();
+    expect(() => saveSettings({ quality: 'high', volume: 1, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day' }, forbidden)).not.toThrow();
   });
 });

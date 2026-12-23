@@ -171,7 +171,8 @@ def bake(group, obs, name=None):
     for m in {m for m in whole.data.materials}:
         n = m.node_tree.nodes.get('BakeTarget') or m.node_tree.nodes.new('ShaderNodeTexImage')
         n.name = 'BakeTarget'; n.image = img; m.node_tree.nodes.active = n
-    s.cycles.samples = SAMPLES
+    # The bare walls of the hall show every blotch.
+    s.cycles.samples = SAMPLES * (3 if group == 'shell' and not SHARED else 1)
     s.cycles.diffuse_bounces = 7; s.cycles.max_bounces = 9; s.cycles.transparent_max_bounces = 24
     s.cycles.sample_clamp_indirect = 6; s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     total = np.zeros(size * size * 4, np.float32)
@@ -192,7 +193,7 @@ def bake(group, obs, name=None):
     # Surfaces no lamp reaches are dark, not empty: their neighbours' light must not flow into them.
     if LAMPS or SPILT: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
     lit = total[..., :3].sum(2) > 0
-    total[..., :3] = tidy(total[..., :3], pos, nor, LAMPS and group in ('upper', 'suite'))
+    total[..., :3] = tidy(total[..., :3], pos, nor, group in ('upper', 'suite') if LAMPS else group == 'shell' and not SHARED)
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
     moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit) if SCENE == BASE else 0
     if SPILT:

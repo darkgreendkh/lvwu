@@ -125,7 +125,9 @@ def open_book(at, turn):
     """Two swelling page blocks on an open cover."""
     bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
     n, w, d = 14, 0.155, 0.225
-    prof = [(w * i / n, 0.003 + 0.017 * math.sin(math.pi * min(1, (i / n) * 1.25 + 0.12)) ** 0.7 * (1 - 0.55 * i / n)) for i in range(n + 1)]
+    # Still 6 mm thick at the outer edge: level with the cover, the two would flicker through each other.
+    prof = [(w * i / n, 0.0075 - 0.0012 * i / n + 0.0105 * math.sin(math.pi * (0.2 + 0.8 * i / n))) for i in range(n + 1)]
+    page = lambda x: np.interp(np.abs(x), [q[0] for q in prof], [q[1] for q in prof])
     for s in (-1, 1):
         top = [[bm.verts.new((s * x, y, z * d / 2)) for x, y in prof] for z in (-1, 1)]
         low = [[bm.verts.new((s * x, 0.0025, z * d / 2)) for x, y in prof] for z in (-1, 1)]
@@ -137,16 +139,16 @@ def open_book(at, turn):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     ob = finish(bm, 'pages', 'paper', uv=True)
     cover = color_faces(box((0.325, 0.003, 0.236), (0, 0.0015, 0), 'book', bevel=0.001, seg=1), (.30, .08, .06))
-    # Lines of print: thin dark strips just above the paper.
+    # Lines of print: thin dark strips just above the paper, straight from point to point and so lifted by what the paper bulges between them.
     lines = []
     for s in (-1, 1):
         for i in range(17):
             z = -d / 2 + 0.024 + i * 0.0108
             long = 1 if (i * 7 + s) % 6 else 0.55
             pts = [(s * (0.02 + (w - 0.042) * k / 6 * long) if s > 0 else -(w - 0.022) + (w - 0.042) * k / 6 * long) for k in range(7)]
-            for a, b in zip(pts, pts[1:]):
-                ya, yb = (np.interp(abs(v), [q[0] for q in prof], [q[1] for q in prof]) + 0.0004 for v in (a, b))
-                lines.append((a, ya, b, yb, z))
+            bulge = [max(0, (page(np.linspace(a, b, 24)) - np.linspace(page(a), page(b), 24)).max()) for a, b in zip(pts, pts[1:])]
+            ys = [page(v) + 0.0005 + max(bulge[max(0, k - 1):k + 1]) for k, v in enumerate(pts)]
+            for a, b, ya, yb in zip(pts, pts[1:], ys, ys[1:]): lines.append((a, ya, b, yb, z))
     bm = bmesh.new()
     for a, ya, b, yb, z in lines:
         q = [bm.verts.new(c) for c in ((a, ya, z - 0.0016), (a, ya, z + 0.0016), (b, yb, z + 0.0016), (b, yb, z - 0.0016))]

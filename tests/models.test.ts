@@ -83,6 +83,36 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     }
   });
 
+  it('keep the layers of an open book apart, or they flicker through each other as one walks by', () => {
+    for (const [m, name] of [['suite', 'desk'], ['room', 'coffee-table']]) {
+      const file = files.get(m)!; const g = readModel(m); const body = 28 + file.getUint32(12, true); const STEP = 0.004;
+      const start = (i: number): number => { const a = g.accessors[i]; return body + (g.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0); };
+      // The highest surface of paper and of coloured things (cover, print) over every spot of a fine grid.
+      const tops = new Map<string, number[]>();
+      for (const p of g.meshes[g.nodes.find((n) => n.name === name)!.mesh!].primitives) {
+        const at = new Float32Array(file.buffer.slice(start(p.attributes.POSITION), start(p.attributes.POSITION) + g.accessors[p.attributes.POSITION].count * 12));
+        const { count, componentType } = g.accessors[p.indices]; const wide = componentType === 5125; const from = start(p.indices);
+        const corner = (k: number): number[] => { const q = (wide ? file.getUint32(from + k * 4, true) : file.getUint16(from + k * 2, true)) * 3; return [at[q], at[q + 1], at[q + 2]]; };
+        const mine = new Map<string, number>();
+        for (let k = 0; k < count; k += 3) {
+          const [a, b, c] = [corner(k), corner(k + 1), corner(k + 2)]; const whole = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+          if (whole < 1e-9) continue; // seen from below, or on edge
+          for (let i = Math.ceil(Math.min(a[0], b[0], c[0]) / STEP); i * STEP <= Math.max(a[0], b[0], c[0]); i++) for (let j = Math.ceil(Math.min(a[2], b[2], c[2]) / STEP); j * STEP <= Math.max(a[2], b[2], c[2]); j++) {
+            const [x, z] = [i * STEP, j * STEP];
+            const v = ((z - a[2]) * (c[0] - a[0]) - (x - a[0]) * (c[2] - a[2])) / whole; const w = ((b[2] - a[2]) * (x - a[0]) - (b[0] - a[0]) * (z - a[2])) / whole;
+            if (v < 0 || w < 0 || v + w > 1) continue;
+            const spot = `${i} ${j}`; mine.set(spot, Math.max(mine.get(spot) ?? -Infinity, a[1] + v * (b[1] - a[1]) + w * (c[1] - a[1])));
+          }
+        }
+        for (const [spot, y] of mine) tops.set(spot, [...(tops.get(spot) ?? []), y]);
+      }
+      let covered = 0; let close = 0;
+      for (const ys of tops.values()) if (ys.length > 1) { ys.sort((x, y) => y - x); covered++; if (ys[0] - ys[1] < 0.0003) close++; }
+      expect(covered, name).toBeGreaterThan(500);
+      expect(close / covered, name).toBeLessThan(0.002);
+    }
+  });
+
   it('give every lamp a shade that can light up', () => {
     const names = ['room', 'suite', 'terrace'].flatMap((m) => readModel(m).nodes.map((n) => n.name));
     for (const f of items.values()) if (f.lamp) expect(names).toContain(`${f.id}_shade`);

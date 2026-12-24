@@ -519,7 +519,7 @@ export class World {
       const window = night ? lerp(1.1, EXPOSURE.night, this.circuits.lampLit(here)) : EXPOSURE.window; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
       this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms, this.circuits.lampLit(here), night) * this.circuits.eyes(here) * (this.lowSun ? 1 - 0.3 * this.circuits.lampLit(here) : 1) * (night ? 1 : this.household?.daylight(here) ?? 1) ** -0.5, inside) / this.exposure) ** settle;
       this.view *= (lerp(open, open * window, inside) / this.view) ** settle;
-      this.halos.open.value = this.exposure;
+      this.halos.open.value = this.exposure; this.halos.within.value = inside;
       EYES_AT.value = night ? 0 : EVEN / this.exposure;
       const pane = inside > 0.5 ? ROOMS[here] : null;
       // Double glazing throws back three and a half times what a single face does; at night, with nothing behind it, the eye makes more of that.

@@ -15,12 +15,15 @@ const BLOOM: Record<string, [strength: number, radius: number]> = {
 const LIFT: Record<string, [up: number, out: number]> = { drum: [0, 0], dome: [0.045, 0], opal: [-0.165, 0], disc: [-0.055, 0], sconce: [0.02, 0.09], arm: [-0.09, 0.54], bulb: [0, 0] };
 const STANDS: Record<string, Vec3[]> = { 'floor-lamp': [[0, 1.46, 0]], 'dining-pendant': [[-0.28, 0.095, 0], [0, 0.095, 0], [0.28, 0.095, 0]], 'bed-lamp': [[0, 0.325, 0]], 'desk-lamp': [[0, 0.375, -0.02]] };
 
+/** The front door's lamps are let into that wall. */
+const NORTH: [number, number] = [0, -1];
+
 /** Every bulb there is, indoors and out, by the circuit that lights it; and the hearth. */
-function bulbs(): { at: Vec3; id: string; kind: string }[] {
+function bulbs(): { at: Vec3; id: string; kind: string; /** Which way the wall looks that it hangs on. */ face?: [number, number]; outside?: boolean }[] {
   const { furniture, levels } = expandHouse();
   return [
-    ...OUTDOOR_LIGHTS.flatMap((g) => g.fixtures.flatMap((f) => bulbsOf(f, groundHeight).map((at) => ({ at, id: g.id as string, kind: f.type as string })))),
-    ...LIGHTS.flatMap((g) => g.fixtures.map((f) => { const [up, out] = LIFT[f.type]; const [fx, fz] = f.face ?? [0, 0]; return { at: [f.at[0] + fx * out, levels[f.level] + f.y + up, f.at[1] + fz * out] as Vec3, id: g.id, kind: f.type as string }; })),
+    ...OUTDOOR_LIGHTS.flatMap((g) => g.fixtures.flatMap((f) => bulbsOf(f, groundHeight).map((at) => ({ at, id: g.id as string, kind: f.type as string, face: f.type === 'downlight' ? NORTH : (f as { face?: [number, number] }).face, outside: true })))),
+    ...LIGHTS.flatMap((g) => g.fixtures.map((f) => { const [up, out] = LIFT[f.type]; const [fx, fz] = f.face ?? [0, 0]; return { at: [f.at[0] + fx * out, levels[f.level] + f.y + up, f.at[1] + fz * out] as Vec3, id: g.id, kind: f.type as string, face: f.face as [number, number] | undefined }; })),
     ...furniture.filter((f) => f.id in STANDS).flatMap((f) => STANDS[f.id].map(([x, y, z]) => { const [dx, dz] = rotate(x, z, f.rotY); return { at: [f.base[0] + dx, f.base[1] + y, f.base[2] + dz] as Vec3, id: f.id, kind: f.id }; })),
     { at: [-5.2, 0.86, 0.3], id: 'fire', kind: 'fire' },
   ];
@@ -34,6 +37,8 @@ export class Halos {
   private readonly strength = { value: 1 };
   /** How far the eyes are open: a glow in the eye looks alike in a bright room and in the dark. */
   readonly open = { value: 1 };
+  /** 1 while one looks from inside the house: no rain hangs before the lamps in there. */
+  readonly within = { value: 0 };
 
   constructor() {
     const all = bulbs();
@@ -41,20 +46,23 @@ export class Halos {
     this.levels = this.ids.map(() => 0);
     const g = new THREE.PlaneGeometry(2, 2);
     g.setAttribute('kind', new THREE.InstancedBufferAttribute(Float32Array.from(all.flatMap(({ id, kind }) => [this.ids.indexOf(id), ...BLOOM[kind]])), 3));
+    g.setAttribute('wall', new THREE.InstancedBufferAttribute(Float32Array.from(all.flatMap(({ face, outside }) => [...face ?? [0, 0], outside ? 1 : 0])), 3));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { levels: { value: this.levels }, mist: WEATHER.mist, strength: this.strength, open: this.open },
+      uniforms: { levels: { value: this.levels }, mist: WEATHER.mist, strength: this.strength, open: this.open, within: this.within },
       vertexShader: /* glsl */`
-        attribute vec3 kind; uniform float levels[${this.ids.length}]; uniform float mist; uniform float strength; uniform float open; varying vec2 vAt; varying vec3 vGlow;
+        attribute vec3 kind; attribute vec3 wall; uniform float within; uniform float levels[${this.ids.length}]; uniform float mist; uniform float strength; uniform float open; varying vec2 vAt; varying vec3 vGlow;
         void main() {
           vAt = position.xy;
           float level = levels[int(kind.x + 0.5)];
           vec4 v = viewMatrix * instanceMatrix[3]; float far = length(v.xyz);
-          float wet = min(1.0, mist * 160.0) * smoothstep(2.0, 6.0, far);
+          float wet = min(1.0, mist * 160.0) * smoothstep(2.0, 6.0, far) * max(wall.z, 1.0 - within);
+          // Not through the wall it hangs on: the round glow would reach out on the other side.
+          vec2 off = cameraPosition.xz - instanceMatrix[3].xz; float before = dot(wall.xy, wall.xy) < 0.5 ? 1.0 : smoothstep(-0.05, 0.1, dot(off, wall.xy));
           // In front of the lamp's own frame.
           v.xyz *= max(0.0, far - 0.12) / far;
           v.xy += position.xy * kind.z * (1.0 + 1.1 * wet) * (0.8 + 0.02 * min(far, 40.0));
-          float glow = strength / open * level * kind.y * (1.0 + 0.7 * wet) * exp(-mist * far) * smoothstep(0.25, 1.2, far);
+          float glow = before * strength / open * level * kind.y * (1.0 + 0.7 * wet) * exp(-mist * far) * smoothstep(0.25, 1.2, far);
           vGlow = glow * (int(kind.x + 0.5) == ${this.ids.indexOf('fire')} ? vec3(${FIRE_COLOR.map((v) => v.toFixed(3)).join(', ')}) : vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}));
           gl_Position = glow * open > 0.001 ? projectionMatrix * v : vec4(2.0, 2.0, 2.0, 1.0);
         }`,

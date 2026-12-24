@@ -151,9 +151,9 @@ export class Household {
       if (c.update(dt)) { moved = true; if (c.t === 0 || c.t === 1) this.changed.push(c.room); }
       c.object.visible = c.room === 'hall' ? o.seen.ground : o.seen.first;
     }
-    const near = o.eye.distanceTo(this.kettle.object.position) < 12;
+    const away = o.eye.distanceTo(this.kettle.object.position);
     this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
-    this.kettle.group.visible = o.seen.ground && (near || o.eye.z > 0);
+    this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12);
     const upstairs = this.cat.spot.room !== 'hall';
     this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground);
     this.wildlife.group.visible = o.outside;

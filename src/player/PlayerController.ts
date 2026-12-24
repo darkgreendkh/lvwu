@@ -59,6 +59,8 @@ export class PlayerController {
   private readonly toEye = new THREE.Vector3();
   private fromYaw = 0;
   private fromPitch = 0;
+  /** Which way a seat that moves was facing a moment ago. */
+  private rodeAt = 0;
 
   /** Hook for sound and HUD. */
   onSitChange?: (e: SitEvent) => void;
@@ -118,6 +120,7 @@ export class PlayerController {
     this.fromPitch = this.camPitch;
     this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, seat.yaw);
     this.pitchRad = seat.pitch ?? 0;
+    this.rodeAt = seat.yaw;
 
     this.onSitChange?.({ sitting: true, seatId: seat.id });
   }
@@ -225,7 +228,17 @@ export class PlayerController {
   }
 
   private updateSeated(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean): void {
-    const movePressed = enabled && (input.forward !== 0 || input.right !== 0);
+    const { seat } = this; const rides = this.sitting && seat?.ride;
+    const movePressed = !rides && enabled && (input.forward !== 0 || input.right !== 0);
+    if (rides && seat) {
+      if (this.sitPhase === 'seated') seat.ride!(enabled ? input : { forward: 0, right: 0, run: false }, dt);
+      // Eyes and feet go where the seat goes, and turn with it.
+      this.toEye.set(seat.position.x, seat.position.y + (seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET), seat.position.z);
+      const turned = shortestAngleDelta(this.rodeAt, seat.yaw);
+      if (this.sitPhase === 'seated') { this.yawRad += turned; this.camYaw += turned; }
+      this.rodeAt = seat.yaw;
+      if (this.sitPhase === 'seated') this.foot.copy(seat.position);
+    }
 
     if (this.sitPhase === 'sitting-down' && this.seat) {
       if (movePressed && this.transitionT > 0.25) {

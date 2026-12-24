@@ -42,14 +42,14 @@ vec3 placeHere() {
   vec3 ray = vec3((at + vec2(projectionMatrix[2][0], projectionMatrix[2][1])) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
   return ray / gl_FragCoord.w * mat3(viewMatrix) + cameraPosition;
 }
-// Morning mist: a thin layer that lies on the lake (at -1 m) and thins out upward, golden toward the low sun (azimuth 116 in layout/scenes.json).
+// Morning mist: a thin layer that lies on the lake (at -1 m) and thins out upward, golden toward the low sun (azimuth 112 in layout/scenes.json).
 vec3 lowMist(vec3 seen) {
   vec3 p = placeHere(); vec3 way = p - cameraPosition; float far = length(way);
   float a = max(cameraPosition.y + 1.0, 0.0) / 1.7; float b = max(p.y + 1.0, 0.0) / 1.7;
   float mean = abs(b - a) < 0.01 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a);
   float drifts = 1.0 + 0.45 * sin(p.x * 0.11 + 1.7 * sin(p.z * 0.07)) * sin(p.z * 0.09 + 1.3);
   float thick = min(0.72, 1.0 - exp(-0.05 * drifts * mean * max(0.0, far - 12.0)));
-  float sunward = smoothstep(0.1, 1.0, dot(normalize(way.xz + 1e-5), vec2(0.899, 0.438)));
+  float sunward = smoothstep(0.1, 1.0, dot(normalize(way.xz + 1e-5), vec2(0.927, 0.375)));
   return mix(seen, mix(vec3(0.62, 0.67, 0.74), vec3(0.90, 0.78, 0.63), sunward), thick);
 }
 float exposureHere() {

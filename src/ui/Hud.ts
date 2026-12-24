@@ -20,7 +20,22 @@ const CSS = `
 #hud .set :focus-visible { outline: 2px solid #ffc070; outline-offset: 2px; }
 #hud .set input { width: 110px; accent-color: #f3e6cf; cursor: pointer; }
 #hud .hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 2px 12px; border-radius: 6px; background: #2b2a2790; font-size: 13px; }
-#hud .hint:empty { display: none; }
+#hud .hint:empty, #hud .busy:empty { display: none; }
+#hud .busy { position: absolute; right: 18px; top: 14px; padding: 2px 12px; border-radius: 6px; background: #2b2a2790; font-size: 13px; }
+#hud .bar { width: 260px; height: 3px; margin-top: -6px; border-radius: 2px; background: #fff3; overflow: hidden; }
+#hud .bar i { display: block; height: 100%; width: 100%; background: #f3e6cf; transform-origin: left; transform: scaleX(0); transition: transform .35s ease-out; }
+#hud .bar.done { visibility: hidden; }
+/* Until the lake itself is there: a picture of it. */
+#hud .veil.first { background: linear-gradient(#1b1a1766, #1b1a1799), url(/assets/title.webp) center / cover, linear-gradient(#5d7c8c, #a9bcbd 46%, #dcd3bd 54%, #6f8b8c 55%, #3c5656); }
+#hud .veil { transition: background 1.2s; }
+#hud .camera { position: absolute; inset: 22px; pointer-events: none; }
+#hud .camera[hidden] { display: none; }
+#hud .camera i { position: absolute; width: 26px; height: 26px; border: solid #fffb; border-width: 2px 0 0 2px; }
+#hud .camera i:nth-child(2) { right: 0; transform: rotate(90deg); }
+#hud .camera i:nth-child(3) { right: 0; bottom: 0; transform: rotate(180deg); }
+#hud .camera i:nth-child(4) { bottom: 0; transform: rotate(270deg); }
+#hud .camera p { position: absolute; left: 0; right: 0; bottom: 4px; margin: 0; text-align: center; font-size: 13px; text-shadow: 0 1px 3px #000; transition: opacity 1s; }
+#hud .blink { position: absolute; inset: 0; background: #000; opacity: 0; }
 #hud .stats { position: absolute; left: 10px; top: 8px; font: 12px/1.5 Consolas, monospace; text-shadow: 0 1px 2px #000; white-space: pre; }
 `;
 
@@ -30,6 +45,11 @@ export class Hud {
   private readonly veil = document.createElement('div');
   private readonly hint = document.createElement('div');
   private readonly stats = document.createElement('div');
+  private readonly busy = document.createElement('div');
+  private readonly camera = document.createElement('div');
+  private readonly blink = document.createElement('div');
+  private lasting = '';
+  private flashing = 0;
 
   /** `settings` and `scene` (what is asked for right now) are changed in place, then `onChange` told; 'season' stands for season, weather and time of day. */
   constructor(onEnter: () => void, settings: Settings, private readonly scene: Pick, onChange: (what: 'quality' | 'season' | Slider) => void) {
@@ -41,18 +61,23 @@ export class Hud {
     this.dot.className = 'dot';
     this.prompt.className = 'prompt';
     this.prompt.hidden = true;
-    this.veil.className = 'veil';
+    this.veil.className = 'veil first';
+    this.busy.className = 'busy';
     this.stats.className = 'stats';
     this.hint.className = 'hint';
+    this.camera.className = 'camera';
+    this.camera.innerHTML = '<i></i><i></i><i></i><i></i><p></p>';
+    this.camera.hidden = true;
+    this.blink.className = 'blink';
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
-    this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p>
-      <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　Esc 暂停</p><p>数字键直接到达：${places}</p>
+    this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p><div class="bar"><i></i></div>
+      <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>数字键直接到达：${places}</p>
       <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 ${Object.entries(TIMES).map(([id, name]) => `<button data-time="${id}">${name}</button>`).join('')}</div></div>
       <div class="set play"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>`;
     this.wireScene(onChange);
     this.wireSettings(settings, onChange);
     this.veil.addEventListener('click', onEnter);
-    root.append(this.dot, this.prompt, this.hint, this.stats, this.veil);
+    root.append(this.dot, this.prompt, this.camera, this.blink, this.hint, this.stats, this.veil, this.busy);
     document.body.append(root);
   }
 
@@ -116,14 +141,27 @@ export class Hud {
   }
 
   /** Shown on the start page while files download; null when ready. */
-  setLoading(text: string | null): void {
-    this.veil.querySelector('.enter')!.textContent = text ?? '点击画面进入';
+  setLoading(text: string | null, share = 0): void {
+    this.veil.querySelector('.enter')!.textContent = text ? `${text}…` : '点击画面进入';
+    this.veil.querySelector('.bar')!.classList.toggle('done', text === null);
+    if (text === null) this.veil.classList.remove('first');
+    this.setProgress(share);
     this.veil.style.pointerEvents = text === null ? '' : 'none';
   }
+  /** How much has come in so far, 0..1. */
+  setProgress(share: number): void { this.veil.querySelector<HTMLElement>('.bar i')!.style.transform = `scaleX(${share})`; }
+  /** Something still going on while one walks about; null when it is over. */
+  setBusy(text: string | null): void { this.busy.textContent = text ?? ''; }
   /** A lasting remark on the pause page. */
   setNote(text: string): void { const p = document.createElement('p'); p.className = 'note'; p.textContent = text; this.veil.append(p); }
   setPaused(paused: boolean): void { this.veil.hidden = !paused; if (!paused) (document.activeElement as HTMLElement | null)?.blur(); }
-  setHint(text: string | null): void { this.hint.textContent = text ?? ''; }
+  setHint(text: string | null): void { this.lasting = text ?? ''; clearTimeout(this.flashing); this.hint.textContent = this.lasting; }
+  /** A remark that goes away by itself. */
+  flash(text: string, seconds = 3): void { clearTimeout(this.flashing); this.hint.textContent = text; this.flashing = window.setTimeout(() => { this.hint.textContent = this.lasting; }, seconds * 1000); }
+  /** The finder, with what it says about the lens; null puts the camera away. */
+  setCamera(lens: string | null, hint = ''): void { this.camera.hidden = lens === null; this.dot.hidden = lens !== null; if (lens !== null) this.camera.querySelector('p')!.textContent = `${lens}　　${hint}`; }
+  /** Dark for a moment, as when a shutter opens. */
+  shutter(): void { this.blink.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 260, easing: 'ease-out' }); }
   setStats(text: string): void { this.stats.textContent = text; }
   /** Bare picture for screenshots. */
   hide(): void { this.veil.hidden = true; this.dot.hidden = true; }

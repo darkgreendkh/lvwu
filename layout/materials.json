@@ -53,5 +53,9 @@
   "teak":         { "tex": "oak", "color": [0.86, 0.68, 0.52] },
   "rattan":       { "color": [0.40, 0.29, 0.18], "rough": 0.7 },
   "foliage":      { "vertexColor": true, "rough": 0.6, "translucent": 0.45 },
+  "fur":          { "vertexColor": true, "rough": 0.95 },
+  "feather":      { "vertexColor": true, "rough": 0.6 },
+  "boat-paint":   { "tex": "oak", "color": [0.30, 0.40, 0.38], "rough": 0.75 },
+  "eye":          { "vertexColor": true, "rough": 0.12 },
   "glass":        { "color": [1, 1, 1], "rough": 0.02, "glass": true }
 }

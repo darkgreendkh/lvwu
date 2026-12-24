@@ -902,12 +902,12 @@ def export_models():
     for o in obs: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=path(OUT, 'plants.glb'), use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE', export_normals=True,
                               export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False, export_yup=True)
+    slim(path(OUT, 'plants.glb'))
 
 
 if __name__ == '__main__':
     SEASON['now'], *what = sys.argv[sys.argv.index('--') + 1:]
     os.makedirs(OUT, exist_ok=True)
-    slim(path(OUT, 'plants.glb'))
     reset()
     if 'cards' in what: make_cards([w for w in what if w.isdigit()])
     if 'far' in what: impostors()

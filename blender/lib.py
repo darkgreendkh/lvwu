@@ -23,9 +23,19 @@ GLOW = 2.2       # the light strips that are always on; src/render/surfaces.ts s
 
 
 def slim(file):
-    """Packs an exported model tighter: scripts/slim_glb.py."""
-    sys.path.insert(0, path('scripts')); import slim_glb; sys.path.pop(0)
+    """Packs an exported model tighter for the browser, <name>.glb -> <name>.glbz: scripts/slim_glb.py, scripts/pack.py. Returns its size."""
+    sys.path.insert(0, path('scripts')); import slim_glb, pack; sys.path.pop(0)
     slim_glb.slim(file)
+    return pack.pack_model(file)[1]
+
+
+def sky_photo(name):
+    """The sky photo a scene is lit with. Only the packed one is kept with the project."""
+    file = path('build/sky', f'{name}.hdr')
+    if not os.path.exists(file):
+        sys.path.insert(0, path('scripts')); import pack; sys.path.pop(0)
+        pack.write_hdr(file, pack.open_sky(path('public/assets/sky', f'{name}.hdrz')))
+    return file
 
 
 def V(x, y, z):
@@ -148,6 +158,12 @@ def finish(bm, name, mat, uv=None, grain=None, smooth=True):
 AX = {'x': 0, 'y': 1, 'z': 2, None: None}
 
 
+def outward(bm):
+    """Turns a closed skin's faces outward. A dented one can be taken for inside out, so its volume has the last word."""
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if bm.calc_volume(signed=True) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+
+
 def box(size, at, mat, bevel=0.003, grain=None, rot=(0, 0, 0), seg=2, taper=None):
     """Bevelled box centred at `at`; `rot` = degrees about layout x, y, z; the grain defaults to the longest side."""
     bm = bmesh.new()
@@ -187,7 +203,7 @@ def slab(size, at, mat, radius=0.05, bevel=0.004, grain='x', corner=8, rot=0):
     for a, b in zip(layers, layers[1:]):
         for i in range(n): bm.faces.new((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]))
     bm.faces.new(layers[0]); bm.faces.new(layers[-1][::-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     layer = bm.loops.layers.uv.new('UVMap')
     s = (rng.random() * 5, rng.random() * 5)
     bm.normal_update()
@@ -233,7 +249,7 @@ def tube(points, radii, mat, segs=12, caps=True, smooth_path=0):
         for ring in (rings[0][::-1], rings[-1]):
             f = bm.faces.new(ring)
             for k, lp in enumerate(f.loops): lp[layer].uv = (math.cos(6.283 * k / segs) * radii[0], math.sin(6.283 * k / segs) * radii[0])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     return finish(bm, 'tube', mat, uv=True)
 
 
@@ -257,7 +273,7 @@ def lathe(profile, at, mat, segs=32, scale=(1, 1, 1), rot=(0, 0, 0)):
             if len(vs) < 3: continue
             f = bm.faces.new([v for v, _, _ in vs])
             for lp, (_, uu, vv) in zip(f.loops, vs): lp[layer].uv = (girth * uu / segs, length[vv])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z') @ Matrix.Diagonal((*scale, 1))
     bm.transform(m)
     return finish(bm, 'lathe', mat, uv=True)
@@ -281,7 +297,7 @@ def loft(rings, at, mat, segs=48, power=2.6):
             if len(q) > 2:
                 f = bm.faces.new(q); f.normal_update()
                 for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     bm.transform(Matrix.Translation(at))
     return finish(bm, 'loft', mat, uv=True)
 
@@ -309,7 +325,7 @@ def grid_box(w, h, d, step):
                         q.append(vert(*key))
                     f = bm.faces.new(q)
                     for lp in f.loops: lp[layer].uv = project(lp.vert.co, [1 if x == a else 0 for x in range(3)], 2 if a != 2 else 1)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    outward(bm)
     return bm, dims
 
 
@@ -364,6 +380,21 @@ def cushion(w, h, d, at, mat, puff=2.2, slack=0.05, step=0.03, rot=(0, 0, 0), cr
     return ob
 
 
+_sheets = [0]
+
+
+def sheet():
+    """Where a cloth's pattern piece lies in the 'Flat' layer: each in a place of its own, never at 0, which stands for "none". blender/bake.py cuts the light's picture along these pieces."""
+    _sheets[0] += 1
+    return ((_sheets[0] % 40) * 4 + 4, (_sheets[0] // 40) * 4 + 4)
+
+
+def _along(points):
+    out = [0.0]
+    for a, b in zip(points, points[1:]): out.append(out[-1] + (Vector(b) - Vector(a)).length)
+    return out
+
+
 def _steps(half, r, step):
     """Places along one side of a box: close together where it is rounded, wider between."""
     a = [half - r * (1 - math.cos(math.pi / 2 * k / 5)) if k else half for k in range(6)][::-1]
@@ -392,21 +423,23 @@ def soft_box(w, h, d, at, mat, r=0.035, puff=(0, 0.012, 0), step=0.036, rot=(0, 
         crease = noise.noise(Vector((along, near * 6, seed * 3.7))) * math.exp(-near / 0.07) * min(1, near / 0.012)
         e += n * (wrinkle * (1.7 * crease + 0.9 * noise.noise(Vector((p.x * 6, p.y * 6 + seed, p.z * 6)))))
         return e
-    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); verts = {}
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat'); verts = {}
     shift = (rng.random() * 5, rng.random() * 5)
     for a in range(3):
         u, v = [i for i in range(3) if i != a]
         for end in (0, len(axes[a]) - 1):
+            ox, oy = sheet(); mid = [0, 0, 0]; mid[a] = axes[a][end]
+            fu = _along([shape([x if k == u else mid[k] for k in range(3)]) for x in axes[u]]); fv = _along([shape([x if k == v else mid[k] for k in range(3)]) for x in axes[v]])
             for i in range(len(axes[u]) - 1):
                 for j in range(len(axes[v]) - 1):
                     q = []
                     for di, dj in ((0, 0), (1, 0), (1, 1), (0, 1)):
                         key = [0, 0, 0]; key[a] = end; key[u] = i + di; key[v] = j + dj; key = tuple(key)
                         if key not in verts: verts[key] = bm.verts.new(shape([axes[k][key[k]] for k in range(3)]))
-                        q.append((verts[key], (axes[u][i + di], axes[v][j + dj])))
-                    f = bm.faces.new([x for x, _ in q])
-                    for lp, (_, (s_, t_)) in zip(f.loops, q): lp[layer].uv = (s_ * weave + shift[0], t_ * weave + shift[1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+                        q.append((verts[key], (axes[u][i + di], axes[v][j + dj]), (ox + fu[i + di], oy + fv[j + dj])))
+                    f = bm.faces.new([x[0] for x in q])
+                    for lp, (_, (s_, t_), here) in zip(f.loops, q): lp[layer].uv = (s_ * weave + shift[0], t_ * weave + shift[1]); lp[cut].uv = here
+    outward(bm)
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
     bm.transform(m)
     out = [finish(bm, 'soft', mat, uv=True)]
@@ -431,8 +464,10 @@ def pillow(s, t, at, mat, rot=(0, 0, 0), chop=0.0, seed=0, n=24, tall=None):
         edge = 1 - max(abs(u), abs(v))
         crease = noise.noise(Vector((u * 7 + side * 3, v * 7, seed * 1.9))) * 0.10 + noise.noise(Vector(((u if abs(v) > abs(u) else v) * 13, edge * 2.5, seed + side))) * 0.17 * math.exp(-edge * 4)
         return (x, y, side * t / 2 * full * (1 - 0.55 * dent) * (1 + crease) + 0.004 * noise.noise(Vector((u * 2, v * 2, seed))))
-    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); rim = {}
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat'); rim = {}
     for side in (-1, 1):
+        ox, oy = sheet()
+        fu, fv = _along([spot(u, 0, side) for u in grid]), _along([spot(0, v, side) for v in grid])
         rows = []
         for j, v in enumerate(grid):
             row = []
@@ -445,8 +480,8 @@ def pillow(s, t, at, mat, rot=(0, 0, 0), chop=0.0, seed=0, n=24, tall=None):
         for j in range(n):
             for i in range(n):
                 f = bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
-                for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[layer].uv = (grid[a] * hs + side, grid[b] * ht)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+                for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[layer].uv = (grid[a] * hs + side, grid[b] * ht); lp[cut].uv = (ox + fu[a], oy + fv[b])
+    outward(bm)
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
     bm.transform(m)
     ring = [(u, -1) for u in grid] + [(1, v) for v in grid[1:]] + [(u, 1) for u in grid[::-1][1:]] + [(-1, v) for v in grid[::-1][1:]]
@@ -470,19 +505,21 @@ def throw_over(path_, wide, at, mat, thick=0.007, seed=0, turn=0, fringe=0.05):
         fold = (0.5 + 0.5 * math.sin(u * 31 + 1.4 * math.sin(u * 9 + seed) + long[i] * 1.5)) * (0.004 + 0.022 * hang) + 0.004 * noise.noise(Vector((z * 9, long[i] * 9, seed)))
         skew = 0.035 * math.sin(long[i] * 5 + seed)
         return p + n * (0.004 + fold) + Vector((0, 0, z * (1 - 0.10 * hang) + skew))
-    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
-    rows = [[bm.verts.new(spot(i, (j / nz - 0.5) * wide)) for j in range(nz + 1)] for i in range(len(fine))]
-    for i in range(len(fine) - 1):
-        for j in range(nz):
-            f = bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
-            for lp, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[layer].uv = (b / nz * wide, long[a])
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat')
+    middle = [[spot(i, (j / nz - 0.5) * wide) for j in range(nz + 1)] for i in range(len(fine))]; last = len(fine) - 1
+    def up(i, j): return ((middle[min(i + 1, last)][j] - middle[max(i - 1, 0)][j]).cross(middle[i][min(j + 1, nz)] - middle[i][max(j - 1, 0)])).normalized()
+    fu = _along(middle[len(fine) // 2])
+    for side in (-1, 1):
+        ox, oy = sheet(); rows = [[bm.verts.new(middle[i][j] + up(i, j) * side * thick / 2) for j in range(nz + 1)] for i in range(len(fine))]
+        for i in range(last):
+            for j in range(nz):
+                f = bm.faces.new([rows[a][b] for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))][::-side])
+                for lp, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))[::-side]): lp[layer].uv = (b / nz * wide, long[a]); lp[cut].uv = (ox + fu[b], oy + long[a])
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(turn), 4, 'Y')
-    bm.normal_update(); bm.transform(m)
-    ob = finish(bm, 'throw', mat, uv=True)
-    so = ob.modifiers.new('Solidify', 'SOLIDIFY'); so.thickness = thick; so.offset = 0
-    apply_modifiers(ob)
-    for p in ob.data.polygons: p.use_smooth = True
-    out = [ob]
+    bm.transform(m)
+    out = [finish(bm, 'throw', mat, uv=True)]
+    # The selvedge closes the two layers along the sides.
+    for j in (0, nz): out.append(tube([m @ middle[i][j] for i in range(len(fine))], thick * 0.62, mat, segs=6))
     if fringe:
         for i, down in ((0, -1), (len(fine) - 1, 1)):
             for j in range(1, nz, 2):

@@ -23,15 +23,15 @@ export function twinOf(m: THREE.Material): THREE.Material {
   return t;
 }
 
-/** Gets every program ready that the scene will want, on the canvas and in pictures, without holding up the page: a first look round a corner would otherwise wait for it. */
-export async function compileAll(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+/** Gets every program ready that the scene will want, on the canvas and in pictures, without holding up the page: a first look round a corner would otherwise wait for it. `into`: the scene these things are about to join. */
+export async function compileAll(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, into?: THREE.Scene): Promise<void> {
   const picture = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-  const canvas = renderer.compileAsync(scene, camera);
+  const canvas = renderer.compileAsync(scene, camera, into);
   let mirrored: Promise<unknown> = Promise.resolve();
   const worn: [THREE.Mesh, THREE.Material][] = [];
   scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m && !Array.isArray(m)) { worn.push([o as THREE.Mesh, m]); (o as THREE.Mesh).material = twinOf(m); } });
   renderer.setRenderTarget(picture);
-  try { mirrored = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(null); for (const [o, m] of worn) o.material = m; }
+  try { mirrored = renderer.compileAsync(scene, camera, into); } finally { renderer.setRenderTarget(null); for (const [o, m] of worn) o.material = m; }
   await Promise.all([canvas, mirrored]);
   picture.dispose();
 }

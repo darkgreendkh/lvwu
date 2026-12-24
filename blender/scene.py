@@ -14,7 +14,7 @@ def light(sky=True, sun=True):
     if not w:
         w = bpy.data.worlds.new('Sky'); w.use_nodes = True
         n, l = w.node_tree.nodes, w.node_tree.links
-        t = n.new('ShaderNodeTexEnvironment'); t.image = image(path('public/assets/sky', weather()['sky'] + '.hdr'))
+        t = n.new('ShaderNodeTexEnvironment'); t.image = image(sky_photo(weather()['sky']))
         l.new(t.outputs[0], n['Background'].inputs[0])
         w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 2048
         d = bpy.data.lights.new('Sun', 'SUN'); d.color = weather()['sun']['color']; d.angle = math.radians(0.6)

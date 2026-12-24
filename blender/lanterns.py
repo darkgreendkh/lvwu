@@ -109,6 +109,6 @@ if __name__ == '__main__':
     bpy.context.view_layer.objects.active = obs[0]
     file = path('public/assets/house/lanterns.glb')
     bpy.ops.export_scene.gltf(filepath=file, use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE', export_normals=True, export_tangents=False, export_animations=False, export_yup=True)
-    slim(file)
+    size = slim(file)
     stamps = path('public/assets/house/manifest.json'); made = json.load(open(stamps)); made['lanterns'] = int(time.time()); json.dump(made, open(stamps, 'w'))
-    print('lanterns', os.path.getsize(file), 'bytes', sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons), 'triangles')
+    print('lanterns', size, 'bytes', sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons), 'triangles')

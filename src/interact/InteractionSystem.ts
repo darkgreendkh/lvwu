@@ -79,7 +79,7 @@ export class InteractionSystem {
     if (bestItem !== this.current) {
       this.restoreHighlight();
       this.current = bestItem;
-      if (bestItem) this.applyHighlight(bestItem.object);
+      if (bestItem) this.applyHighlight(bestItem.glows ?? bestItem.object);
     }
 
     this.emitPrompt(bestPrompt);

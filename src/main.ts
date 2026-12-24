@@ -5,11 +5,13 @@ import { InteractionSystem } from './interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { Hud } from './ui/Hud';
+import { Photo, pictureName } from './ui/Photo';
 import { STILLS, VIEWS, type View } from './views';
 import { World } from './world/World';
-import { loadAssets, loadScene, type Assets } from './render/assets';
+import { loadAssets, loadScene, type Assets, type Loaded } from './render/assets';
 import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
+import { Finish } from './render/post';
 import { compileAll } from './render/twins';
 import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
@@ -17,7 +19,7 @@ import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
-import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season, type Time, type Weather } from './scenes';
+import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick } from './scenes';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 import { insideness, roomAt } from './world/rooms';
@@ -31,7 +33,7 @@ async function start(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#app')!;
   await initPhysics();
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -62,20 +64,26 @@ async function start(): Promise<void> {
     saveSettings(settings);
   });
   let assets: Assets | null = null;
+  let furnish: Loaded['rest'] | null = null;
   const named = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
   if (named && isWeak(String(renderer.getContext().getParameter(named.UNMASKED_RENDERER_WEBGL)))) hud.setNote('浏览器现在用的是集成显卡，画面会卡。电脑若有独立显卡：Windows 设置 → 系统 → 屏幕 → 显示卡，把浏览器设为“高性能”，再重开浏览器。');
   let order = 0;
   /** While a new scene gets ready behind the pause page the picture stands still. */
   let getting = false;
   /** Brings in the season, weather and time of day picked on the pause page. The last pick wins; a failure leaves everything as it was. */
+  const watch = (mine: number): THREE.LoadingManager => {
+    const manager = new THREE.LoadingManager();
+    manager.onProgress = (_url, done, total) => { if (mine === order) hud.setProgress(done / total); };
+    return manager;
+  };
   const change = async (): Promise<void> => {
     const mine = ++order;
     if (!assets) return;
     const wish = { ...now };
     const showing: Pick = { season: settings.season, weather: settings.weather, time: settings.time };
-    hud.setLoading(`正在换成${sceneName(wish.season, wish.weather, wish.time)}…`);
+    hud.setLoading(`正在换成${sceneName(wish.season, wish.weather, wish.time)}`, 0);
     try {
-      const next = await loadScene(sceneId(wish.season, wish.weather, wish.time), assets.stamps, assets.surfaces, world.sceneAssets);
+      const next = await loadScene(sceneId(wish.season, wish.weather, wish.time), assets.stamps, assets.surfaces, world.sceneAssets, watch(mine));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       // Let the message show before the picture stands still for a moment.
       await new Promise((r) => setTimeout(r, 30));
@@ -107,6 +115,7 @@ async function start(): Promise<void> {
     };
   }
   player.onSitChange = ({ sitting, seatId }) => {
+    if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
     const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
     sound.play(cue, { gain: sitting ? 1 : 0.6 });
   };
@@ -115,11 +124,38 @@ async function start(): Promise<void> {
     // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
     { x: 3.7, y: 3.3, z: 2.35, w: 2.9, d: 1.7 }, { x: 2.8, y: 3.3, z: -0.16, w: 4.4, d: 0.8 },
   ];
-  const steps = new Footsteps((weight) => { const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position)); sound.step(surface, soft, weight); });
+  const steps = new Footsteps((weight) => {
+    const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position));
+    sound.step(surface, soft, weight);
+    if (surface === 'snow') world.household?.step(player.position, player.yaw);
+  });
+  const photo = new Photo(camera, hud, () => settings.fov);
+  let shutter = false;
+  input.onWheel = (turns) => { if (photo.on) photo.zoom(turns); };
+  input.onPress = (code) => {
+    const home = world.household; const book = home?.reading;
+    if (book) {
+      if (code === 'KeyE' || code === 'KeyW' || code === 'KeyS') book.close();
+      else if (['Mouse0', 'KeyD', 'ArrowRight', 'Space'].includes(code)) book.turn(1);
+      else if (['Mouse2', 'KeyA', 'ArrowLeft'].includes(code)) book.turn(-1);
+      if (!book.open) hud.setHint(null);
+      return true;
+    }
+    if (code === 'KeyP') { photo.toggle(); return true; }
+    if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
+    if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {
+      if (code === 'KeyE') { if (home.boat.home) player.standUp(); else hud.flash('离栈桥太远了，划回去才能上岸'); }
+      return true;
+    }
+    return false;
+  };
+  addEventListener('contextmenu', (e) => { if (input.active) e.preventDefault(); });
+  /** How to go on with what one is at, where that is not plain. */
+  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : null);
   input.onLockChange((on) => {
     hud.setPaused(!on);
     sound.setPaused(!on);
-    hud.setHint(on && input.dragLook ? '这个浏览器不能锁定鼠标：按住左键拖动转视角，Esc 暂停' : null);
+    hud.setHint(on ? doing() ?? (input.dragLook ? '这个浏览器不能锁定鼠标：按住左键拖动转视角，Esc 暂停' : null) : null);
   });
 
   const go = (v: View): void => {
@@ -152,16 +188,17 @@ async function start(): Promise<void> {
 
   // The finished rooms; `?white=1` stays with the whitebox, and so does a copy without the generated files.
   if (!params.has('white') && !plan) {
-    hud.setLoading('正在布置房间…');
+    hud.setLoading('正在铺开湖面和树林', 0);
     // Downloads still running after a failure must not bring the message back.
     let loading = true;
     try {
-      const got = await loadAssets(renderer, world.usable(), sceneId(now.season, now.weather, now.time), (done, total) => loading && hud.setLoading(`正在布置房间… ${Math.round((done / total) * 100)}%`));
+      const got = await loadAssets(renderer, world.usable(), sceneId(now.season, now.weather, now.time), (done, total) => loading && hud.setLoading('正在铺开湖面和树林', done / total));
       installToneMapping(renderer);
       installSkyFog();
       installSoftShadows();
       world.dress(got.assets, got.scene, renderer);
       assets = got.assets;
+      furnish = got.rest;
       world.setQuality(settings.quality);
       renderer.shadowMap.autoUpdate = false;
     } catch (err) {
@@ -188,6 +225,7 @@ async function start(): Promise<void> {
   resize();
 
   renderer.info.autoReset = false;
+  const finish = new Finish();
   let first = true;
   const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace'].includes(d.id));
   const frame = (dt: number): void => {
@@ -202,17 +240,27 @@ async function start(): Promise<void> {
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
-      player.update(dt, input.moveInput(), input.consumeMouseDelta(), active);
+      const reading = world.household?.reading ?? null;
+      input.sensitivity = settings.look * photo.calm;
+      photo.update(dt);
+      const look = input.consumeMouseDelta();
+      player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
       world.update(dt, player.position, camera);
       physics.step(dt);
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
       sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting);
+      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
-    renderer.render(world.scene, shot);
+    finish.shades = QUALITY[settings.quality].shades;
+    finish.render(renderer, world.scene, shot, world.dazzle);
+    if (shutter) {
+      shutter = false;
+      photo.save(canvas, pictureName(sceneName(now.season, now.weather, now.time), new Date()));
+      hud.shutter(); sound.play('shutter');
+    }
   };
 
   /** Compiles everything, then draws the main spots once out of sight: whatever the graphics card does only at first sight of a thing is done before one walks up to it. */
@@ -224,8 +272,27 @@ async function start(): Promise<void> {
     still = undefined;
     world.update(0, player.position);
   }
+  /** Brings in what stands in the rooms. One can walk about outside meanwhile. */
+  async function moveIn(bring: Loaded['rest']): Promise<void> {
+    hud.setBusy('屋里的家具还在搬进来…');
+    try {
+      await world.furnish(await bring(), renderer, camera);
+      const home = world.household!;
+      home.sound = sound;
+      home.onRead = () => hud.setHint(doing());
+      home.onBoard = (seat) => { player.sit(seat); hud.setHint(doing()); };
+      home.onAshore = () => player.teleport(home.boat.seat.standPosition);
+      hud.setBusy(null);
+    } catch (err) {
+      console.error(err);
+      hud.setBusy('屋里的东西没能搬进来，刷新页面再试一次');
+    }
+  }
   if (assets) await lookRound();
   hud.setLoading(null);
+  const settled = furnish ? moveIn(furnish) : Promise.resolve();
+  // A fixed picture shows the finished house or nothing.
+  if (still) { await settled; world.unveil(); }
   // Another scene may have been picked while the first one came in.
   if (assets && world.sceneId !== sceneId(now.season, now.weather, now.time)) void change();
 
@@ -245,86 +312,16 @@ async function start(): Promise<void> {
   });
 
   if (debug) {
-    const gl = renderer.getContext();
-    const pixel = new Uint8Array(4);
-    Object.assign(window, {
-      __lvwu: { surfaces: assets?.surfaces,
-        player, world, camera, sound, renderer,
-        /** Same as picking it on the pause page. */
-        pick(season: Season, weather: Weather, time: Time = now.time): Promise<void> { Object.assign(now, { season, weather, time }); hud.showScene(); return change(); },
-        go: (id: string) => go([...VIEWS, ...STILLS].find((v) => v.id === id)!),
-        /** Moves the fixed camera of a `?view=` page without reloading. */
-        look(to: string | View): void { still = typeof to === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === to)! : to; first = true; },
-        /** Lays pictures of several spots over the page, `columns` in a row, to compare them at a glance. No spots: takes them away. */
-        sheet(ids: (string | View)[] = [], columns = 3): void {
-          document.querySelector('#sheet')?.remove();
-          if (!ids.length) return;
-          const c = document.createElement('canvas'); const w = Math.floor(innerWidth / columns); const h = Math.round((w * innerHeight) / innerWidth);
-          Object.assign(c, { id: 'sheet', width: w * columns * 2, height: h * Math.ceil(ids.length / columns) * 2 });
-          c.style.cssText = `position:fixed;inset:0;z-index:99;width:${w * columns}px`;
-          const pen = c.getContext('2d')!; pen.font = '24px sans-serif'; pen.fillStyle = 'red';
-          ids.forEach((id, i) => {
-            still = typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id; first = true;
-            for (let k = 0; k < 3; k++) frame(1 / 60);
-            const [x, y] = [(i % columns) * w * 2, Math.floor(i / columns) * h * 2];
-            pen.drawImage(renderer.domElement, x, y, w * 2, h * 2); pen.fillText(still.name, x + 10, y + 30);
-          });
-          document.body.append(c);
-        },
-        /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
-        bench(n = 60): number {
-          renderer.setPixelRatio(1);
-          renderer.setSize(1920, 1080, false);
-          const run = (k: number): number => {
-            const t = performance.now();
-            for (let i = 0; i < k; i++) { frame(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); }
-            return (performance.now() - t) / k;
-          };
-          run(5);
-          const ms = run(n);
-          renderer.setPixelRatio(sharpness());
-          resize();
-          return ms;
-        },
-        /** Walks from spot to spot at 1920x1080, `n` frames for each stretch, and tells how long frames took: `cpu` until everything was handed over, `all` until the GPU was done. The slowest ones are named by their number. */
-        walk(ids: (string | View)[], n = 90): Record<string, unknown> {
-          const spots = ids.map((id) => (typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id));
-          renderer.setPixelRatio(1);
-          renderer.setSize(1920, 1080, false);
-          const before = still; const cpu: number[] = []; const all: number[] = [];
-          still = spots[0]; first = true; frame(0); frame(1 / 60);
-          for (let s = 1; s < spots.length; s++) for (let i = 1; i <= n; i++) {
-            const [a, b] = [spots[s - 1], spots[s]]; const k = i / n; const mix = (x: number, y: number): number => x + (y - x) * k;
-            still = { id: 'walk', name: '', feet: [0, 1, 2].map((c) => mix(a.feet[c], b.feet[c])) as [number, number, number], yaw: a.yaw + ((((b.yaw - a.yaw) % 360) + 540) % 360 - 180) * k, pitch: mix(a.pitch ?? 0, b.pitch ?? 0) };
-            const t = performance.now(); frame(1 / 60); cpu.push(performance.now() - t);
-            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); all.push(performance.now() - t);
-          }
-          still = before; first = true;
-          renderer.setPixelRatio(sharpness());
-          resize();
-          const tell = (v: number[]): Record<string, number> => { const s = [...v].sort((x, y) => x - y); const at = (q: number): number => Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))] * 10) / 10; return { p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }; };
-          return { cpu: tell(cpu), all: tell(all), slowest: all.map((ms, i) => [i, Math.round(ms * 10) / 10, Math.round(cpu[i] * 10) / 10]).sort((x, y) => y[1] - x[1]).slice(0, 8) };
-        },
-        info: () => ({ ...renderer.info.render }),
-        /** A repeatable picture from a named spot: same size, wind and rain at a fixed moment. */
-        shot(id: string | View, time = 0, width = 1280): string {
-          renderer.setPixelRatio(1);
-          renderer.setSize(width, Math.round((width * 9) / 16), false);
-          camera.aspect = 16 / 9;
-          camera.updateProjectionMatrix();
-          still = typeof id === 'string' ? [...VIEWS, ...STILLS].find((v) => v.id === id)! : id;
-          world.clock = time;
-          for (let i = 0; i < 2; i++) { first = true; frame(0); }
-          // Leaf edges leave the canvas half transparent; over black, as on the page, that does not show.
-          const flat = document.createElement('canvas');
-          flat.width = canvas.width; flat.height = canvas.height;
-          flat.getContext('2d', { alpha: false })!.drawImage(canvas, 0, 0);
-          const picture = flat.toDataURL('image/png');
-          renderer.setPixelRatio(sharpness());
-          resize();
-          return picture;
-        },
-      },
+    // Measuring and looking at things begins with everything in place; `&early` does not wait.
+    if (!params.has('early')) { await settled; world.unveil(); if (!still && !plan) await lookRound(); }
+    const { installTools } = await import('./tools');
+    installTools({
+      surfaces: assets?.surfaces, player, world, camera, sound, renderer, canvas, frame, sharpness, resize,
+      show: (v) => { still = v; first = true; },
+      step: (v) => { still = v; },
+      showing: () => still,
+      go,
+      pick: (wish) => { Object.assign(now, wish); hud.showScene(); return change(); },
     });
   }
 }

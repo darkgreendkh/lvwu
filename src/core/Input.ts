@@ -12,6 +12,10 @@ export class Input {
   private interactPending = false;
   /** How far the view turns with the mouse, next to the usual. */
   sensitivity = 1;
+  /** Told of every key as it goes down, and of 'Mouse0' and 'Mouse2', while in control. True: seen to, nothing else shall come of it. */
+  onPress?: (code: string) => boolean;
+  /** Told how far the wheel has turned, in notches, forward positive. */
+  onWheel?: (turns: number) => void;
   private lockCallbacks: Array<(locked: boolean) => void> = [];
 
   constructor(
@@ -23,6 +27,7 @@ export class Input {
     win.addEventListener('blur', this.clearKeys);
     win.addEventListener('mousemove', this.onMouseMove);
     win.addEventListener('mousedown', this.onMouseDown);
+    win.addEventListener('wheel', this.onTurn, { passive: true });
     document.addEventListener('visibilitychange', this.onVisibility);
     document.addEventListener('pointerlockchange', this.onLockChanged);
   }
@@ -81,6 +86,7 @@ export class Input {
     this.win.removeEventListener('blur', this.clearKeys);
     this.win.removeEventListener('mousemove', this.onMouseMove);
     this.win.removeEventListener('mousedown', this.onMouseDown);
+    this.win.removeEventListener('wheel', this.onTurn);
     document.removeEventListener('visibilitychange', this.onVisibility);
     document.removeEventListener('pointerlockchange', this.onLockChanged);
     this.lockCallbacks = [];
@@ -108,10 +114,16 @@ export class Input {
     // Arrow keys walk here; they must not move a slider left in focus on the pause page.
     if (this.active && e.code.startsWith('Arrow')) e.preventDefault();
     this.keys.add(e.code);
-    if (e.code === 'KeyE' && !e.repeat) this.interactPending = true;
+    if (e.repeat) return;
+    if (this.active && this.onPress?.(e.code)) return;
+    if (e.code === 'KeyE') this.interactPending = true;
   };
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (this.active && this.onPress?.(`Mouse${e.button}`)) return;
     if (e.button === 0 && this.locked) this.interactPending = true;
+  };
+  private readonly onTurn = (e: WheelEvent): void => {
+    if (this.active && e.deltaY) this.onWheel?.(-Math.sign(e.deltaY) * Math.min(3, Math.max(0.2, Math.abs(e.deltaY) / 100)));
   };
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);

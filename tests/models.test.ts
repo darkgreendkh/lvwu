@@ -2,15 +2,19 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { OUTER, SWITCHES, expandHouse } from '../src/layout/house';
+import { openModel } from '../src/render/unpack';
 import { SCENES } from '../src/scenes';
 
 const DIR = 'public/assets/house';
 interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
 interface Gltf { nodes: Node[]; meshes: { primitives: { attributes: Record<string, number> }[] }[]; accessors: { min?: number[]; max?: number[] }[] }
 
+/** Every model as a plain .glb. */
+const files = new Map<string, DataView>();
+for (const f of existsSync(DIR) ? readdirSync(DIR) as string[] : []) if (f.endsWith('.glbz')) { const b = readFileSync(`${DIR}/${f}`); files.set(f.slice(0, -5), new DataView(await openModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer))); }
 function readModel(name: string): Gltf {
-  const b = readFileSync(`${DIR}/${name}.glb`);
-  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as Gltf;
+  const b = files.get(name)!;
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(b.buffer, 20, b.getUint32(12, true)))) as Gltf;
 }
 
 /** Extents in the item's own frame. */
@@ -72,7 +76,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     const UNUSED = new Set(['forest-floor_arm.webp', 'forest-floor_normal.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
     for (const [id, spec] of Object.entries(SCENES)) {
       const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (!!spec.night || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
-        + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdr`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
+        + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdrz`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
       expect(bytes / 1e6, id).toBeLessThan(150);
     }
   });
@@ -92,7 +96,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
       for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) { expect(lit[name], `${id} ${name}`).toBe(manifest[name]); expect(existsSync(`${dir}/${name}.exr`)).toBe(true); }
       expect(existsSync(`${dir}/ground.exr`)).toBe(true);
       expect(existsSync(`${dir}/ground_sun.png`)).toBe(spec.sun.intensity > 0);
-      expect(existsSync(`public/assets/sky/${spec.sky}.hdr`)).toBe(true);
+      expect(existsSync(`public/assets/sky/${spec.sky}.hdrz`)).toBe(true);
       for (const p of ['cards_color', 'cards_normal', 'far_color', 'far_normal']) expect(existsSync(`public/assets/plants/${spec.plants}/${p}.webp`), `${spec.plants} ${p}`).toBe(true);
       expect(existsSync(`${dir}/snow.exr`)).toBe(spec.snow > 0);
       if (spec.snow) expect(lit.snow, `${id} snow`).toBe(manifest.snow);
@@ -100,15 +104,15 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   });
 
   it('keep snow out of the house', () => {
-    const b = readFileSync(`${DIR}/snow.glb`); const g = readModel('snow') as Gltf & { bufferViews: { byteOffset?: number; byteStride?: number }[]; accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[] };
-    const start = 20 + b.readUInt32LE(12) + 8;
+    const b = files.get('snow')!; const g = readModel('snow') as Gltf & { bufferViews: { byteOffset?: number; byteStride?: number }[]; accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[] };
+    const start = 20 + b.getUint32(12, true) + 8;
     let n = 0; const inside: string[] = [];
     for (const node of g.nodes) if (node.mesh !== undefined) for (const p of g.meshes[node.mesh].primitives) {
       const a = g.accessors[p.attributes.POSITION]; const v = g.bufferViews[a.bufferView];
       expect(a.componentType).toBe(5126);
       for (let i = 0; i < a.count; i++) {
         const at = start + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (v.byteStride ?? 12);
-        const [x, y, z] = [0, 4, 8].map((o) => b.readFloatLE(at + o) as number).map((c, k) => c + (node.translation?.[k] ?? 0));
+        const [x, y, z] = [0, 4, 8].map((o) => b.getFloat32(at + o, true)).map((c, k) => c + (node.translation?.[k] ?? 0));
         n++;
         if (x > OUTER.x0 + 0.2 && x < OUTER.x1 - 0.2 && z > OUTER.z0 + 0.2 && z < OUTER.z1 - 0.2 && y > 0 && y < 5.9) inside.push(`${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}`);
       }

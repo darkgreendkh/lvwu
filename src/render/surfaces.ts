@@ -91,6 +91,11 @@ export class Surfaces {
     return t;
   }
 
+  /** Every photo asked for so far. */
+  get all(): Iterable<THREE.Texture> { return this.cache.values(); }
+  /** Until everything asked for is here. */
+  async arrived(): Promise<void> { await Promise.all(this.arriving.values()); }
+
   /** Brings in a surface that only some scenes need, for the ground and perhaps for models too. */
   async ready(name: string, models: boolean): Promise<void> {
     const kinds = ['color', 'normal', 'arm'] as const;
@@ -163,7 +168,7 @@ const TINT_MAX = 1.5;
  *  Null for those that shine, let light through or have rules of their own. */
 export function familyOf(name: string): string | null {
   const d = DEFS[name];
-  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror'].includes(name)) return null;
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur'].includes(name)) return null;
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
@@ -291,6 +296,10 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       s.uniforms.nearLamps = NEAR_LAMPS;
       f = f.replace('#include <common>', `#include <common>\n${NEAR_LAMPS_GLSL}`);
       if (!leaf) f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance += lampsNear(vProbeWorld);');
+    }
+    if (translucent && leaf === 'indoors') {
+      // Light from behind: the window by day, the lamps for whoever stands outside at night.
+      f = f.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\niblIrradiance += ${translucent.toFixed(2)} * getIBLIrradiance(-geometryNormal);`);
     }
     if (overhead) {
       // Seen from below: the sky glows through the cloth, and it hangs over grey boards, not over the meadow's green.

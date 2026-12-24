@@ -1,12 +1,13 @@
-"""Sky photos for the scenes in layout/scenes.json -> public/assets/sky/<sky>.hdr. Usage: prepare_sky.py [scene ...]
+"""Sky photos for the scenes in layout/scenes.json -> build/sky/<sky>.hdr, packed in public/assets/sky. Usage: prepare_sky.py [scene ...]
 Clear skies lose their sun disc (the game's own sun replaces it) and are turned so the glow sits where that sun stands.
 A moonlit sky is the same blue sky, only far darker: night scenes use the day photos, dimmed by `gain`, paler, with the Milky Way added.
 Moon and stars are drawn by the game (src/outdoors/nightsky.ts)."""
 import json, os, sys
 import cv2, numpy as np
+import pack
 
 scenes = json.load(open('layout/scenes.json'))
-os.makedirs('public/assets/sky', exist_ok=True)
+os.makedirs('public/assets/sky', exist_ok=True); os.makedirs('build/sky', exist_ok=True)
 
 
 def fbm(p, seed, octaves=5):
@@ -133,8 +134,8 @@ for name in sys.argv[1:] or scenes:
     im = (im * (1 - k) + ground * k).astype(np.float32)
     # Clouds without sun have no fine edges.
     if not c['sun']['intensity'] and not c.get('night'): im = cv2.resize(im, (2048, 1024), interpolation=cv2.INTER_AREA)
-    file = f"public/assets/sky/{c['sky']}.hdr"
-    cv2.imwrite(file, im)
+    file = f"build/sky/{c['sky']}.hdr"
+    cv2.imwrite(file, im); pack.pack_sky(file)
     lat = np.pi * (np.arange(len(im)) + 0.5) / len(im); share = (np.sin(lat) * np.maximum(np.cos(lat), 0))[:, None]
     print('  light on open ground', ((im.mean(1) * share).sum(0) / share.sum())[::-1].round(3))
     print(name, round(os.path.getsize(file) / 1e6, 1), 'MB', im.max(), 'horizon', im[int(im.shape[0] * 0.46):int(im.shape[0] * 0.495)].mean((0, 1))[::-1].round(3))

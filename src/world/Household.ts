@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import type { Cue, Sound } from '../audio/Sound';
+import type { Interactable } from '../interact/Interactable';
+import { groundHeight } from '../layout/grounds';
+import { expandHouse, rotate } from '../layout/house';
+import { Wildlife } from '../outdoors/wildlife';
+import type { SeatSpec } from '../player/Seat';
+import type { Assets, Reflections } from '../render/assets';
+import type { SceneSpec } from '../scenes';
+import { Boat } from './Boat';
+import { Book } from './Book';
+import { Cat, catSpot } from './Cat';
+import { CURTAINS, Curtain } from './Curtains';
+import { Footprints } from './Footprints';
+import { Kettle } from './Kettle';
+import { Radio } from './Radio';
+import { Steam } from './Steam';
+import { hitbox } from './hitbox';
+import { FIELD_NOTES, NOTES } from './notes';
+import type { RoomId } from './rooms';
+
+/** Top of the chimney. */
+const FLUE = new THREE.Vector3(-5.5, 8.98, 0.3);
+/** How thick snow lies on boards (blender/snow.py). */
+const SNOW_DEEP = 0.07;
+
+export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light the hall. */ lit: number; dark: boolean; fire: number; /** Whether the lake may be in sight. */ outside: boolean }
+
+/** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
+export class Household {
+  readonly group = new THREE.Group();
+  readonly interactables: Interactable[] = [];
+  readonly curtains: Curtain[];
+  readonly kettle: Kettle;
+  readonly radio: Radio;
+  readonly cat: Cat;
+  readonly boat: Boat;
+  readonly wildlife: Wildlife;
+  readonly prints = new Footprints();
+  /** The one that is being read, if any. */
+  readonly books = [new Book(NOTES), new Book(FIELD_NOTES)];
+  private readonly smoke = new Steam({ count: 30, up: 5.2, size: [0.13, 1.15], seconds: 11, lean: [2.3, 0.9], thick: 0.45, color: new THREE.Color() });
+  private readonly cloths: THREE.MeshStandardMaterial[] = [];
+  private spec: SceneSpec | null = null;
+  /** Rooms whose reflections are out of date since a curtain has come to rest. */
+  readonly changed: RoomId[] = [];
+  sound: Pick<Sound, 'play' | 'hold'> | null = null;
+  onBoard?: (seat: SeatSpec) => void;
+  onAshore?: () => void;
+  onRead?: (book: Book) => void;
+
+  constructor(private readonly assets: Assets) {
+    const { surfaces, extras, reflecting } = assets;
+    const items = expandHouse().furniture;
+    const place = (id: string, x: number, y: number, z: number): { at: THREE.Vector3; turn: number } => {
+      const f = items.find((i) => i.id === id)!; const [dx, dz] = rotate(x, z, f.rotY);
+      return { at: new THREE.Vector3(f.base[0] + dx, f.base[1] + y, f.base[2] + dz), turn: f.rotY };
+    };
+    this.curtains = CURTAINS.map((c) => {
+      const m = surfaces.make('curtain', undefined, 'indoors'); m.userData.room = c.room;
+      // Daylight comes through linen a little warmer.
+      m.color.setRGB(0.95, 0.875, 0.75);
+      reflecting[c.room].push(m); this.cloths.push(m);
+      const made = new Curtain(c, m);
+      made.onMove = () => this.play('cloth', { x: c.meet, y: c.top - 0.4, z: c.z }, 0.9);
+      return made;
+    });
+    const hob = place('counter-e', -0.56, 0.909, -0.14); const cup = place('counter-e', -0.18, 0.903, -0.1); const shelf = place('bookshelf-low', 0.34, 0.9, 0.02);
+    this.kettle = new Kettle(extras.kettle, extras.cup, hob.at, hob.turn + 0.5, cup.at);
+    this.kettle.onPour = () => this.play('pour', cup.at, 1);
+    this.radio = new Radio(shelf.at, shelf.turn);
+    this.cat = new Cat(extras['cat-asleep'], extras['cat-awake']);
+    this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8); };
+    this.boat = new Boat(extras.boat, extras.oar, extras['boat-cap'], surfaces.make('wicker'));
+    this.boat.onStroke = () => this.play('oar', this.boat.seat.position, 0.8);
+    this.boat.onBoard = (seat) => this.onBoard?.(seat);
+    this.wildlife = new Wildlife(extras.drake, extras.duck);
+    this.wildlife.onQuack = (at, loud) => this.play('quack', at, loud, true);
+    this.smoke.mesh.position.copy(FLUE);
+    const table = place('coffee-table', 0.14, 0.43, -0.03); const wall = place('book-wall', 0.4, 1.25, 0);
+    this.reads(this.books[0], hitbox([0.42, 0.12, 0.34], table.at, table.turn + THREE.MathUtils.degToRad(24)), '翻开湖边手记');
+    this.reads(this.books[1], hitbox([3.4, 1.5, 0.36], wall.at, wall.turn), '抽一本书看看');
+    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
+    this.interactables.push(...this.curtains, this.kettle, this.radio, this.cat, this.boat);
+  }
+
+  private reads(book: Book, object: THREE.Object3D, prompt: string): void {
+    this.group.add(object);
+    book.onTurn = () => this.play('page', undefined, 1);
+    this.interactables.push({ object, prompt: () => (this.reading ? null : prompt), interact: () => { book.show(); this.play('page', undefined, 1); this.onRead?.(book); } });
+  }
+
+  get reading(): Book | null { return this.books.find((b) => b.open) ?? null; }
+
+  private play(cue: Cue, at: THREE.Vector3Like | undefined, gain: number, outdoors = false): void { this.sound?.play(cue, { at, gain, outdoors }); }
+
+  /** Not for the pictures that rooms reflect. */
+  get passing(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, ...this.books.map((b) => b.group)]; }
+  /** Not for the lake's mirror: too small, or indoors. */
+  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.kettle.group, this.cat.group, ...this.books.map((b) => b.group)]; }
+
+  /** What is left of the daylight in a room. */
+  daylight(room: RoomId): number { return this.curtains.find((c) => c.room === room)?.lets ?? 1; }
+  /** What is left of a room's lamps to whoever stands outside. */
+  shows(room: RoomId): number { return 1 - 0.75 * (this.curtains.find((c) => c.room === room)?.t ?? 0); }
+
+  /** Another season, weather or time. */
+  enter(spec: SceneSpec, sun: THREE.Color, reflections: Reflections | null): void {
+    this.spec = spec;
+    this.wildlife.suit(spec, sun);
+    const winter = spec.plants === 'winter';
+    this.settleCat(reflections);
+    if (winter && this.boat.aboard) this.onAshore?.();
+    // Laid up for the winter.
+    this.boat.group.visible = !winter; this.boat.tied.visible = !winter && !this.boat.aboard;
+    this.prints.clear();
+  }
+
+  private settleCat(reflections: Reflections | null): void {
+    const { spec, cat, assets } = this;
+    if (!spec) return;
+    cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null, lamps: spec.lamps ?? false }));
+    for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) {
+      const kept = list.filter((m) => !cat.materials.includes(m));
+      if (room === cat.spot.room) kept.push(...cat.materials);
+      list.splice(0, list.length, ...kept);
+    }
+    for (const m of cat.materials) { m.envMap = reflections?.rooms[cat.spot.room] ?? assets.blank; m.userData.room = cat.spot.room; }
+  }
+
+  /** A step taken in the snow, there where the feet are. */
+  step(feet: THREE.Vector3, yaw: number): void {
+    const ground = groundHeight(feet.x, feet.z); const onGround = Math.abs(feet.y - ground) < 0.12;
+    this.prints.press({ x: feet.x, y: onGround ? ground : feet.y + SNOW_DEEP, z: feet.z }, yaw, onGround ? groundHeight : () => 0);
+  }
+
+  /** Returns whether the sun's shadows have changed. */
+  update(dt: number, camera: THREE.PerspectiveCamera | null, o: Around): boolean {
+    const { sound, spec } = this; let moved = false;
+    this.changed.length = 0;
+    for (const c of this.curtains) {
+      if (c.update(dt)) { moved = true; if (c.t === 0 || c.t === 1) this.changed.push(c.room); }
+      c.object.visible = c.room === 'hall' ? o.seen.ground : o.seen.first;
+    }
+    const near = o.eye.distanceTo(this.kettle.object.position) < 12;
+    this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * o.lit : 1.15) / o.exposure);
+    this.kettle.group.visible = o.seen.ground && (near || o.eye.z > 0);
+    const upstairs = this.cat.spot.room !== 'hall';
+    this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground);
+    this.wildlife.group.visible = o.outside;
+    if (this.boat.update(dt)) moved = true;
+    const { boat } = this;
+    this.wildlife.update(dt, o.eye, boat.aboard ? boat.course : null);
+    const light = this.wildlife.light.value;
+    this.smoke.tint(light.r * 0.5, light.g * 0.52, light.b * 0.55);
+    this.smoke.update(dt, o.outside ? o.fire * (spec?.fall ? 0.7 : 1) : 0);
+    if (camera) for (const b of this.books) b.update(dt, camera, o.exposure, o.lit);
+    if (sound) {
+      const { kettle, radio, cat } = this;
+      sound.hold('kettle', kettle.hum, kettle.object.position);
+      sound.hold('whistle', kettle.whistle, kettle.spout);
+      sound.hold('radio', radio.on ? 1 : 0, radio.object.position, radio.take);
+      sound.hold('purr', cat.purr, cat.group.position);
+    }
+    return moved;
+  }
+}

@@ -9,9 +9,9 @@ export type Slider = keyof typeof RANGES;
 const KEY = 'lvwu.settings';
 
 /** What each picture quality costs. */
-export const QUALITY: Record<Quality, { pixelRatio: number; shadowMap: number; lake: [number, number]; mirror: number; grass: number; rain: number }> = {
-  high: { pixelRatio: 1.5, shadowMap: 4096, lake: [960, 540], mirror: 640, grass: 1, rain: 1 },
-  medium: { pixelRatio: 1, shadowMap: 2048, lake: [480, 270], mirror: 384, grass: 0.5, rain: 0.6 },
+export const QUALITY: Record<Quality, { pixelRatio: number; shadowMap: number; lake: [number, number]; mirror: number; grass: number; rain: number; /** Soft shade where things touch. */ shades: boolean }> = {
+  high: { pixelRatio: 1.5, shadowMap: 4096, lake: [960, 540], mirror: 640, grass: 1, rain: 1, shades: true },
+  medium: { pixelRatio: 1, shadowMap: 2048, lake: [480, 270], mirror: 384, grass: 0.5, rain: 0.6, shades: false },
 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;

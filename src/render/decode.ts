@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Job, Reply } from './decode.worker';
 
 /** Light maps and skies take half a second each to unpack: several at a time, off the main thread. */
 const WORKERS = 4;
+type Done = Exclude<Reply, { error: string }>;
+type Picture = Extract<Reply, { width: number }>;
 interface Worker_ { worker: Worker; busy: number }
 const pool: Worker_[] = [];
-const waiting = new Map<number, { resolve: (r: Exclude<Reply, { error: string }>) => void; reject: (e: Error) => void }>();
+const waiting = new Map<number, { resolve: (r: Done) => void; reject: (e: Error) => void }>();
 let last = 0;
 
 function next(): Worker_ {
@@ -25,28 +28,38 @@ function next(): Worker_ {
   return pool.reduce((a, b) => (b.busy < a.busy ? b : a));
 }
 
-/** An .exr or .hdr picture as a half-float texture, set up as three's own loaders do. */
-export async function loadLight(url: string, manager?: THREE.LoadingManager): Promise<THREE.DataTexture> {
+async function decode<T, D extends Done>(url: string, manager: THREE.LoadingManager | undefined, use: (d: D) => T | Promise<T>): Promise<T> {
   manager?.itemStart(url);
   try {
     const id = ++last;
-    const p = await new Promise<Exclude<Reply, { error: string }>>((resolve, reject) => {
+    return await use(await new Promise<Done>((resolve, reject) => {
       waiting.set(id, { resolve, reject });
       const w = next();
       w.busy++;
       w.worker.postMessage({ id, url } satisfies Job);
-    });
-    const t = new THREE.DataTexture(p.data, p.width, p.height, p.format as THREE.PixelFormat, p.type as THREE.TextureDataType);
-    t.colorSpace = THREE.LinearSRGBColorSpace;
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    t.flipY = url.includes('.hdr');
-    t.needsUpdate = true;
-    return t;
+    }) as D);
   } catch (err) {
     manager?.itemError(url);
     throw err;
   } finally {
     manager?.itemEnd(url);
   }
+}
+
+/** A packed model (.glbz, scripts/pack.py). */
+export function loadModel(url: string, manager?: THREE.LoadingManager): Promise<THREE.Group> {
+  return decode(url, manager, async ({ file }: Extract<Reply, { file: ArrayBuffer }>) => (await new GLTFLoader().parseAsync(file, '')).scene);
+}
+
+/** An .exr or .hdrz picture as a half-float texture, set up as three's own loaders do. */
+export function loadLight(url: string, manager?: THREE.LoadingManager): Promise<THREE.DataTexture> {
+  return decode(url, manager, (p: Picture) => {
+    const t = new THREE.DataTexture(p.data, p.width, p.height, p.format as THREE.PixelFormat, p.type as THREE.TextureDataType);
+    t.colorSpace = THREE.LinearSRGBColorSpace;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.flipY = url.includes('.hdrz');
+    t.needsUpdate = true;
+    return t;
+  });
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ECHOES, clap } from './echo';
 import { glide, rampTo } from './ramp';
-import type { RoomId } from '../world/rooms';
+import { roomAt, type RoomId } from '../world/rooms';
 import { HEARTH, type Levels, type Surface } from './soundscape';
 
 const POOLS = {
@@ -23,6 +23,13 @@ const POOLS = {
   sparrow: ['birds/sparrow-1', 'birds/sparrow-2', 'birds/sparrow-3'],
   cricket: ['wildlife/cricket-1', 'wildlife/cricket-2', 'wildlife/cricket-3'],
   frog: ['wildlife/frog-1', 'wildlife/frog-2', 'wildlife/frog-3'],
+  quack: ['made/quack-1', 'made/quack-2', 'made/quack-3'],
+  oar: ['made/oar-1', 'made/oar-2', 'made/oar-3'],
+  page: ['made/page-1', 'made/page-2'],
+  meow: ['made/meow'],
+  knob: ['made/knob'],
+  pour: ['made/pour'],
+  shutter: ['made/shutter'],
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
@@ -35,7 +42,14 @@ const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { rain: 0.62, rainIndoors:
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
   doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2, cricket: 0.1, frog: 0.16,
+  quack: 0.3, oar: 0.26, page: 0.2, meow: 0.26, knob: 0.2, pour: 0.3, shutter: 0.25,
 };
+/** What sounds from one spot for as long as something goes on. Fetched the first time it is wanted. */
+const HELD = {
+  kettle: { files: ['made/kettle'], gain: 0.3 }, whistle: { files: ['made/whistle'], gain: 0.12 }, purr: { files: ['made/purr'], gain: 0.4 },
+  radio: { files: ['made/radio-lakeside', 'made/radio-after-rain', 'made/radio-by-the-fire'], gain: 0.55 },
+} as const;
+export type Held = keyof typeof HELD;
 const LOOP_RMS = 0.1;
 const CUE_PEAK = 0.8;
 const MASTER = 0.9;
@@ -45,7 +59,7 @@ const CALLS: [number, number] = [2.2, 8];
 const OPEN_AIR = 18000;
 const MUFFLED = 700;
 
-const url = (name: string): string => `${import.meta.env.BASE_URL}audio/${name}.m4a`;
+const url = (name: string): string => `${import.meta.env.BASE_URL}audio/${name}.${name.startsWith('made/') ? 'mp3' : 'm4a'}`;
 
 /**
  * All sound of the place. Silent until `unlock()` (browsers want a click first), and silent for good about any file
@@ -158,6 +172,12 @@ export class Sound {
     for (const [key, gain] of this.loops) glide(gain.gain, LOOP_GAIN[key] * levels[key], now, 0.25);
     glide(this.outside.frequency, MUFFLED * (OPEN_AIR / MUFFLED) ** THREE.MathUtils.clamp((levels.outside - 0.1) / 0.9, 0, 1), now, 0.25);
     for (const [id, heard] of this.rooms) glide(heard.gain, id === room ? ECHOES[id].wet : 0, now, 0.18);
+    for (const h of this.held.values()) {
+      // Walls and floors in between take most of it, the high notes above all.
+      const apart = Math.abs(h.at.y - camera.position.y) > 2.2 || room !== null && roomAt(h.at.x, h.at.y, h.at.z) !== room; const out = room === null;
+      glide(h.tone.frequency, out ? 500 : apart ? 900 : OPEN_AIR, now, 0.3);
+      h.panner.refDistance = out ? 0.35 : apart ? 0.7 : 1.4;
+    }
     this.birds = levels.birds;
     this.singers = levels.singers;
     this.crickets = levels.crickets; this.frogs = levels.frogs;
@@ -218,6 +238,46 @@ export class Sound {
     if (!o.outdoors) last.connect(this.walls);
     src.onended = () => last.disconnect();
     src.start();
+  }
+
+  private readonly held = new Map<Held, { at: THREE.Vector3; level: number; gain: GainNode; tone: BiquadFilterNode; panner: PannerNode; take: number; src: AudioBufferSourceNode | null }>();
+  private readonly fetching = new Map<string, Promise<AudioBuffer | null>>();
+
+  /** Keeps something sounding at a spot, as loud as `level`; 0 lets it fade away. `take`: which of its recordings comes first; they follow one another. */
+  hold(what: Held, level: number, at?: THREE.Vector3Like, take = 0): void {
+    const { ctx } = this; const { gain: usual, files } = HELD[what];
+    if (!ctx) return;
+    let h = this.held.get(what);
+    if (!h) {
+      if (level <= 0 || !at) return;
+      const gain = new GainNode(ctx, { gain: 0 }); const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_AIR, Q: 0.3 });
+      const panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.4, rolloffFactor: 1 });
+      let from: AudioNode = gain;
+      // The radio's own small loudspeaker.
+      if (what === 'radio') for (const f of [{ type: 'highpass', frequency: 170 }, { type: 'lowpass', frequency: 5200 }, { type: 'peaking', frequency: 1100, gain: 3, Q: 0.8 }] as const) from = from.connect(new BiquadFilterNode(ctx, f));
+      from.connect(tone).connect(panner); panner.connect(this.master); panner.connect(this.walls);
+      this.held.set(what, h = { at: new THREE.Vector3(), level: 0, gain, tone, panner, take, src: null });
+    }
+    if (at) { h.at.copy(at); h.panner.positionX.value = at.x; h.panner.positionY.value = at.y; h.panner.positionZ.value = at.z; }
+    if (level > 0 && h.level <= 0) { h.take = take % files.length; void this.follow(what); }
+    h.level = level;
+    if (level <= 0) { const { src } = h; h.src = null; if (src) { src.onended = null; try { src.stop(ctx.currentTime + 1.2); } catch { /* never started */ } } }
+    glide(h.gain.gain, usual * level, ctx.currentTime, level > 0 ? 0.25 : 0.2);
+  }
+
+  /** Plays the next recording of something held, and the one after it when that has ended. */
+  private async follow(what: Held): Promise<void> {
+    const { ctx } = this; const h = this.held.get(what); const { files } = HELD[what];
+    if (!ctx || !h) return;
+    const name = files[h.take % files.length]; const take = h.take;
+    if (!this.fetching.has(name)) this.fetching.set(name, fetchBytes(url(name)).then((b) => (b ? ctx.decodeAudioData(b) : null)).then((b) => { if (b) even(b, true); return b; }).catch(() => null));
+    const buffer = await this.fetching.get(name)!;
+    if (!buffer || h.level <= 0 || h.src || h.take !== take) return;
+    const src = h.src = new AudioBufferSourceNode(ctx, { buffer, loop: files.length === 1 });
+    src.connect(h.gain);
+    src.onended = () => { if (h.src !== src) return; h.src = null; h.take++; if (h.level > 0) void this.follow(what); };
+    // A little pause between two pieces.
+    src.start(ctx.currentTime + (files.length > 1 ? 0.6 : 0));
   }
 
   /** What is loaded and how loud it is, for the debug page. */

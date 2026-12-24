@@ -268,6 +268,23 @@ def basket(at, w, h, d):
     return p
 
 
+def radio():
+    """A small walnut set: cloth in front of the loudspeaker, a dial, two knobs. Front toward -z."""
+    w, h, d = 0.27, 0.15, 0.10; f = -d / 2
+    p = [slab((w, d, h), (0, 0, 0), 'walnut', radius=0.022, bevel=0.005)]
+    m = Matrix.Translation(V(0, h / 2 + 0.006, 0)) @ Matrix.Rotation(math.radians(90), 4, 'X'); p[0].data.transform(m)
+    p.append(box((0.142, 0.112, 0.004), (0.052, h / 2 + 0.006, f - 0.001), 'linen-sand', bevel=0.0015))
+    for k in range(7): p.append(box((0.142, 0.0035, 0.005), (0.052, 0.034 + k * 0.0157, f - 0.0035), 'walnut', bevel=0.001))
+    p.append(box((0.082, 0.034, 0.003), (-0.077, 0.112, f - 0.001), 'paper', bevel=0.001))
+    for k in range(9): p.append(box((0.0012, 0.009 if k % 2 else 0.014, 0.001), (-0.109 + k * 0.008, 0.115, f - 0.0032), 'soot', bevel=0))
+    p.append(box((0.0014, 0.028, 0.0012), (-0.066, 0.112, f - 0.0034), 'brass', bevel=0))
+    for x, r in ((-0.100, 0.015), (-0.054, 0.015)): p.append(lathe([(0, 0), (r, 0), (r, 0.012), (r - 0.002, 0.015), (0, 0.015)], (x, 0.058, f), 'brass', segs=28, rot=(-90, 0, 0)))
+    p.append(tube([(-0.09, h + 0.008, 0.02), (-0.09, h + 0.034, 0.02), (0.09, h + 0.034, 0.02), (0.09, h + 0.008, 0.02)], 0.005, 'leather', segs=8, smooth_path=5))
+    for x in (-0.1, 0.1):
+        for z in (-0.03, 0.03): p.append(lathe([(0, 0), (0.008, 0), (0.008, 0.008), (0, 0.008)], (x, 0, z), 'soot', segs=12))
+    return p
+
+
 def low_shelf(w, h, d):
     """Oak shelf, two rows of four, open to the front (-z), filled unevenly."""
     t, p = 0.024, []
@@ -299,7 +316,7 @@ def low_shelf(w, h, d):
         for v in o.data.vertices: v.co.y = max(v.co.y, 0.006 - d / 2)
     p += plant
     p += vase_with_sprigs((-0.30, h, 0.02), seed=2)
-    p += [slab((0.27, 0.15, 0.10), (0.34, h + 0.079, 0.02), 'walnut', radius=0.02, bevel=0.006), box((0.15, 0.11, 0.004), (0.29, h + 0.079, -0.031), 'linen-white', bevel=0.001), lathe([(0.022, 0), (0.022, 0.012), (0.019, 0.014), (0, 0.014)], (0.42, h + 0.10, -0.03), 'brass', segs=24, rot=(-90, 0, 0)), lathe([(0.011, 0), (0.011, 0.01), (0, 0.011)], (0.42, h + 0.05, -0.03), 'brass', segs=18, rot=(-90, 0, 0))]
+    p += [move(o, (0.34, h, 0.02)) for o in radio()]
     p += book((0.72, h, 0.0), 0.2, 0.27, 0.03, BOOK[9], rot=(0, 82, 0)) + book((0.725, h + 0.03, 0.0), 0.16, 0.23, 0.02, BOOK[2], rot=(0, 97, 0))
     return p
 

@@ -51,6 +51,19 @@ def unwrap(obs, size):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0, area_weight=0.6, correct_aspect=False, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    # Cloth brings its own cut: whole pieces, where its folds would otherwise fall into a hundred scraps.
+    for o in obs:
+        cut = o.data.uv_layers.get('Flat')
+        if not cut: continue
+        n = len(o.data.loops); a, b = np.empty(n * 2, np.float32), np.empty(n * 2, np.float32)
+        cut.data.foreach_get('uv', a); o.data.uv_layers['Lightmap'].data.foreach_get('uv', b)
+        a, b = a.reshape(-1, 2), b.reshape(-1, 2); mine = a.min(1) > 1; b[mine] = a[mine]
+        o.data.uv_layers['Lightmap'].data.foreach_set('uv', b.ravel()); o.data.uv_layers.remove(cut)
+        o.data.uv_layers.active = o.data.uv_layers['Lightmap']
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 4) / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -171,8 +184,8 @@ def bake(group, obs, name=None):
     for m in {m for m in whole.data.materials}:
         n = m.node_tree.nodes.get('BakeTarget') or m.node_tree.nodes.new('ShaderNodeTexImage')
         n.name = 'BakeTarget'; n.image = img; m.node_tree.nodes.active = n
-    # The bare walls of the hall show every blotch.
-    s.cycles.samples = SAMPLES * (3 if group == 'shell' and not SHARED else 1)
+    # Bare walls show every blotch.
+    s.cycles.samples = SAMPLES * ({'shell': 3, 'upper': 2}.get(group, 1) if not SHARED else 1)
     s.cycles.diffuse_bounces = 7; s.cycles.max_bounces = 9; s.cycles.transparent_max_bounces = 24
     s.cycles.sample_clamp_indirect = 6; s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
     total = np.zeros(size * size * 4, np.float32)
@@ -193,7 +206,7 @@ def bake(group, obs, name=None):
     # Surfaces no lamp reaches are dark, not empty: their neighbours' light must not flow into them.
     if LAMPS or SPILT: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
     lit = total[..., :3].sum(2) > 0
-    total[..., :3] = tidy(total[..., :3], pos, nor, group in ('upper', 'suite') if LAMPS else group == 'shell' and not SHARED)
+    total[..., :3] = tidy(total[..., :3], pos, nor, group in ('upper', 'suite') if LAMPS else group in ('shell', 'upper') and not SHARED)
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
     moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit) if SCENE == BASE else 0
     if SPILT:
@@ -285,9 +298,9 @@ def export(name, obs):
         if 'Color' in o.data.color_attributes: o.data.color_attributes.active_color = o.data.color_attributes['Color']
     bpy.ops.export_scene.gltf(filepath=path(OUT, f'{name}.glb'), use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE',
                               export_normals=True, export_tangents=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=False, export_apply=False, export_animations=False, export_yup=True, export_extras=True)
-    slim(path(OUT, f'{name}.glb'))
+    size = slim(path(OUT, f'{name}.glb'))
     tris = sum(len(p.vertices) - 2 for o in obs for p in o.data.polygons)
-    say(name, 'exported', len(obs), 'objects', f'{tris / 1000:.0f}k tris', round(os.path.getsize(path(OUT, f'{name}.glb')) / 1e6, 1), 'MB')
+    say(name, 'exported', len(obs), 'objects', f'{tris / 1000:.0f}k tris', round(size / 1e6, 1), 'MB')
 
 
 bpy.context.preferences.view.show_splash = False

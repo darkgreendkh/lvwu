@@ -353,7 +353,7 @@ export class World {
       next.snow.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) { m.lightMap = map; m.lightMapIntensity = night ? Math.PI / KEEP : Math.PI; } });
     }
     WEATHER.day.value = night ? 0.012 : 1;
-    outdoors.night.show(night && !spec.fall ? next.sky : null);
+    outdoors.night.show(night && !spec.fall ? next.sky : null, spec.glow ?? 1);
     outdoors.fireflies.visible = night && spec.plants === 'summer' && !spec.fall;
     outdoors.uniforms.groundSun.value = next.groundSun;
     const rains = spec.fall === 'rain'; const snows = spec.fall === 'snow';

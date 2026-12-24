@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 
 /** Steps per second at walking and running pace (PLAYER.walkSpeed, runSpeed). */
-const WALK = { speed: 1.5, rate: 1.85 };
-const RUN = { speed: 3.5, rate: 2.75 };
+const WALK = { speed: 2.1, rate: 2.1 };
+const RUN = { speed: 4.6, rate: 3.0 };
 /** Below this horizontal speed (m/s) the player is standing. */
 const MIN_SPEED = 0.3;
 /** Above this the position jumped: a teleport, not a walk. */

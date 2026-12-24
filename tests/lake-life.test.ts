@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { WATER_Y, groundHeight } from '../src/layout/grounds';
-import { DUCK_ROUND, clearOf } from '../src/outdoors/wildlife';
+import { DUCK_ROUND, Flock, clearOf } from '../src/outdoors/ducks';
 import { MOORED, Rowing, floats } from '../src/world/Boat';
 
 describe('on the lake', () => {
@@ -11,6 +11,25 @@ describe('on the lake', () => {
       expect(clearOf(p.x, p.z, 1.6), `${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(true);
       expect(groundHeight(p.x, p.z)).toBeLessThan(WATER_Y - 0.25);
     }
+  });
+
+  it('has lively ducks: they get about, feed, stay apart and off the shore', () => {
+    let seed = 11; const r = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const f = new Flock(r); const far = f.ducks.map(() => 0); let tipped = 0; let flapped = 0; let fast = 0; let turned = 0; let most = 0; const steps = 60 * 600;
+    for (let i = 0; i < steps; i++) {
+      const before = f.ducks.map((d) => [d.x, d.z]); f.update(1 / 60, i / 60, null, null);
+      f.ducks.forEach((d, k) => {
+        const moved = Math.hypot(d.x - before[k][0], d.z - before[k][1]); far[k] += moved; most = Math.max(most, moved * 60);
+        if (d.pitch < -0.9) tipped++; if (d.spread > 0.8) flapped++; if (d.speed > 0.9) fast++; if (Math.abs(d.turn) > 1.6) turned++;
+        for (const v of Object.values(d)) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
+        if (i % 10 === 0) { expect(clearOf(d.x, d.z, 0.45), `${d.x.toFixed(1)}, ${d.z.toFixed(1)}`).toBe(true); expect(groundHeight(d.x, d.z)).toBeLessThan(WATER_Y - 0.2); }
+      });
+      if (i % 10 === 0) for (let a = 0; a < 5; a++) for (let b = 0; b < a; b++) expect(Math.hypot(f.ducks[a].x - f.ducks[b].x, f.ducks[a].z - f.ducks[b].z)).toBeGreaterThan(0.2);
+    }
+    const share = (n: number): number => n / (steps * 5);
+    for (const m of far) { expect(m).toBeGreaterThan(120); expect(m).toBeLessThan(420); }
+    expect(most).toBeLessThan(3);
+    expect(share(tipped)).toBeGreaterThan(0.03); expect(share(flapped)).toBeGreaterThan(0.005); expect(share(turned)).toBeGreaterThan(0.01); expect(share(fast)).toBeGreaterThan(0.004); expect(share(fast)).toBeLessThan(0.15);
   });
 
   it('moors the boat where it floats', () => { expect(floats(MOORED.x, MOORED.z, MOORED.yaw)).toBe(true); });

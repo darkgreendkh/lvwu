@@ -78,6 +78,7 @@ export class Household {
     this.radio = new Radio(shelf.at, shelf.turn);
     this.cat = new Cat(extras['cat-asleep'], extras['cat-awake']);
     this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8); };
+    this.cat.mind.onMeow = () => this.play('meow', this.cat.group.position, 0.55);
     this.boat = new Boat(extras.boat, extras.oar, extras['boat-cap'], surfaces.make('wicker'));
     this.boat.onStroke = () => this.play('oar', this.boat.seat.position, 0.8);
     this.boat.onBoard = (seat) => this.onBoard?.(seat);
@@ -102,7 +103,7 @@ export class Household {
   private play(cue: Cue, at: THREE.Vector3Like | undefined, gain: number, outdoors = false): void { this.sound?.play(cue, { at, gain, outdoors }); }
 
   /** Not for the pictures that rooms reflect. */
-  get passing(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, ...this.books.map((b) => b.group)]; }
+  get passing(): THREE.Object3D[] { return [this.cat.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, ...this.books.map((b) => b.group)]; }
   /** Not for the lake's mirror: too small, or indoors. */
   get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.kettle.group, this.cat.group, ...this.books.map((b) => b.group)]; }
 
@@ -127,7 +128,7 @@ export class Household {
   private settleCat(reflections: Reflections | null): void {
     const { spec, cat, assets } = this;
     if (!spec) return;
-    cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null, lamps: spec.lamps ?? false }));
+    cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null }));
     for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) {
       const kept = list.filter((m) => !cat.materials.includes(m));
       if (room === cat.spot.room) kept.push(...cat.materials);
@@ -155,7 +156,7 @@ export class Household {
     this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
     this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12);
     const upstairs = this.cat.spot.room !== 'hall';
-    this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground);
+    if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
     this.wildlife.group.visible = o.outside;
     if (this.boat.update(dt)) moved = true;
     const { boat } = this;

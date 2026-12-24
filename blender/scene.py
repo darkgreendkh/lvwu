@@ -87,6 +87,8 @@ def assemble(what):
         out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'green', 'glass') for o in out.get(k, []) if k != 'green' or not weather()['snow']])]
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
+    for k, obs in out.items():
+        if k not in ('ground', 'plants'): obs += split_cards(obs)
     light()
     return out
 
@@ -99,7 +101,7 @@ def views():
     return r
 
 
-def camera(view, eye=1.62, fov=65):
+def camera(view, eye=1.5, fov=65):
     feet, yaw, pitch = views()[view]
     c = bpy.data.objects.get('Cam')
     if not c:

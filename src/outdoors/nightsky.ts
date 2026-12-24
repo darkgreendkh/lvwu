@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { WEATHER } from '../weather/state';
+import { MOON_SIZE, buildMoon } from './moon';
 
 const STARS = 3600;
-/** The moon looks bigger than its half degree, as it does to people. */
-const MOON_SIZE = 0.0115;
 
 /** Even chances, the same on every visit. */
 function chances(seed: number): () => number {
@@ -42,6 +41,7 @@ export class NightSky {
   readonly group = new THREE.Group();
   private readonly stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly moon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly glow = { value: 1 };
 
   constructor(toMoon: THREE.Vector3, noise: THREE.Texture) {
     const { at, tint } = starField();
@@ -62,7 +62,7 @@ export class NightSky {
           vec3 behind = textureLod(sky, vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5), 0.0).rgb;
           float clear = smoothstep(1.35, 1.75, behind.b / max(behind.r, 1e-5));
           // Thick air near the horizon, and the moon's own glow.
-          float air = smoothstep(0.02, 0.32, d.y) * (1.0 - 0.75 * smoothstep(0.75, 1.0, dot(d, toMoon)));
+          float air = smoothstep(0.02, 0.32, d.y) * (1.0 - 0.75 * smoothstep(0.75, 1.0, dot(d, toMoon))) * step(dot(d, toMoon), ${Math.cos(MOON_SIZE * 1.15).toFixed(6)});
           float twinkle = 1.0 + (0.30 - 0.22 * d.y) * sin(clock * (5.0 + 7.0 * fract(tint.a * 91.7)) + position.x * 400.0);
           float light = tint.a * clear * air * twinkle;
           // Faint ones are a pixel; bright ones look larger, not only brighter.
@@ -90,43 +90,14 @@ export class NightSky {
       this.stars.material.uniformsNeedUpdate = true;
     };
 
-    this.moon = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { toMoon: toSun, noise: { value: noise } },
-      vertexShader: /* glsl */`
-        uniform vec3 toMoon; varying vec2 vAt;
-        void main() {
-          vAt = position.xy * 7.0;
-          vec3 right = normalize(cross(toMoon, vec3(0.0, 1.0, 0.0))); vec3 up = cross(right, toMoon);
-          vec3 d = toMoon + (right * position.x + up * position.y) * ${(MOON_SIZE * 7).toFixed(4)};
-          gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * d, 1.0)).xyww;
-        }`,
-      fragmentShader: /* glsl */`
-        uniform sampler2D noise; varying vec2 vAt;
-        void main() {
-          float r = length(vAt); float edge = fwidth(r);
-          float disc = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, r);
-          // Dark seas on the bright highlands; two days before full.
-          vec3 n = vec3(vAt, sqrt(max(0.0, 1.0 - r * r)));
-          vec2 at = vAt / (1.0 + n.z) * 0.9;
-          float wide = texture2D(noise, at * 0.115 + vec2(0.31, 0.62)).b; float fine = texture2D(noise, at * 0.6 + 0.17).b;
-          float seas = smoothstep(0.46, 0.60, wide + (fine - 0.5) * 0.12 - 0.10 * at.y);
-          float lit = smoothstep(-0.05, 0.35, dot(n, normalize(vec3(0.42, 0.10, 0.90))));
-          vec3 c = vec3(1.0, 0.965, 0.90) * mix(1.0, 0.56, seas) * (0.86 + 0.28 * fine) * lit * 0.34;
-          float halo = 0.010 * exp(-max(r - 1.0, 0.0) * 1.1) + 0.0028 * max(0.0, 1.0 - r / 7.0);
-          gl_FragColor = vec4(c * disc + vec3(0.80, 0.88, 1.0) * halo * (1.0 - disc), disc);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    }));
-    this.moon.frustumCulled = false;
-    this.moon.renderOrder = -1;
+    this.moon = buildMoon(toSun, sky, this.glow, noise, WEATHER.clock);
     this.group.add(this.stars, this.moon);
     this.group.visible = false;
   }
 
-  /** `sky`: the painted sky behind, or null when there is nothing to see: by day and under cloud. */
-  show(sky: THREE.Texture | null): void {
+  /** `sky`: the painted sky behind, and how strongly it is shown; null when there is nothing to see: by day and under cloud. */
+  show(sky: THREE.Texture | null, glow = 1): void {
+    this.glow.value = glow;
     this.group.visible = sky !== null;
     this.stars.material.uniforms.sky.value = sky;
   }

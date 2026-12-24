@@ -348,8 +348,9 @@ def picture(at, w, h, bands=BLUE_HILLS, lean=9, turn=0, seed=0):
 def shoe_cabinet(w, h, d):
     p = [box((w, 0.024, d), (0, h - 0.012, 0), 'walnut'), box((w - 0.02, h - 0.1, d - 0.03), (0, h / 2 + 0.028, 0.012), 'walnut', grain='y')]
     p += legs(w, d, 0.09, 'black-metal', r=0.01, splay=0)
+    reeds = [box((0.0155, h - 0.15, 0.012), (s * (w / 4) + (i - 8) * 0.0215, h / 2 + 0.03, -d / 2 + 0.018), 'walnut', bevel=0.003, grain='y') for s in (-1, 1) for i in range(17)]
+    p += one_light(reeds + [box((w - 0.024, h - 0.13, 0.004), (0, h / 2 + 0.03, -d / 2 + 0.0255), 'walnut-shade', bevel=0, grain='y')], (w / 2 - 0.011, 0.104, -d / 2 + 0.011), (0.022 - w, 0, 0), (0, h - 0.148, 0))
     for s in (-1, 1):
-        for i in range(17): p.append(box((0.014, h - 0.15, 0.012), (s * (w / 4) + (i - 8) * 0.0215, h / 2 + 0.03, -d / 2 + 0.018), 'walnut', bevel=0.002, grain='y'))
         p.append(tube([(s * 0.014, h * 0.5, -d / 2 + 0.006), (s * 0.014, h * 0.62, -d / 2 + 0.006)], 0.004, 'brass', segs=8))
     p.append(pot(0.085, 0.045, (-0.2, h, 0), 'ceramic-dark', wall=0.005, foot=0.5))
     for i in range(3): p.append(tube([(-0.2 + 0.02 * i, h + 0.014, 0.01 * i), (-0.17 + 0.012 * i, h + 0.02, 0.03 - 0.02 * i)], 0.004, 'brass', segs=8))
@@ -365,9 +366,9 @@ def sideboard(w, h, d):
     p.append(box((w - 2 * m, 0.02, d - 0.03), (0, 0.46, 0.005), 'oak')); p += legs(w, d, 0.14, 'oak', r=0.018, splay=0.01)
     for s in (-1, 1):
         x = s * (w / 2 - m / 2 - t / 4)
-        p.append(box((m - t - 0.006, h - 0.19, 0.016), (x, h / 2 + 0.055, -d / 2 + 0.012), 'oak', bevel=0.002, grain='y'))
-        n = round((m - 0.05) / 0.021)
-        for i in range(n): p.append(box((0.014, h - 0.2, 0.012), (x + (i - (n - 1) / 2) * 0.021, h / 2 + 0.055, -d / 2 + 0.002), 'oak', bevel=0.004, grain='y'))
+        n = round((m - 0.05) / 0.021); wide = m - t - 0.006
+        p += one_light([box((0.0145, h - 0.2, 0.012), (x + (i - (n - 1) / 2) * 0.021, h / 2 + 0.055, -d / 2 + 0.002), 'oak', bevel=0.004, grain='y') for i in range(n)] + [box((wide, h - 0.19, 0.016), (x, h / 2 + 0.055, -d / 2 + 0.012), 'oak-shade', bevel=0.002, grain='y')],
+                       (x + wide / 2, 0.15, -d / 2 - 0.005), (-wide, 0, 0), (0, h - 0.19, 0))
         p += handle_bar(x - s * (m / 2 - 0.05), 0.12, h * 0.55, -d / 2 - 0.004, up=True)
     p += basket((-0.16, 0.153, 0.0), 0.3, 0.2, d - 0.1) + row_of_books(0.03, 0.30, 0.153, -d / 2 + 0.06, 0.26)
     for i in range(5): p.append(lathe([(0, 0), (0.08, 0), (0.125, 0.014), (0.122, 0.016), (0.075, 0.004)], (-0.16, 0.471 + i * 0.008, 0.0), 'ceramic', segs=32))

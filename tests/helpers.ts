@@ -1,3 +1,4 @@
+import { PLAYER } from '../src/config';
 import * as THREE from 'three';
 import { expandHouse } from '../src/layout/house';
 import { PhysicsWorld, initPhysics } from '../src/physics/PhysicsWorld';
@@ -28,11 +29,12 @@ export async function makeWorld(doorsOpen = true) {
   /** Walks straight at each point in turn; throws where it gets stuck or ends at the wrong height. */
   const route = (points: Point[], run = false, dt = 1 / 60): void => {
     for (const [x, z, y] of points) {
-      const limit = Math.hypot(x - player.position.x, z - player.position.z) / (run ? 3.5 : 1.5) + 3;
+      const limit = Math.hypot(x - player.position.x, z - player.position.z) / PLAYER.walkSpeed + 3;
       let t = 0;
       while (Math.hypot(x - player.position.x, z - player.position.z) > 0.18) {
         face(x, z);
-        tick(1, run, dt);
+        // Whoever runs slows down before a turn.
+        tick(1, run && Math.hypot(x - player.position.x, z - player.position.z) > 1.1, dt);
         t += dt;
         const p = player.position;
         if (t > limit) throw new Error(`stuck at ${p.toArray().map((v) => v.toFixed(2))} on the way to ${x}, ${z}`);

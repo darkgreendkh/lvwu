@@ -1,13 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { JETTY, WATER_Y, groundHeight, rectDistance, shoreDistance } from '../layout/grounds';
+import { WATER_Y, groundHeight } from '../layout/grounds';
 import { undergrowth } from '../layout/undergrowth';
 import type { SceneSpec } from '../scenes';
 import { WEATHER } from '../weather/state';
-
-/** The round the ducks swim, over deep enough water all the way. */
-export const DUCK_ROUND: [number, number][] = [[9, 24.6], [13, 25.6], [15.5, 28.5], [10, 31.5], [3, 30.5], [-3, 35], [-9, 39], [-15, 36], [-15.5, 31], [-9.5, 27], [-4, 25.6], [2.5, 26.4]];
-const CRUISE = 0.2;
+import { Flock } from './ducks';
 
 const seeded = (seed: number) => { let s = seed; return (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; }; };
 const LIT = /* glsl */`uniform vec3 light;`;
@@ -21,9 +18,9 @@ export class Wildlife {
   /** Too small, or under water: left out of the lake's mirror and the rooms' reflections. */
   readonly small = new THREE.Group();
   readonly light = { value: new THREE.Color() };
-  private readonly ducks: { body: THREE.Object3D; behind: number; aside: number; dip: number; next: number; wake: number }[] = [];
-  private readonly round = new THREE.CatmullRomCurve3(DUCK_ROUND.map(([x, z]) => new THREE.Vector3(x, WATER_Y, z)), true, 'centripetal');
-  private swum = 0.985; private hurry = 0;
+  private readonly mallards = new Flock();
+  /** Drakes and ducks, each kind drawn in one go. */
+  private readonly bodies: { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; wings: THREE.InstancedBufferAttribute; who: number[] }[] = [];
   readonly wakes: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly birds: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly flock = { from: new THREE.Vector3(), way: new THREE.Vector3(), left: 0, wait: 16 };
@@ -31,34 +28,72 @@ export class Wildlife {
   private readonly shoals: { at: THREE.Vector3; flee: number; away: THREE.Vector2 }[] = [];
   private about = { ducks: false, birds: false };
   onQuack?: (at: THREE.Vector3, loud: number) => void;
-  private quackIn = 14;
 
   constructor(drake: THREE.Object3D, duck: THREE.Object3D) {
-    const flat = (o: THREE.Object3D): THREE.Mesh => {
-      const parts: THREE.Mesh[] = []; o.traverse((c) => { if ((c as THREE.Mesh).isMesh) parts.push(c as THREE.Mesh); });
-      const m = new THREE.Mesh(mergeGeometries(parts.map((p) => p.geometry))!, parts[0].material); m.castShadow = false; m.receiveShadow = true; return m;
-    };
-    const kinds = [flat(drake), flat(duck)];
-    for (const [kind, behind, aside] of [[0, 0, 0], [1, 1.0, 0.55], [1, 1.9, -0.4], [0, 2.9, 0.7], [1, 3.6, -0.25]]) {
-      const body = new THREE.Mesh(kinds[kind].geometry, kinds[kind].material as THREE.Material); body.receiveShadow = true; body.rotation.order = 'YXZ';
-      this.ducks.push({ body, behind, aside, dip: 0, next: 8 + behind * 9, wake: 0 });
-      this.group.add(body);
-    }
+    const { ducks } = this.mallards;
+    for (const [node, kind] of [[drake, true], [duck, false]] as const) this.bodies.push(this.makeDucks(node, ducks.flatMap((d, i) => (d.drake === kind ? [i] : []))));
+    this.group.add(...this.bodies.map((b) => b.mesh));
+    this.mallards.onQuack = (d, loud) => this.onQuack?.(new THREE.Vector3(d.x, WATER_Y, d.z), loud);
     this.wakes = this.makeWakes(); this.birds = this.makeBirds();
     this.butterflies = this.makeButterflies(); this.dragonflies = this.makeDragonflies(); this.fish = this.makeFish();
     this.small.add(this.butterflies, this.dragonflies, this.fish);
     this.group.add(this.wakes, this.birds, this.small);
   }
 
-  /** `boat` leaves a wake too: the sixth. */
+  /** Several of one kind; head, wings and tail move in the shader. */
+  private makeDucks(node: THREE.Object3D, who: number[]): { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; wings: THREE.InstancedBufferAttribute; who: number[] } {
+    const parts: THREE.Mesh[] = []; node.traverse((c) => { if ((c as THREE.Mesh).isMesh) parts.push(c as THREE.Mesh); });
+    const g = mergeGeometries(parts.map((p) => p.geometry))!; const base = parts[0].material as THREE.MeshStandardMaterial; const m = base.clone(); m.name = base.name; m.userData = { ...base.userData };
+    const { onBeforeCompile } = base; const key = base.customProgramCacheKey.call(base);
+    m.onBeforeCompile = (s, r) => {
+      onBeforeCompile.call(m, s, r);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+          attribute vec4 pose; attribute vec3 wings;
+          vec2 spin(vec2 p, float a) { return vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); }
+          // Neck and head: down first, then to the side. \`w\`: how much of the turn has reached here.
+          vec3 nodding(vec3 p, float w) { p.zy = spin(p.zy, pose.y * w); p.xz = spin(p.xz, -pose.x * w); return p; }`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          const vec3 throat = vec3(0.0, 0.088, -0.118);
+          float neck = smoothstep(0.085, 0.165, position.y) * smoothstep(-0.055, -0.105, position.z);
+          // The open wings lie apart from the body in the model, so they are known by that.
+          float wing = step(0.115, abs(position.x)); float side = sign(position.x); neck *= 1.0 - wing;
+          if (wing > 0.5) objectNormal.xy = spin(objectNormal.xy, side * wings.y);
+          objectNormal = nodding(objectNormal, neck);`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          if (wing > 0.5) {
+            vec3 root = vec3(side * 0.055, 0.085, -0.03); vec3 out_ = position - vec3(side * 0.120, 0.085, -0.03);
+            // The hand follows the arm.
+            float far = abs(out_.x); out_.y += far * sin(wings.y) - far * far * 0.9 * cos(wings.y * 1.3); out_.x *= cos(wings.y * 0.85);
+            transformed = root + out_ * wings.x;
+          }
+          transformed = throat + nodding(transformed - throat, neck) + vec3(0.0, 0.0, -pose.z) * neck;
+          transformed.x += wings.z * max(0.0, position.z - 0.10) * (1.0 - wing);`)
+        // Its place in the world is its own, not the flock's.
+        .replace('vProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;', 'vProbeWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+    };
+    m.customProgramCacheKey = () => `${key}-ducks`;
+    const pose = new THREE.InstancedBufferAttribute(new Float32Array(who.length * 4), 4); const wings = new THREE.InstancedBufferAttribute(new Float32Array(who.length * 3), 3);
+    pose.setUsage(THREE.DynamicDrawUsage); wings.setUsage(THREE.DynamicDrawUsage); g.setAttribute('pose', pose); g.setAttribute('wings', wings);
+    const mesh = new THREE.InstancedMesh(g, m, who.length); mesh.frustumCulled = false; mesh.receiveShadow = true;
+    return { mesh, pose, wings, who };
+  }
+
+  /** After the ducks' wakes come the rings they stir up, then the boat's wake. */
   private makeWakes(): THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.42);
     const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { haze: WEATHER.haze, light: this.light },
-      vertexShader: 'varying vec2 vUv; varying float vStrong; void main() { vUv = uv; vStrong = length(instanceMatrix[1].xyz); gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position.x, 0.0, position.z, 1.0); }',
+      transparent: true, depthWrite: false, uniforms: { haze: WEATHER.haze, light: this.light, time: WEATHER.clock },
+      vertexShader: 'varying vec2 vUv; varying float vStrong; void main() { vUv = uv; vStrong = instanceMatrix[1].y; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position.x, 0.0, position.z, 1.0); }',
       fragmentShader: /* glsl */`
-        ${LIT} varying vec2 vUv; varying float vStrong;
+        ${LIT} uniform float time; varying vec2 vUv; varying float vStrong;
         void main() {
+          if (vStrong < 0.0) {
+            // Rings running outward.
+            float r = length(vUv - 0.5) * 2.0; if (r > 1.0) discard;
+            float ring = pow(0.5 + 0.5 * sin(r * 30.0 - time * 7.0), 4.0) - 0.35 * pow(0.5 + 0.5 * sin(r * 30.0 - time * 7.0 + 1.6), 4.0);
+            gl_FragColor = vec4(light * 0.8, max(0.0, ring) * smoothstep(0.10, 0.25, r) * pow(1.0 - r, 1.4) * 0.42 * min(1.0, -vStrong));${END}
+            return;
+          }
           // Two arms spread from the breast, a few ripples across between them.
           float back = 1.0 - vUv.y; float side = abs(vUv.x - 0.5) * 2.0; float arm = back * 0.86 + 0.06;
           float line = exp(-pow((side - arm) / (0.035 + 0.05 * back), 2.0)); float dark = exp(-pow((side - arm + 0.10) / (0.04 + 0.05 * back), 2.0));
@@ -66,7 +101,7 @@ export class Wildlife {
           float a = (line * 0.5 + across * 0.35) * smoothstep(0.0, 0.05, back) * pow(1.0 - back, 1.3) * clamp(vStrong, 0.0, 1.0);
           gl_FragColor = vec4(light * 0.8, a * 0.55 * (1.0 - 0.6 * dark));${END}
         }`,
-    }), this.ducks.length + 1);
+    }), this.mallards.ducks.length * 2 + 1);
     m.frustumCulled = false; m.renderOrder = 3;
     return m;
   }
@@ -199,7 +234,7 @@ export class Wildlife {
   suit(spec: SceneSpec, sun: THREE.Color): void {
     const winter = spec.plants === 'winter'; const night = spec.night ?? false; const clear = !spec.fall; const warm = spec.plants === 'spring' || spec.plants === 'summer';
     this.about = { ducks: !winter && !night, birds: clear && !night };
-    for (const d of this.ducks) d.body.visible = this.about.ducks;
+    for (const b of this.bodies) b.mesh.visible = this.about.ducks;
     this.butterflies.visible = warm && clear && !night && !spec.lamps;
     this.dragonflies.visible = spec.plants === 'summer' && clear && !night;
     this.fish.visible = !winter && !night;
@@ -212,46 +247,38 @@ export class Wildlife {
 
   /** `boat`: where the rowing boat is under way, and how fast. */
   update(dt: number, eye: THREE.Vector3, boat: { x: number; z: number; yaw: number; speed: number } | null): void {
-    if (this.about.ducks) this.swim(dt, eye);
+    if (this.about.ducks) this.swim(dt, eye, boat);
     this.trail(boat);
     this.pass(dt, eye);
     if (this.fish.visible) this.scatter(dt, eye);
   }
 
-  private swim(dt: number, eye: THREE.Vector3): void {
-    const { round, ducks } = this; const long = round.getLength(); const p = new THREE.Vector3(); const way = new THREE.Vector3();
-    const near = ducks[1].body.position.distanceTo(eye) < 5.5;
-    this.hurry += ((near ? 1 : 0) - this.hurry) * (1 - Math.exp(-dt * (near ? 1.6 : 0.35)));
-    const time = WEATHER.clock.value; const pace = CRUISE * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 0.07))) + this.hurry * 0.55;
-    this.swum = (this.swum + (pace * dt) / long) % 1;
-    for (const d of ducks) {
-      const u = (((this.swum - (d.behind + 0.35 * Math.sin(time * 0.05 + d.behind * 3)) / long) % 1) + 1) % 1;
-      round.getPointAt(u, p); round.getTangentAt(u, way);
-      const aside = d.aside + 0.3 * Math.sin(time * 0.08 + d.behind * 5);
-      const x = p.x + way.z * aside; const z = p.z - way.x * aside;
-      d.next -= dt;
-      if (d.next < 0 && this.hurry < 0.2) { d.dip = 1; d.next = 14 + Math.random() * 34; }
-      d.dip = Math.max(0, d.dip - dt / 3.4);
-      // Tail up, head under water, looking for something to eat.
-      const down = THREE.MathUtils.smoothstep(Math.sin(Math.PI * d.dip), 0.1, 0.75);
-      d.body.position.set(x, WATER_Y + 0.004 * Math.sin(time * 1.7 + d.behind * 4) - 0.02 * down, z);
-      d.body.rotation.set(-1.15 * down + 0.02 * Math.sin(time * 1.3 + d.behind), Math.atan2(-way.x, -way.z) + 0.14 * Math.sin(time * 0.23 + d.behind * 2), 0.02 * Math.sin(time * 1.1 + d.aside * 9));
-      d.wake = pace * (1 - down);
+  private swim(dt: number, eye: THREE.Vector3, boat: { x: number; z: number; speed: number } | null): void {
+    this.mallards.update(dt, WEATHER.clock.value, eye, boat);
+    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const e = new THREE.Euler(0, 0, 0, 'YXZ'); const one = new THREE.Vector3(1, 1, 1); const at = new THREE.Vector3();
+    for (const { mesh, pose, wings, who } of this.bodies) {
+      who.forEach((i, k) => {
+        const d = this.mallards.ducks[i];
+        mesh.setMatrixAt(k, m.compose(at.set(d.x, WATER_Y + d.rise, d.z), q.setFromEuler(e.set(d.pitch, d.yaw, d.roll)), one));
+        pose.setXYZW(k, d.turn, d.reach, d.bob, 0); wings.setXYZ(k, d.spread, d.beat, d.wag);
+      });
+      mesh.instanceMatrix.needsUpdate = pose.needsUpdate = wings.needsUpdate = true;
     }
-    this.quackIn -= dt * (1 + this.hurry * 6);
-    if (this.quackIn < 0) { this.quackIn = 12 + Math.random() * 30; const d = ducks[Math.floor(Math.random() * ducks.length)]; this.onQuack?.(d.body.position, 0.5 + 0.5 * this.hurry); }
   }
 
   private trail(boat: { x: number; z: number; yaw: number; speed: number } | null): void {
-    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const up = new THREE.Vector3(0, 1, 0);
-    this.ducks.forEach((d, i) => {
-      const long = 0.5 + d.wake * 3.2;
-      m.compose(new THREE.Vector3(d.body.position.x, WATER_Y + 0.006, d.body.position.z), q.setFromAxisAngle(up, d.body.rotation.y), new THREE.Vector3(long * 0.62, this.about.ducks ? Math.min(1, d.wake * 4) : 0, long));
-      this.wakes.setMatrixAt(i, m);
+    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const up = new THREE.Vector3(0, 1, 0); const { ducks } = this.mallards; const n = ducks.length; const { ducks: about } = this.about;
+    ducks.forEach((d, i) => {
+      const long = 0.45 + d.speed * 1.9; q.setFromAxisAngle(up, d.yaw);
+      this.wakes.setMatrixAt(i, m.compose(new THREE.Vector3(d.x, WATER_Y + 0.006, d.z), q, new THREE.Vector3(long * 0.62, about ? THREE.MathUtils.smoothstep(d.speed, 0.04, 0.42) : 0, long)));
+      const wide = 0.75 + 0.75 * d.stir;
+      // The plane reaches backward from its middle; the rings lie round the bird.
+      m.compose(new THREE.Vector3(d.x + Math.sin(d.yaw) * -0.42 * wide, WATER_Y + 0.005, d.z + Math.cos(d.yaw) * -0.42 * wide), q, new THREE.Vector3(wide, 1, wide)); m.elements[5] = about ? -Math.max(0.001, d.stir) : 0;
+      this.wakes.setMatrixAt(n + i, m);
     });
     const s = boat ? Math.abs(boat.speed) : 0; const long = 2.5 + s * 4;
     m.compose(new THREE.Vector3(boat?.x ?? 0, WATER_Y + 0.008, boat?.z ?? 0), q.setFromAxisAngle(up, (boat?.yaw ?? 0) + ((boat?.speed ?? 0) < 0 ? Math.PI : 0)), new THREE.Vector3(1.4 + long * 0.45, Math.min(1, s * 1.3), long));
-    this.wakes.setMatrixAt(this.ducks.length, m);
+    this.wakes.setMatrixAt(n * 2, m);
     this.wakes.instanceMatrix.needsUpdate = true;
   }
 
@@ -285,6 +312,3 @@ export class Wildlife {
     });
   }
 }
-
-/** Whether a round over the lake keeps clear of the shore and the jetty all along. */
-export const clearOf = (x: number, z: number, by: number): boolean => shoreDistance(x, z) < -by && rectDistance([JETTY.x0, JETTY.z0, JETTY.x1, JETTY.z1], x, z) > by * 0.6;

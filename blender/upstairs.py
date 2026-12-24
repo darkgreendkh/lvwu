@@ -22,27 +22,19 @@ def bed(w, h, d):
     for s in (-1, 1): p.append(box((0.05, 1.08, 0.04), (s * (w / 2 - 0.025), 0.54, back - 0.025), 'oak', bevel=0.006, grain='y'))
     p += [box((w, 0.05, 0.045), (0, 1.09, back - 0.025), 'oak', bevel=0.008), box((w - 0.1, 0.05, 0.03), (0, 0.42, back - 0.025), 'oak', bevel=0.004)]
     n = 26
-    for i in range(n): p.append(box((0.022, 0.64, 0.016), ((i - (n - 1) / 2) * (w - 0.14) / (n - 1), 0.755, back - 0.025), 'oak', bevel=0.003, grain='y', seg=1))
-    p.append(cushion(w - 0.09, 0.22, d - 0.12, (0, 0.41, -0.005), 'linen-white', puff=1.0, slack=0.012, step=0.07, crown=0.1, seed=71))
-    # Pillows: two leaning against the headboard, two in front, two small ones.
+    p += one_light([box((0.022, 0.64, 0.016), ((i - (n - 1) / 2) * (w - 0.14) / (n - 1), 0.755, back - 0.025), 'oak', bevel=0.003, grain='y', seg=1) for i in range(n)], (w / 2 - 0.05, 0.445, back - 0.034), (0.1 - w, 0, 0), (0, 0.62, 0))
+    top = 0.525
+    p += soft_box(w - 0.09, 0.22, d - 0.12, (0, top - 0.11, -0.005), 'linen-white', r=0.045, puff=(0.004, 0.004, 0.004), step=0.06, seed=71)
+    # Pillows: two leaning against the headboard, two in front, a small one.
     for s in (-1, 1):
-        p.append(cushion(0.72, 0.46, 0.15, (s * 0.42, 0.72, back - 0.16), 'linen-white', puff=4.4, slack=0.07, step=0.03, crown=0.5, rot=(17, s * 2, s * 1.5), seed=72 + s))
-        p.append(cushion(0.68, 0.42, 0.14, (s * 0.40, 0.685, back - 0.33), 'linen-sand', puff=4.4, slack=0.08, step=0.03, crown=0.5, rot=(30, -s * 4, -s * 2), seed=75 + s))
-    p.append(cushion(0.46, 0.46, 0.10, (0.06, 0.70, back - 0.51), 'linen-green', puff=5.5, slack=0.06, step=0.024, crown=0.6, rot=(38, 7, 5), seed=78))
-    # Duvet, its turned-back end, and a throw across the foot: dropped in place.
-    hard = [box((w - 0.09, 0.24, d - 0.12), (0, 0.405, -0.005), 'linen-white', bevel=0.05, seg=4), box((w + 0.0, 0.17, d - 0.02), (0, 0.235, 0), 'linen-white', bevel=0.02)]
-    duvet = drape(w + 0.36, 1.46, (0.0, 0.62, -0.29), 'linen-white', hard, frames=60, step=0.03, thickness=0.028)
-    puffy = duvet.data.vertices
-    for v in puffy:
-        if v.co.z > 0.5: v.co.z += 0.016 * noise.noise(Vector((v.co.x * 3.1, v.co.y * 3.1, 3))) + 0.007 * noise.noise(Vector((v.co.x * 9, v.co.y * 9, 8)))
-    p.append(duvet)
-    p.append(cushion(w - 0.03, 0.055, 0.32, (0, 0.575, 0.33), 'linen-white', puff=2.2, slack=0.09, step=0.03, crown=0.4, seed=81))
-    throw = drape(w + 0.22, 0.62, (0.03, 0.74, -0.66), 'wool-throw', hard + [duvet], rot=2.5, frames=60, step=0.028, thickness=0.009)
-    p.append(throw)
-    gone(hard)
-    # Nothing may reach past the walking box by more than a hand.
-    for o in (duvet, throw):
-        for v in o.data.vertices: v.co.x = max(-w / 2 - 0.085, min(w / 2 + 0.085, v.co.x)); v.co.y = min(v.co.y, d / 2 + 0.06)
+        p += pillow(0.72, 0.17, (s * 0.42, top + 0.222, back - 0.165), 'linen-white', rot=(17, s * 2, s * 1.5), chop=0.10, seed=72 + s, tall=0.47)
+        p += pillow(0.68, 0.16, (s * 0.40, top + 0.190, back - 0.335), 'linen-sand', rot=(30, -s * 4, -s * 2), chop=0.16, seed=75 + s, tall=0.43)
+    p += pillow(0.46, 0.13, (0.06, top + 0.186, back - 0.525), 'linen-green', rot=(38, 7, 5), chop=0.22, seed=78)
+    # Duvet, hanging over both sides and the foot; its turned-back end; a throw across the foot. The frame is 1.8 m wide: they hang just clear of it.
+    half, foot = w / 2 + 0.012, foot - 0.012
+    p += bedding(half, foot, 0.47, top + 0.008, 0.25, 'linen-white', thick=0.026, seed=81)
+    p += bedding(half, 0.15, 0.485, top + 0.008, 0.25, 'linen-white', foot=False, lift=0.030, thick=0.022, seed=81)
+    p += bedding(half, -0.90, -0.40, top + 0.008, 0.29, 'wool-throw', foot=False, lift=0.030, thick=0.007, seed=81, skew=0.025, fringe=0.05)
     return p
 
 
@@ -76,25 +68,26 @@ def bench(w, h, d):
     for s in (-1, 1): p += [tube([(-w / 2 + 0.05, h - 0.06, s * (d / 2 - 0.05)), (w / 2 - 0.05, h - 0.06, s * (d / 2 - 0.05))], 0.016, 'oak'), tube([(s * (w / 2 - 0.05), h - 0.06, -d / 2 + 0.05), (s * (w / 2 - 0.05), h - 0.06, d / 2 - 0.05)], 0.016, 'oak')]
     # Seat of paper cord wound over the rails.
     n = 74
-    for i in range(n):
-        x = (i - (n - 1) / 2) * (w - 0.14) / (n - 1)
-        p.append(tube([(x, h - 0.07, -d / 2 + 0.03), (x, h - 0.04, -d / 2 + 0.034), (x, h - 0.036, 0), (x, h - 0.04, d / 2 - 0.034), (x, h - 0.07, d / 2 - 0.03)], 0.0088, 'cord', segs=6, caps=False))
-    for i in range(3): p.append(cushion(0.44 - 0.012 * i, 0.034, 0.32, (-0.36, h - 0.012 + i * 0.03, 0.0), ('wool-grey', 'linen-white', 'wool-throw')[i], puff=1.2, slack=0.04, step=0.026, crown=0.2, rot=(0, 3 - 3 * i, 0), seed=91 + i))
+    cords = [tube([(x, h - 0.07, -d / 2 + 0.03), (x, h - 0.04, -d / 2 + 0.034), (x, h - 0.036, 0), (x, h - 0.04, d / 2 - 0.034), (x, h - 0.07, d / 2 - 0.03)], 0.0088, 'cord', segs=6, caps=False) for x in ((i - (n - 1) / 2) * (w - 0.14) / (n - 1) for i in range(n))]
+    p += one_light(cords, (-w / 2 + 0.06, h - 0.026, d / 2 - 0.028), (w - 0.12, 0, 0), (0, 0, 0.056 - d))
+    # Folded blankets.
+    for i in range(3): p += soft_box(0.44 - 0.012 * i, 0.034, 0.32, (-0.36, h - 0.008 + i * 0.034, 0.0), ('wool-grey', 'linen-white', 'wool-throw')[i], r=0.015, puff=(0.002, 0.003, 0.002), wrinkle=0.002, rot=(0, 3 - 3 * i, 0), seed=91 + i, piping=False)
     return p
 
 
 def wardrobe(w, h, d):
     """Four tall oak doors, the middle pair reeded."""
     p = [box((w, h - 0.08, d - 0.03), (0, h / 2 + 0.04, 0.015), 'oak', bevel=0.003, grain='y'), box((w - 0.04, 0.08, d - 0.09), (0, 0.04, 0.02), 'soot', bevel=0)]
-    dw, f = (w - 0.02) / 4, -d / 2 + 0.012
+    dw, f = (w - 0.02) / 4, -d / 2 + 0.012; reeded = []
     for i in range(4):
         x = -w / 2 + 0.01 + dw * (i + 0.5)
-        p.append(box((dw - 0.004, h - 0.11, 0.022), (x, h / 2 + 0.035, f), 'oak', bevel=0.002, grain='y'))
-        if i in (1, 2):
-            for k in range(19): p.append(box((0.016, h - 0.13, 0.012), (x + (k - 9) * (dw - 0.03) / 19, h / 2 + 0.035, f - 0.014), 'oak', bevel=0.005, grain='y', seg=2))
+        door = box((dw - 0.004, h - 0.11, 0.022), (x, h / 2 + 0.035, f), 'oak-shade' if i in (1, 2) else 'oak', bevel=0.002, grain='y')
+        if i in (1, 2): reeded += [box((0.0185, h - 0.13, 0.014), (x + (k - 9) * (dw - 0.03) / 19, h / 2 + 0.035, f - 0.014), 'oak', bevel=0.006, grain='y', seg=3) for k in range(19)] + [door]
+        else: p.append(door)
         s = 1 if i % 2 == 0 else -1
         p.append(tube([(x + s * (dw / 2 - 0.028), 0.95, f - 0.036), (x + s * (dw / 2 - 0.028), 1.25, f - 0.036)], 0.006, 'black-metal', segs=10))
         for y in (0.98, 1.22): p.append(tube([(x + s * (dw / 2 - 0.028), y, f - 0.036), (x + s * (dw / 2 - 0.028), y, f)], 0.004, 'black-metal', segs=8))
+    p += one_light(reeded, (dw, 0.09, f - 0.022), (-2 * dw, 0, 0), (0, h - 0.11, 0))
     # Boxes on top stay below the ceiling.
     p += basket((-0.55, h, 0.03), 0.5, 0.24, 0.38) + [slab((0.52, 0.2, 0.4), (0.4, h + 0.101, 0.03), 'linen-sand', radius=0.02, bevel=0.006), slab((0.535, 0.05, 0.415), (0.4, h + 0.205, 0.03), 'linen-sand', radius=0.02, bevel=0.006)]
     return p

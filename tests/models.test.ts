@@ -7,7 +7,7 @@ import { SCENES } from '../src/scenes';
 
 const DIR = 'public/assets/house';
 interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
-interface Gltf { nodes: Node[]; meshes: { primitives: { attributes: Record<string, number> }[] }[]; accessors: { min?: number[]; max?: number[] }[] }
+interface Gltf { nodes: Node[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[]; accessors: { min?: number[]; max?: number[]; componentType: number; bufferView: number; byteOffset?: number; count: number }[]; bufferViews: { byteOffset?: number }[] }
 
 /** Every model as a plain .glb. */
 const files = new Map<string, DataView>();
@@ -52,6 +52,35 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     }
     expect(out).toEqual([]);
     expect([...items.keys()].filter((id) => !seen.has(id)), 'still whitebox').toEqual([]);
+  });
+
+  it('know where on the light picture each part lies', () => {
+    // Kept in 16 bits only when within the picture; anything else means another set of coordinates took its place.
+    const out: string[] = [];
+    for (const m of ['shell', 'room', 'suite', 'upper', 'terrace', 'outside']) {
+      const g = readModel(m);
+      for (const n of g.nodes) if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) { const i = p.attributes.TEXCOORD_1; if (i !== undefined && g.accessors[i].componentType !== 5123) out.push(`${m}: ${n.name}`); if (p.attributes.TEXCOORD_2 !== undefined) out.push(`${m}: ${n.name} has a layer too many`); }
+    }
+    expect(out).toEqual([]);
+  });
+
+  it('light walls, floors and ceilings from their own stretch of the picture, not from a single dot', () => {
+    const KINDS = { 5121: [Uint8Array, 1], 5123: [Uint16Array, 2], 5125: [Uint32Array, 4], 5126: [Float32Array, 4] } as const;
+    for (const m of ['shell', 'room', 'suite', 'upper']) {
+      const file = files.get(m)!; const g = readModel(m); const body = 28 + file.getUint32(12, true); let whole = 0; let flat = 0;
+      const read = (i: number, wide: number): ArrayLike<number> => { const a = g.accessors[i]; const v = g.bufferViews[a.bufferView]; const [Kind, size] = KINDS[a.componentType as keyof typeof KINDS]; const at = body + (v.byteOffset ?? 0) + (a.byteOffset ?? 0); return new Kind((file.buffer as ArrayBuffer).slice(at, at + a.count * wide * size)); };
+      for (const mesh of g.meshes) for (const p of mesh.primitives) {
+        if (p.attributes.TEXCOORD_1 === undefined) continue;
+        const at = read(p.attributes.POSITION, 3); const uv = read(p.attributes.TEXCOORD_1, 2); const index = read(p.indices, 1);
+        for (let k = 0; k < index.length; k += 3) {
+          const [a, b, c] = [index[k], index[k + 1], index[k + 2]]; const side = (q: number): number[] => [0, 1, 2].map((j) => at[q * 3 + j] - at[a * 3 + j]); const [e, h] = [side(b), side(c)];
+          const area = Math.hypot(e[1] * h[2] - e[2] * h[1], e[2] * h[0] - e[0] * h[2], e[0] * h[1] - e[1] * h[0]) / 2; if (area < 0.02) continue;
+          const lit = Math.abs((uv[b * 2] - uv[a * 2]) * (uv[c * 2 + 1] - uv[a * 2 + 1]) - (uv[b * 2 + 1] - uv[a * 2 + 1]) * (uv[c * 2] - uv[a * 2])) / 2 / 65535 ** 2;
+          whole += area; if (lit / area < 2e-5) flat += area;
+        }
+      }
+      expect(flat / whole, m).toBeLessThan(0.03);
+    }
   });
 
   it('give every lamp a shade that can light up', () => {

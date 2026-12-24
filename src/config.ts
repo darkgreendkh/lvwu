@@ -1,5 +1,5 @@
 export const PLAYER = {
-  walkSpeed: 1.5, runSpeed: 3.5, gravity: -18, eyeHeight: 1.62,
+  walkSpeed: 2.1, runSpeed: 4.6, gravity: -18, eyeHeight: 1.5,
   accelTime: 0.24, decelTime: 0.22, lookSmooth: 0.04,
   capsuleRadius: 0.25, capsuleHalfHeight: 0.6, stepHeight: 0.25, maxSlopeDeg: 40,
   mouseSensitivity: 0.002, pitchLimitDeg: 85, fovDeg: 65, fallResetY: -20,

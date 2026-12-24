@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLAYER } from '../src/config';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync } from 'node:fs';
@@ -83,9 +84,9 @@ describe('what one hears', () => {
     const p = at(0, 0, 0);
     const go = (speed: number, seconds: number): number => { n = 0; for (let t = 0; t < seconds; t += 1 / 60) { p.x += speed / 60; steps.update(1 / 60, p, true); } return n; };
     expect(go(0, 2)).toBe(0);
-    expect(go(1.5, 10)).toBeGreaterThanOrEqual(17);
-    expect(go(1.5, 10)).toBeLessThanOrEqual(20);
-    expect(go(3.5, 10)).toBeGreaterThanOrEqual(26);
+    expect(go(PLAYER.walkSpeed, 10)).toBeGreaterThanOrEqual(19);
+    expect(go(PLAYER.walkSpeed, 10)).toBeLessThanOrEqual(23);
+    expect(go(PLAYER.runSpeed, 10)).toBeGreaterThanOrEqual(28);
     go(0, 1);
     p.x += 40;
     expect(go(0, 1)).toBe(0);

@@ -3,6 +3,7 @@ blender -b -P blender/bake.py -- <scene> [samples] [group,...] [light]   -> publ
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
 light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, `lamps` that of the lamps on every room; all scenes share both.
+`mend` with the first scene: lays out anew only the smallest faces of the groups named, over the light there is, and exports them; all scenes stay valid.
 `glow` bakes what every lamp, indoors and out, throws on the outside of the house, the terrace and the ground, `glow-snow` the same on the settled snow; the nights share these.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
 Stored as Cycles' colourless diffuse light, i.e. irradiance / pi; at night KEEP times that, for the file's sake."""
@@ -14,7 +15,8 @@ import scene
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 LIGHT = 'light' in args
-args = [a for a in args if a != 'light']
+MEND = 'mend' in args
+args = [a for a in args if a not in ('light', 'mend')]
 BASE = 'summer-clear'
 WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
@@ -27,7 +29,7 @@ SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
 if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
-makes = lambda group: not LIGHT and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
+makes = lambda group: not LIGHT and not MEND and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'ground'] if SPILT else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 LIT = OUT if SHARED else path('public/assets/scenes', SCENE)
@@ -46,6 +48,8 @@ def unwrap(obs, size):
     for o in obs:
         uv = o.data.uv_layers.get('Lightmap') or o.data.uv_layers.new(name='Lightmap')
         o.data.uv_layers.active = uv
+        # What takes its light from a card needs no place of its own; hidden faces are left alone.
+        o.data.polygons.foreach_set('hide', card_of(o.data) < 0)
     select(obs)
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
@@ -67,6 +71,8 @@ def unwrap(obs, size):
     bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 4) / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
+    for o in obs: o.data.polygons.foreach_set('hide', np.zeros(len(o.data.polygons), bool))
+    borrow_light(obs)
 
 
 def unwrap_flat(ob, size):
@@ -97,6 +103,8 @@ def use_layout(group, obs):
     for o in obs:
         t = data[o.name]
         if len(t) != len(o.data.loops) * 2: raise SystemExit(f'{o.name} has changed since {BASE} was baked; bake that again')
+        # The cut that cloth brings is in the layout already; left here, it would be exported in the light's place.
+        if cut := o.data.uv_layers.get('Flat'): o.data.uv_layers.remove(cut)
         uv = o.data.uv_layers.get('Lightmap') or o.data.uv_layers.new(name='Lightmap')
         uv.data.foreach_set('uv', t); o.data.uv_layers.active = uv
 
@@ -155,7 +163,8 @@ def rescue(obs, size, pos, nor_at, light, mask):
         mid = np.add.reduceat(at, first) / count[:, None]
         nor = np.empty(f * 3, np.float32); me.polygons.foreach_get('normal', nor); nor = nor.reshape(-1, 3) @ w[:3, :3].T
         size_of = np.maximum.reduceat(np.linalg.norm(at - np.repeat(mid, count, 0), axis=1), first)
-        for i in np.nonzero(lost & (size_of < 0.35))[0]:
+        # What borrows its light from a card lies away from it on purpose.
+        for i in np.nonzero(lost & (size_of < 0.35) & (card_of(me) >= 0))[0]:
             near_by = np.array([k for _, k, _ in tree.find_n((mid[i] + nor[i] * 0.004).tolist(), 48)])
             facing = faces[near_by] @ nor[i]
             same = near_by[facing > 0.7]
@@ -163,7 +172,54 @@ def rescue(obs, size, pos, nor_at, light, mask):
             # Upper middle: buried spots are the dark ones, stray sparks the very bright ones.
             k = same[np.argsort(bright[same])[int(len(same) * 0.65)]]
             t[first[i]:first[i] + count[i]] = ((xs[k] + 0.5) / size, (ys[k] + 0.5) / size); moved += 1
+        moved += lean(me, t, size, first, count, vi, np.maximum.reduceat(near, first) > 0.04, light)
         uv.foreach_set('uv', t.ravel())
+    return moved
+
+
+def lean(me, t, size, first, count, vi, lost, light):
+    """Long faces narrower than a texel (the top of a skirting, the rounding of a board) show the gaps between patches as a dotted black line.
+    They take the light at the rim of the wider face next to them. A wall whose corners fall between texels is `lost` as well, but wide: it keeps its own.
+    Of its neighbours the one lends that is brightest where they meet: the others are backs, dark against a wall."""
+    ends = [slice(a, a + n) for a, n in zip(first, count)]
+    thin, broad = {}, np.zeros(len(ends))
+    lent = card_of(me) < 0
+    for i, e in enumerate(ends):
+        q = t[e] * size; step = np.roll(q, -1, 0) - q; long = np.linalg.norm(step, axis=1).max(); x, y = q.T
+        broad[i] = abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2 / max(long, 1e-6)      # its width in texels
+        if long > 24 and broad[i] < (5 if lost[i] else 1.8) and not lent[i]: thin[i] = long
+    if not thin: return 0
+    span = lambda vs: max((me.vertices[int(a)].co - me.vertices[int(b)].co).length for a in vs for b in vs)
+    touch = {}
+    for i, e in enumerate(ends):
+        for v in vi[e]: touch.setdefault(int(v), []).append(i)
+    left, done, moved = dict(thin), set(), 0
+    at = lambda v: np.array(me.vertices[int(v)].co)
+    def rim(i, g, same):
+        """Where the corners of `i` would lie on `g`, and how light it is along there."""
+        there = {int(v): t[ends[g]][k] for k, v in enumerate(vi[ends[g]])}; mid = t[ends[g]].mean(0); out = np.empty((count[i], 2), np.float32)
+        for k, v in enumerate(vi[ends[i]]):
+            uv = there[int(v) if v in same else min((int(s) for s in same), key=lambda s: np.linalg.norm(at(s) - at(v)))]
+            # Two texels in from the rim, unless that one leans on another itself.
+            if g not in done: d = mid - uv; uv = uv + np.sign(d) * np.minimum(np.abs(d), 2 / size)
+            out[k] = uv
+        way = np.concatenate([p + (q - p) * np.linspace(0, 1, 9)[:, None] for p, q in zip(out, np.roll(out, -1, 0))])
+        x, y = np.clip(way * size, 0, size - 1).astype(int).T
+        return out, float(np.median(light[y, x].sum(1)))
+    for _ in range(8):
+        now = []
+        for i in left:
+            mine = vi[ends[i]]; best = None
+            for g in {g for v in mine for g in touch[int(v)]} - {i}:
+                if g in left or lent[g]: continue
+                same = np.intersect1d(mine, vi[ends[g]])
+                # Side by side, not end to end: what they share is as long as the thin one.
+                if len(same) < 2 or span(same) < 0.5 * span(mine): continue
+                out, bright = rim(i, g, same)
+                if best is None or bright > best[1]: best = (out, bright)
+            if best: now.append((i, best[0]))
+        for i, out in now: t[ends[i]] = out; done.add(i); del left[i]; moved += 1
+        if not now: break
     return moved
 
 
@@ -173,7 +229,8 @@ def bake(group, obs, name=None):
     # One joined copy: a single bake instead of one per object.
     copies = []
     for o in obs:
-        c = o.copy(); c.data = o.data.copy(); s.collection.objects.link(c); copies.append(c)
+        c = o.copy(); c.data = o.data.copy(); s.collection.objects.link(c); copies.append(c); c.hide_render = False
+        if (lent := card_of(c.data) < 0).any(): drop_faces(c.data, lent)
     select(copies)
     if len(copies) > 1: bpy.ops.object.join()
     whole = bpy.context.view_layer.objects.active
@@ -215,7 +272,7 @@ def bake(group, obs, name=None):
     if LAMPS and (name or group).endswith('-b'): total[..., 1:3] = 0   # one circuit in here; the page reads only red
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
-    for o in obs: o.hide_render = False
+    for o in obs: o.hide_render = bool(o.get('card'))
     denoise(img, path(LIT, f"{'fire-' if FIRE else ''}{name or group}.exr"))
     lum = total.reshape(-1, 4)[:, 1]
     say(name or group, 'baked', size, 'median light', round(float(np.median(lum[lum > 1e-4])), 4), 'tiny faces moved', moved)
@@ -292,6 +349,7 @@ def bake_ground(ground, water):
 
 
 def export(name, obs):
+    obs = [o for o in obs if not o.get('card')]
     select(obs)
     for o in obs:
         o.data.uv_layers.active = o.data.uv_layers[0]
@@ -365,6 +423,32 @@ def bare_boards():
     return whole, part
 
 
+def mend(group, obs):
+    """The light texture stays; `rescue` reads it from the file."""
+    size = SIZE[group]; s = bpy.context.scene; copies = []
+    for o in obs:
+        c = o.copy(); c.data = o.data.copy(); s.collection.objects.link(c); copies.append(c); c.hide_render = False
+        if (lent := card_of(c.data) < 0).any(): drop_faces(c.data, lent)
+    select(copies)
+    if len(copies) > 1: bpy.ops.object.join()
+    whole = bpy.context.view_layer.objects.active; whole.data.uv_layers.active = whole.data.uv_layers['Lightmap']
+    img = bpy.data.images.new('mend', size, size, float_buffer=True, alpha=False); img.colorspace_settings.name = 'Non-Color'
+    for m in {m for m in whole.data.materials}: n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = img; m.node_tree.nodes.active = n
+    # So little work that it need not wait for room on the graphics card.
+    s.cycles.samples = 1; s.cycles.device = 'CPU'
+    def look(kind, **more):
+        select([whole]); bpy.ops.object.bake(type=kind, margin=0, use_clear=True, **more); a = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(size, size, 4)[..., :3].copy()
+    pos, nor = look('POSITION'), look('NORMAL', normal_space='OBJECT'); turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32); bpy.data.objects.remove(whole, do_unlink=True)
+    file = bpy.data.images.load(path(LIT, f'{group}.exr')); file.colorspace_settings.name = 'Non-Color'; light = np.empty(size * size * file.channels, np.float32); file.pixels.foreach_get(light)
+    say(group, 'mended', rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, light.reshape(size, size, file.channels)[..., :3], np.abs(pos).sum(2) > 0), 'faces')
+    export(group, obs)
+
+
+if MEND:
+    for g in only:
+        for o in groups[g]: o['build'] = stamp[g]
+        mend(g, groups[g])
+    say('done'); sys.exit()
 for g in only:
     if makes(g):
         stamp[g] = int(time.time())

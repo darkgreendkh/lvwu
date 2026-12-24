@@ -93,7 +93,7 @@ def hall():
     hat = straw_hat()
     for o in hat: o.data.transform(Matrix.Translation(V(pegs[0] + 0.02, f + 1.655, wall + 0.022)) @ Matrix.Rotation(math.radians(83), 4, 'X'))
     p += hat
-    bx = pegs[3]
+    bx = pegs[2]        # clear of the switches right of the rail
     p.append(cushion(0.32, 0.34, 0.07, (bx, f + 1.27, wall + 0.05), 'linen-sand', puff=1.6, slack=0.05, step=0.026, crown=0.3, seed=161))
     for dz in (0.03, 0.07): p.append(tube([(bx - 0.075, f + 1.42, wall + dz), (bx - 0.05, f + 1.58, wall + dz), (bx, f + 1.694, wall + 0.05 + (dz - 0.05) * 0.4), (bx + 0.05, f + 1.58, wall + dz), (bx + 0.075, f + 1.42, wall + dz)], 0.006, 'linen-rust', segs=8, smooth_path=5))
     p += doormat((-1.1, f, wall + 0.47)) + boots((-0.40, f, wall + 0.19), 176) + umbrella((-0.17, f + 0.004, wall + 0.15), (-0.13, f + 0.76, wall + 0.015))

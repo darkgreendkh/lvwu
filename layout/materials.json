@@ -9,6 +9,8 @@
   "beam":         { "tex": "oak", "color": [0.62, 0.52, 0.44] },
   "oak":          { "tex": "oak" },
   "walnut":       { "tex": "walnut" },
+  "oak-shade":    { "tex": "oak", "color": [0.40, 0.35, 0.30] },
+  "walnut-shade": { "tex": "walnut", "color": [0.45, 0.42, 0.40] },
   "sofa":         { "tex": "linen", "color": [0.74, 0.68, 0.59], "sheen": 0.3 },
   "linen-white":  { "tex": "linen", "color": [0.98, 0.95, 0.89], "sheen": 0.2 },
   "linen-green":  { "tex": "linen", "color": [0.33, 0.38, 0.27], "sheen": 0.3 },

@@ -305,7 +305,7 @@ def loft(rings, at, mat, segs=48, power=2.6):
 def grid_box(w, h, d, step):
     """Closed box of near-square quads, UVs per face in metres (start shape for cushions)."""
     bm = bmesh.new()
-    layer = bm.loops.layers.uv.new('UVMap')
+    layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat')
     dims = (w, h, d)
     n = [max(2, round(s / step)) for s in dims]
     verts = {}
@@ -317,6 +317,7 @@ def grid_box(w, h, d, step):
     for a in range(3):
         u, v = [i for i in range(3) if i != a]
         for end in (0, n[a]):
+            ox, oy = sheet()
             for i in range(n[u]):
                 for j in range(n[v]):
                     q = []
@@ -324,7 +325,7 @@ def grid_box(w, h, d, step):
                         key = [0, 0, 0]; key[a] = end; key[u] = i + di; key[v] = j + dj
                         q.append(vert(*key))
                     f = bm.faces.new(q)
-                    for lp in f.loops: lp[layer].uv = project(lp.vert.co, [1 if x == a else 0 for x in range(3)], 2 if a != 2 else 1)
+                    for lp in f.loops: lp[layer].uv = project(lp.vert.co, [1 if x == a else 0 for x in range(3)], 2 if a != 2 else 1); lp[cut].uv = (ox + lp.vert.co[u] + dims[u] / 2, oy + lp.vert.co[v] + dims[v] / 2)
     outward(bm)
     return bm, dims
 
@@ -563,6 +564,120 @@ def drape(w, d, at, mat, colliders, rot=0, frames=70, step=0.022, thickness=0.00
     apply_modifiers(ob)
     for p in ob.data.polygons: p.use_smooth = True
     return ob
+
+
+def bedding(half, z0, z1, top, drop, mat, foot=True, r=0.06, lift=0.0, thick=0.02, soft=1.0, seed=0, step=0.03, skew=0.0, fringe=0.0):
+    """Bedclothes lying on a bed `half` wide to either side of x = 0, from `z1` at the head to `z0`, and hanging `drop` metres over the sides, and over the foot too with `foot`; there its corners fall in a cone, as cloth does.
+    Layers with the same `seed` follow each other's folds, `lift` metres apart. `soft`: how much its top rises and creases."""
+    far = 9.0; edge = r * math.pi / 2; most = edge + drop * 1.16
+    x_end = half - r + edge + drop; z_end = z0 + r - edge - drop if foot else z0
+
+    def lie(u, v):
+        core = Vector((max(-half + r, min(half - r, u)), max(z0 + r, v) if foot else v)); out = Vector((u, v)) - core; a = out.length
+        way = out / a if a > 1e-7 else Vector((0, 0)); a = min(a, most - 0.02) if a < most - 0.02 else most - 0.02 * math.exp(-(a - most + 0.02) / 0.02)
+        if a < edge: side, down = (r + lift) * math.sin(a / r), r - (r + lift) * math.cos(a / r)
+        else: side, down = r + lift + 0.05 * (a - edge), r + a - edge
+        hang = max(0.0, min(1.0, (a - r * 0.6) / 0.22)); q = core + way * 0.2
+        # Slow folds that open towards the hem, and one deep one where the two sides meet.
+        fold = 0.034 * noise.noise(Vector((q.x * 5.2, q.y * 5.2, seed))) + 0.018 * noise.noise(Vector((q.x * 12, q.y * 12, seed + 5)))
+        side += hang * (fold + 0.045 * (2 * way.x * way.y) ** 2)
+        flat = 1 - max(0.0, min(1.0, a / edge)); crease = noise.noise(Vector((u * 3.4 + 0.8 * v, v * 2.1, seed + 9)))
+        rise = soft * (0.016 * noise.noise(Vector((u * 2.6, v * 2.6, seed))) + 0.008 * noise.noise(Vector((u * 7, v * 5, seed + 2))) + 0.026 * max(0.0, 1 - abs(crease) * 5) ** 2 * noise.noise(Vector((u, v * 1.3, seed + 3)))) * (0.35 + 0.65 * flat)
+        return Vector((core.x + way.x * side, top - down + rise, core.y + way.y * side + skew * u))
+    def places(a, b, bends):
+        # Closer together where the cloth bends over an edge.
+        out = [a]
+        while out[-1] < b - 1e-6: out.append(min(b, out[-1] + (step * 0.42 if any(lo - step * 0.4 < out[-1] < hi for lo, hi in bends) else step)))
+        if out[-1] - out[-2] < step * 0.2: del out[-2]
+        return out
+    us, vs = places(-x_end, x_end, ((-half + r - edge, -half + r), (half - r, half - r + edge))), places(z_end, z1, ((z0 + r - edge, z0 + r),) if foot else ()); nu, nv = len(us) - 1, len(vs) - 1; e = 0.004
+
+    def skin(i, j):
+        u, v = us[i], vs[j]; n = (lie(u, v + e) - lie(u, v - e)).cross(lie(u + e, v) - lie(u - e, v)).normalized()
+        # Rounds off to nothing at the hem.
+        gap = min(u - us[0], us[-1] - u, v - vs[0], vs[-1] - v); k = min(1.0, gap / 0.045)
+        return lie(u, v) + n * thick * math.sqrt(max(0.0, 1 - (1 - k) ** 2)), n
+    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat'); ox, oy = sheet(); at_ = (rng.random() * 5, rng.random() * 5)
+    pts = [[skin(i, j) for i in range(nu + 1)] for j in range(nv + 1)]; grid = [[bm.verts.new(q) for q, _ in row] for row in pts]
+    def face(vs_, uvs):
+        f = bm.faces.new(vs_)
+        for lp, (a, b) in zip(f.loops, uvs): lp[layer].uv = (a + at_[0], b + at_[1]); lp[cut].uv = (ox + a - us[0] + 0.1, oy + b - vs[0] + 0.1)
+        return f
+    for j in range(nv):
+        for i in range(nu): face([grid[b][a] for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))], [(us[a], vs[b]) for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))])
+    # The hem turns under, so that nobody looks into a hollow.
+    rim = [(i, 0) for i in range(nu)] + [(nu, j) for j in range(nv)] + [(i, nv) for i in range(nu, 0, -1)] + [(0, j) for j in range(nv, 0, -1)]; under = []
+    for i, j in rim:
+        inner = lie(us[i] - math.copysign(0.05, us[i]) if i in (0, nu) else us[i], vs[j] + (0.05 if j == 0 else -0.05 if j == nv else 0)); under.append(bm.verts.new(inner - pts[j][i][1] * (0.004 + 0.4 * lift)))
+    for k, (i, j) in enumerate(rim):
+        m = (k + 1) % len(rim); a, b = rim[m]; o = lambda p, q: (us[p] + (-0.05 if p == 0 else 0.05 if p == nu else 0), vs[q] + (-0.05 if q == 0 else 0.05 if q == nv else 0))
+        face([grid[j][i], grid[b][a], under[m], under[k]], [(us[i], vs[j]), (us[a], vs[b]), o(a, b), o(i, j)])
+    bm.normal_update()
+    middle = min(bm.faces, key=lambda f: (f.calc_center_median() - Vector((0, top, (z0 + z1) / 2))).length)
+    if middle.normal.y < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    out = [finish(bm, 'spread', mat, uv=True)]
+    if fringe:
+        for i, s in ((0, -1), (nu, 1)):
+            for k in range(round((vs[-1] - vs[0]) / 0.013)):
+                v = vs[0] + 0.006 + k * 0.013; a = lie(us[i], v); q = rng.uniform(-0.006, 0.006)
+                out.append(tube([a + Vector((-s * 0.004, 0.004, 0)), a + Vector((s * 0.002, -fringe * 0.5, q * 0.4)), a + Vector((s * 0.001, -fringe * rng.uniform(0.85, 1.1), q))], [0.0026, 0.0023, 0.0012], mat, segs=5))
+    return out
+
+
+_cards = [0]
+
+
+def one_light(parts, corner, across, up):
+    """Rows of things thinner than a dot of the baked light (reeds, slats, cords) would each pick up a neighbour's. So light falls on a smooth card before them instead, from `corner` along `across` and `up`,
+    and each of them takes what the card has at its place. The card itself never shows: see `split_cards`. Item-local layout coordinates."""
+    parts = flat(parts); _cards[0] += 1; k = _cards[0]; c, a, b = Vector(corner), Vector(across), Vector(up)
+    bm = bmesh.new(); f = bm.faces.new([bm.verts.new(q) for q in (c, c + a, c + a + b, c + b)]); f.normal_update()
+    card = finish(bm, 'card', None); card.data.materials.append(parts[0].data.materials[0])
+    for o, v in [(card, k)] + [(o, -k) for o in parts]: o.data.attributes.new('Card', 'INT', 'FACE').data.foreach_set('value', np.full(len(o.data.polygons), v, np.int32))
+    return parts + [card]
+
+
+def card_of(me):
+    """Per face: 0, the number of the card it is, or minus the number of the card it takes its light from."""
+    a = me.attributes.get('Card'); v = np.zeros(len(me.polygons), np.int32)
+    if a: a.data.foreach_get('value', v)
+    return v
+
+
+def drop_faces(me, which):
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(which)[0]], context='FACES'); bm.to_mesh(me); bm.free()
+
+
+def split_cards(obs):
+    """Takes the cards out of what `join` made one: objects of their own, unseen but while light is baked onto them."""
+    out = []
+    for o in obs:
+        v = card_of(o.data)
+        if not (v > 0).any(): continue
+        c = o.copy(); c.data = o.data.copy(); c.name = c.data.name = f'{o.name}~card'; bpy.context.scene.collection.objects.link(c)
+        drop_faces(c.data, v <= 0); drop_faces(o.data, v > 0); c.hide_render = True; c['card'] = True; out.append(c)
+    return out
+
+
+def borrow_light(obs):
+    """Lays the light picture's coordinates of whatever borrows from a card onto that card."""
+    cards = {}
+    for o in obs:
+        if not o.get('card'): continue
+        me = o.data; uv = me.uv_layers['Lightmap'].data; w = o.matrix_world
+        for p, k in zip(me.polygons, card_of(me)):
+            q = [(w @ me.vertices[me.loops[i].vertex_index].co, uv[i].uv.copy()) for i in p.loop_indices]
+            cards[o.name.split('~')[0], int(k)] = (q[0], q[1], q[3])
+    for o in obs:
+        v = card_of(o.data)
+        if o.get('card') or not (v < 0).any(): continue
+        me = o.data; uv = me.uv_layers['Lightmap'].data; w = o.matrix_world
+        for p in me.polygons:
+            if v[p.index] >= 0: continue
+            (c, c_), (a, a_), (b, b_) = cards[o.name, int(-v[p.index])]; a, b = a - c, b - c
+            for i in p.loop_indices:
+                q = w @ me.vertices[me.loops[i].vertex_index].co - c; s, t = (max(0.004, min(0.996, q.dot(e) / e.length_squared)) for e in (a, b)); uv[i].uv = c_ + (a_ - c_) * s + (b_ - c_) * t
 
 
 def color_faces(ob, rgb):

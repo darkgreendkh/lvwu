@@ -56,7 +56,7 @@ npm run build    # 类型检查并打包到 dist/
 
 ```bash
 npm run assets               # 全部步骤：fetch layout textures sky sounds plants bake
-npm run assets layout bake   # 只重算房屋和每套天气的光照（二十四套，加上炉火和灯，约五小时）
+npm run assets layout bake   # 只重算房屋和每套天气的光照（二十四套，加上炉火和灯，约两三个小时）
 ```
 
 只重算某一套的光照、不动模型：`tools/blender/blender.exe -b --factory-startup -P blender/bake.py -- summer-rain 256 light`。

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DOOR } from '../config';
+import { tint } from '../render/surfaces';
 import type { Interactable } from '../interact/Interactable';
 import { DoorShut, inDoorClearance } from '../interact/doorShut';
 import { Toggle } from '../interact/toggle';
@@ -70,6 +72,25 @@ export class Door implements Interactable {
       l.node.clear();
       l.node.add(leaf);
     }
+  }
+
+  /** Boards the doorway in the leaf's own wood. The light baked on the wall there came through the open door, and would still show with it shut. */
+  line(): void {
+    const { width: w, height: h, thickness: t, center, along } = this.spec; const T = 0.004;
+    const board = (size: [number, number, number], x: number, y: number, long: 0 | 1): THREE.BufferGeometry => {
+      const g = new THREE.BoxGeometry(...size).translate(x, y, 0); const { position: p, normal: n, uv } = g.attributes;
+      // In metres, the grain along the board, as on the leaf.
+      for (let i = 0; i < p.count; i++) { const flat = Math.abs(n.getZ(i)) > 0.5; uv.setXY(i, flat ? p.getComponent(i, 1 - long) : p.getZ(i), p.getComponent(i, long)); }
+      return g;
+    };
+    let wood: THREE.Material | undefined;
+    this.leaves[0].node.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m?.name.startsWith('family:oak')) wood = m; });
+    if (!wood) return;
+    const side = w / 2 - T / 2;
+    const boards = new THREE.Mesh(mergeGeometries([board([T, h, t], -side, h / 2, 1), board([T, h, t], side, h / 2, 1), board([w - 2 * T, T, t], 0, h - T / 2, 0)])!, wood);
+    tint(boards.geometry, 'oak');
+    boards.position.fromArray(center); boards.rotation.y = Math.atan2(-along[1], along[0]); boards.receiveShadow = true;
+    this.object.add(boards);
   }
 
   get isOpen(): boolean { return this.toggle.open; }

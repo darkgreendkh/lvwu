@@ -174,7 +174,7 @@ export class World {
     this.place(nodes);
     this.circuits.wire([...new Set([...Object.values(assets.lit).flat(), ...assets.bulbs])]);
     this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
-    for (const d of this.doors) d.setLeaves(models.doors.getObjectByName(d.id === 'slider' ? 'slider' : d.id)!);
+    for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id === 'slider' ? 'slider' : d.id)!); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     const level = (y: number): THREE.Object3D[] => [...this.items.values()].filter((o) => Math.floor(o.position.y / 3) === y);
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
@@ -218,12 +218,27 @@ export class World {
       const { spec, light } = this.current!; const full = spec.night ? Math.PI / KEEP : Math.PI;
       for (const g of LATER) for (const m of assets.lit[g]) { m.lightMap = light[g]; m.lightMapIntensity = full; }
       for (const m of rest.materials) { const room = m.userData.room as RoomId | null | undefined; if (room) m.envMap = reflections.rooms[room] ?? assets.blank; }
+      household.enter(this.current!.spec, this.sunlight, reflections);
+      for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) for (const m of list) m.envMap ??= reflections.rooms[room] ?? assets.blank;
     };
     const household = new Household(assets);
+    household.group.updateMatrixWorld(true);
+    // Everything as it will be drawn, before its programs are made ready: whatever changes one afterwards has the picture stand still.
+    for (const l of this.lamps) for (const g of LATER) { const shade = rest.models[g].children.find((n) => n.name === `${l.id}_shade`); if (shade) Lamp.glowing(shade as THREE.Mesh); }
     wear();
-    for (const t of rest.textures) { renderer.initTexture(t); await breath(); }
+    for (const t of rest.textures) {
+      // Unpacked in the background; the card would wait for it otherwise.
+      if (t.image instanceof HTMLImageElement) await t.image.decode().catch(() => {});
+      renderer.initTexture(t); await breath();
+    }
     this.circuits.wire(LATER.flatMap((g) => assets.lit[g]));
-    for (const g of [...LATER.map((n) => rest.models[n]), household.group]) { await compileAll(renderer, g, camera, this.scene); await breath(); }
+    // One thing at a time: the driver, given all of them together, lets every picture wait.
+    let since = performance.now(); const { programs } = renderer.info;
+    for (const g of [...LATER.map((n) => rest.models[n]), household.group]) for (const c of [...g.children]) {
+      const known = programs!.length;
+      await compileAll(renderer, c, camera, this.scene);
+      if (programs!.length > known || performance.now() - since > 4) { await breath(); since = performance.now(); }
+    }
     // The season may have changed meanwhile.
     wear();
     for (const g of LATER) {
@@ -247,6 +262,7 @@ export class World {
       disc.removeFromParent();
       const near = (): boolean => this.feet.y > 3 && this.feet.y < 4 && this.feet.x > ROOMS.bath.min.x - 0.1 && this.feet.x < ROOMS.bath.max.x + 0.1 && this.feet.z < 0.7;
       const mirror = buildMirror(disc, near, () => [this.outdoors!.grass.group, this.outdoors!.water, ...this.falling()]);
+      await renderer.compileAsync(mirror, camera, this.scene);
       this.mirror = mirror;
       this.scene.add(mirror);
       this.storeys.first.push(mirror);
@@ -255,8 +271,8 @@ export class World {
     this.survey([models.room, models.suite, ...this.items.values()]);
     this.household = household;
     this.scene.add(household.group);
-    household.group.updateMatrixWorld(true);
     this.interactables.push(...household.interactables);
+    // Once more: the season may have changed while things were being put in place.
     household.enter(this.current!.spec, this.sunlight, reflections);
     this.dimmed = '';
     reflections.queue(Object.keys(ROOMS) as RoomId[]);
@@ -264,8 +280,8 @@ export class World {
     this.blinds?.raise();
   }
 
-  /** The blinds away at once, for pictures. */
-  unveil(): void { this.blinds?.dispose(); this.blinds = null; }
+  /** The blinds away and every reflection up to date at once, for pictures. */
+  unveil(): void { this.blinds?.dispose(); this.blinds = null; const { overdue } = this.reflections ?? { overdue: [] }; if (overdue.length) this.photograph(overdue, false); }
 
   /** Notes what may be left out from afar. */
   private survey(roots: THREE.Object3D[]): void {

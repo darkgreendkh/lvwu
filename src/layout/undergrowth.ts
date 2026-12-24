@@ -10,8 +10,11 @@ export const SOLID_ROCK = 0.3;
 /** Radius of a rock model at scale 1. */
 export const ROCK_RADIUS = 0.5;
 
-/** Everything that grows or lies between the trees. Nothing on paths, by the house, or on the jetty. */
-export function undergrowth(): PlantSpot[] {
+let laidOut: readonly PlantSpot[] | null = null;
+/** Everything that grows or lies between the trees. Nothing on paths, by the house, or on the jetty. Worked out once: it takes a tenth of a second. */
+export function undergrowth(): readonly PlantSpot[] { return laidOut ??= layOut(); }
+
+function layOut(): PlantSpot[] {
   const out: PlantSpot[] = [];
   const trees = treeSpots().filter((t) => Math.hypot(t.x - PX, t.z - PZ) < 62);
   const treeGap = (x: number, z: number): number => trees.reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.z - z)), 99);

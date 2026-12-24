@@ -24,6 +24,13 @@ export class Lamp implements Interactable {
     this.show();
   }
 
+  /** What makes a shade glow; its program is made ready with this on. */
+  static glowing(shade: THREE.Mesh): THREE.MeshStandardMaterial {
+    const m = shade.material as THREE.MeshStandardMaterial;
+    m.emissive.setRGB(1.5, 0.95, 0.5); m.emissiveMap = m.map;
+    return m;
+  }
+
   /** The finished room is there: no more live light. */
   dress(shade: THREE.Mesh | undefined): void {
     this.plain?.light.removeFromParent();
@@ -31,10 +38,7 @@ export class Lamp implements Interactable {
     if (!shade) return;
     this.object.attach(shade);
     shade.castShadow = false;
-    const m = shade.material as THREE.MeshStandardMaterial;
-    m.emissive.setRGB(1.5, 0.95, 0.5);
-    m.emissiveMap = m.map;
-    this.circuit.shade(m);
+    this.circuit.shade(Lamp.glowing(shade));
   }
 
   prompt(): string { return `${this.circuit.on ? '关掉' : '打开'}${this.circuit.spec.name}`; }

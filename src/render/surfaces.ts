@@ -30,6 +30,13 @@ export const DECK = { at: new THREE.Vector3(0, 1.7, 6.4), min: { value: new THRE
 /** Doors have no baked light, only their room's. For those to the outside also what falls on the two faces, told apart by which side of the wall (`z`) they are. */
 export interface LeafLight { z: number; out: 1 | -1; inner: number[]; outer: number[]; /** From the hearth, on the inner face. */ fire?: number[] }
 
+/** What the landing looks like from its middle, for the faces of the bedroom, bathroom and study doors on that side; `on` is 0 until it has been photographed. */
+export const LANDING = { map: { value: null as THREE.Texture | null }, on: { value: 0 } };
+/** Lamps shining on one side of a door: how brightly each burns, how much of it arrives, how firmly it is eased off. */
+interface Shone { levels: { value: THREE.Vector4 }; share: { value: THREE.Vector4 }; ease: number }
+/** The middle of such a doorway (x, z), the way out to the landing from there, and the lamps on either side. */
+export interface Doorway { at: readonly [x: number, z: number, outX: number, outZ: number]; within: Shone; without: Shone }
+
 const DEFS = materials as Record<string, SurfaceDef>;
 const TEX = textures as unknown as Record<string, TextureDef>;
 /** The rooms' windows all face the lake (south): fine relief is lit from there. */
@@ -102,7 +109,7 @@ export class Surfaces {
     await Promise.all(kinds.flatMap((k) => [...(models ? [true] : []), ...(k === 'arm' ? [] : [false])].map((flipped) => { this.texture(name, k, flipped); return this.arriving.get(`${name}_${k}_${flipped}`); })));
   }
 
-  make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors'): THREE.MeshStandardMaterial {
+  make(name: string, light?: BakedLight, leaf?: LeafLight | 'indoors', doorway?: Doorway): THREE.MeshStandardMaterial {
     // What follows an @ tells which circuit lights it (src/world/Circuit.ts).
     const [, tex, normal, nap] = name.startsWith('family:') ? name.split(':') : [];
     const family = tex !== undefined;
@@ -156,7 +163,7 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family);
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family, doorway);
     return m;
   }
 }
@@ -204,7 +211,7 @@ export function underCloth(s: THREE.WebGLProgramParametersWithUniforms): void {
 }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false): void {
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
   const outdoors = baked && !probe;
@@ -279,6 +286,24 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       // Same as with the baked light: the forest's green in the window counts for less.
       f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\niblIrradiance = mix(vec3(dot(iblIrradiance, vec3(0.3, 0.6, 0.1))) * vec3(1.05, 1.0, 0.92), iblIrradiance, 0.3);');
     }
+    if (doorway) {
+      const { at, within, without } = doorway;
+      s.uniforms.doorway = { value: new THREE.Vector4(...at) };
+      s.uniforms.withinLevels = within.levels; s.uniforms.withinShare = within.share; s.uniforms.withoutLevels = without.levels; s.uniforms.withoutShare = without.share;
+      s.uniforms.doorEase = { value: new THREE.Vector2(within.ease, without.ease) };
+      s.uniforms.landingMap = LANDING.map; s.uniforms.landingOn = LANDING.on;
+      f = f.replace('#include <envmap_common_pars_fragment>', '#include <envmap_common_pars_fragment>\nuniform samplerCube landingMap;\nuniform float landingOn;\nuniform vec4 doorway;\nuniform vec4 withinLevels;\nuniform vec4 withinShare;\nuniform vec4 withoutLevels;\nuniform vec4 withoutShare;\nuniform vec2 doorEase;')
+        .replace('#include <lights_fragment_maps>', /* glsl */`#include <lights_fragment_maps>
+          #ifdef ENVMAP_TYPE_PMREM
+            float beyondDoor = smoothstep(-0.012, 0.012, dot(vProbeWorld.xz - doorway.xy, doorway.zw)); float landingSide = landingOn * beyondDoor;
+            vec3 outNormal = envMapRotation * transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
+            vec3 outRay = envMapRotation * transformDirectionByInverseViewMatrix(normalize(mix(reflect(-geometryViewDir, geometryNormal), geometryNormal, pow4(material.roughness))), viewMatrix);
+            iblIrradiance = mix(iblIrradiance, PI * envMapIntensity * textureLod(landingMap, outNormal, ENVMAP_MAX_LOD).rgb, landingSide);
+            vec3 doorGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * PI * mix(dot(withinLevels, withinShare), dot(withoutLevels, withoutShare), beyondDoor);
+            iblIrradiance = max(0.08 * iblIrradiance, iblIrradiance + doorGlow / (1.0 + mix(doorEase.x, doorEase.y, beyondDoor) * max(0.0, dot(doorGlow, vec3(0.3, 0.6, 0.1)))));
+            radiance = mix(radiance, envMapIntensity * textureLod(landingMap, outRay, roughnessToMip(material.roughness)).rgb, landingSide);
+          #endif`);
+    }
     if (leaf && leaf !== 'indoors') {
       s.uniforms.leafSide = { value: new THREE.Vector2(leaf.z, leaf.out) };
       s.uniforms.leafInner = { value: new THREE.Vector3(...leaf.inner) };
@@ -329,5 +354,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}`;
 }

@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { OUTER, SWITCHES } from '../layout/house';
+import { OUTER, SWITCHES, expandHouse } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, lamplit, type SceneId, type SceneSpec } from '../scenes';
 import { ROOMS, insideness, roomAt, type RoomId } from '../world/rooms';
-import { LAMPLIGHT, LAMP_EASE, SPILL } from '../world/Circuit';
-import { mergeStatic } from './merge';
+import { LAMPLIGHT, LAMP_EASE, ON_DOORS, SPILL } from '../world/Circuit';
+import { merging } from './merge';
 import { withTwins } from './twins';
 import { loadLight, loadModel } from './decode';
 import { GLOW_PICTURES, type GlowMaps, type GlowPart } from './glow';
-import { DECK, Surfaces, familyOf, tint, underCloth, type BakedLight, type LeafLight } from './surfaces';
+import { DECK, LANDING, Surfaces, familyOf, tint, underCloth, type BakedLight, type Doorway, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
 const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
@@ -25,6 +25,11 @@ const LEAF: Record<string, LeafLight> = {
 };
 /** Which room's reflections a door shows. */
 const DOOR_ROOM: Record<string, RoomId> = { bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
+/** The doors between a room and the landing swing into the room. */
+const DOORWAY: Record<string, Doorway> = Object.fromEntries(expandHouse().doors.filter((d) => ['bedroom', 'bath', 'study'].includes(d.id)).map((d) => {
+  const shone = (r: RoomId): Doorway['within'] => ({ levels: LAMPLIGHT[r], share: ON_DOORS[r]!, ease: LAMP_EASE[r] });
+  return [d.id, { at: [d.center[0], d.center[2], -d.swing[0], -d.swing[1]], within: shone(DOOR_ROOM[d.id]), without: shone('landing') }];
+}));
 
 export interface Assets {
   surfaces: Surfaces;
@@ -230,14 +235,16 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] }, bulbs: [], extras: {},
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
-  const wear = (n: ModelName, root: THREE.Object3D): THREE.MeshStandardMaterial[] => {
+  const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
     const cache = new Map<string, THREE.MeshStandardMaterial>(); const tinted = new Set<THREE.BufferGeometry>();
     const group = (GROUPS as readonly string[]).includes(n) ? n as Group : null; const baked = group ? scene.light[group] : null;
-    root.traverse((o) => {
+    const nodes: THREE.Object3D[] = []; root.traverse((o) => { nodes.push(o); });
+    for (const o of nodes) {
       const build = o.userData.build as number | undefined;
       if (group && build !== undefined && build !== manifest[n]) throw new Error(`${n} 的模型和清单不是同一次生成的，请重新运行 npm run assets`);
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh) continue;
+      yield;
       const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
       if (family && !tinted.has(mesh.geometry)) { tint(mesh.geometry, made); tinted.add(mesh.geometry); }
       const top = topNode(mesh, root);
@@ -249,7 +256,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
-        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : n === 'lanterns' && room ? 'indoors' : undefined));
+        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;
         if (group) result.lit[group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.
@@ -261,11 +268,11 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       mesh.castShadow = !clear && name !== 'curtain';
       mesh.receiveShadow = !clear;
       if (clear) mesh.renderOrder = 5;
-    });
-    if (n !== 'doors') mergeStatic(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror']));
+    }
+    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror']));
     return [...cache.values()];
   };
-  for (const n of soon) wear(n, result.models[n]);
+  for (const n of soon) atOnce(wear(n, result.models[n]));
   // The ground's photos too, though Outdoors asks for them later: it would be black at first, also in the rooms' reflections.
   surfaces.texture('woods-bed', 'normal', false);
   for (const n of ['grass', 'meadow', 'forest-floor', 'pebbles']) for (const kind of ['color', 'normal'] as const) if ((n !== 'meadow' && n !== 'forest-floor') || kind === 'color') surfaces.texture(n, kind, false);
@@ -285,9 +292,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     ]);
     const materials: THREE.MeshStandardMaterial[] = [];
     // Each of these takes a while: not all in one frame.
-    await breath(); materials.push(...wear('room', room));
-    await breath(); materials.push(...wear('suite', suite));
-    await breath(); result.extras = dressExtras(extras, surfaces);
+    materials.push(...await unhurried(wear('room', room)), ...await unhurried(wear('suite', suite)));
+    result.extras = await unhurried(dressExtras(extras, surfaces));
     for (const o of Object.values(result.extras)) o.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !materials.includes(m)) materials.push(m); });
     for (const n of IN_HALL) result.extras[n].traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !result.reflecting.hall.includes(m)) result.reflecting.hall.push(m); });
     await surfaces.arrived();
@@ -299,12 +305,22 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   return { assets: result, scene, rest };
 }
 
+function atOnce<T>(work: Generator<void, T>): T { for (;;) { const r = work.next(); if (r.done) return r.value; } }
+
+/** Does a long piece of work a few milliseconds at a time, between one picture and the next. */
+async function unhurried<T>(work: Generator<void, T>): Promise<T> {
+  for (;;) {
+    await breath();
+    for (const t = performance.now(); performance.now() - t < 4;) { const r = work.next(); if (r.done) return r.value; }
+  }
+}
+
 /** Until the next picture has been drawn; in a hidden page, a moment. */
 export const breath = (): Promise<void> => new Promise((resolve) => { const t = setTimeout(done, 120); function done(): void { clearTimeout(t); resolve(); } requestAnimationFrame(done); });
 
 /** Which of the extras stand in the hall; the others are out of doors. The cat goes where it likes: Household sees to its reflections. */
 const IN_HALL = ['kettle', 'cup'];
-function dressExtras(root: THREE.Object3D, surfaces: Surfaces): Record<string, THREE.Object3D> {
+function* dressExtras(root: THREE.Object3D, surfaces: Surfaces): Generator<void, Record<string, THREE.Object3D>> {
   const all: Record<string, THREE.Object3D> = {};
   for (const node of [...root.children]) {
     node.removeFromParent();
@@ -319,6 +335,7 @@ function dressExtras(root: THREE.Object3D, surfaces: Surfaces): Record<string, T
       mesh.material = m; mesh.castShadow = mesh.receiveShadow = true;
     });
     all[node.name] = node;
+    yield;
   }
   return all;
 }
@@ -350,6 +367,9 @@ export class Reflections {
   /** Asks for new pictures of these rooms, to be taken a side at a time so that no single frame has to wait for them. */
   queue(ids: RoomId[]): void { for (const id of ids) this.waiting.add(id); }
 
+  /** Rooms whose picture is still to come. */
+  get overdue(): RoomId[] { return [...this.waiting, ...(this.taking ? [this.taking.id] : [])]; }
+
   /** Takes one more side, if any room is waiting. */
   step(): void {
     const { renderer, waiting } = this;
@@ -378,6 +398,7 @@ export class Reflections {
     const old = this.kept.get(id);
     this.kept.set(id, made);
     this.rooms[id] = made.texture;
+    if (id === 'landing') LANDING.map.value = made.texture;
     // The same kind of picture as before: no surface needs another program for it.
     for (const m of this.assets.reflecting[id]) m.envMap = made.texture;
     old?.dispose();
@@ -409,7 +430,9 @@ export class Reflections {
       this.kept.set(id, made);
       return made.texture;
     };
+    if (ids.includes('landing')) LANDING.on.value = 0;
     for (const id of ids) this.rooms[id] = take(id, ROOMS[id].min.clone().add(ROOMS[id].max).multiplyScalar(0.5));
+    if (ids.includes('landing')) { LANDING.map.value = this.rooms.landing; LANDING.on.value = 1; }
     const front = deck ? take('deck', DECK.at) : null;
     for (const id of ids) for (const m of assets.reflecting[id]) { m.envMap = this.rooms[id]; m.needsUpdate = true; }
     if (front) {

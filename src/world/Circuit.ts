@@ -22,6 +22,13 @@ const levels = (): { value: THREE.Vector4 } => ({ value: new THREE.Vector4() });
 /** What every lamp-lit surface of a room multiplies its baked lamp light by: one number per circuit (`channel` in layout/house.json). */
 export const LAMPLIGHT: Record<RoomId, { value: THREE.Vector4 }> = { hall: levels(), bed: levels(), bath: levels(), study: levels(), landing: levels() };
 
+/** How much of each of its lamps falls on a room's door, by channel, measured on the baked casing next to it: doors have no baked light of their own. */
+export const ON_DOORS: Partial<Record<RoomId, { value: THREE.Vector4 }>> = {
+  bed: { value: new THREE.Vector4(0.022, 0.001, 0, 0) }, bath: { value: new THREE.Vector4(0.117, 0.021, 0, 0) }, study: { value: new THREE.Vector4(0.05, 0, 0, 0) },
+  // The lamps on the stairs show from the middle of the landing, but hardly shine on its doors.
+  landing: { value: new THREE.Vector4(0.031, 0, -0.02, 0) },
+};
+
 /** More circuits than one picture holds light the hall. The second picture has, in this order: nothing, the corridor's lamps shining down the stairwell, the floor lamp, the lamp over the table. */
 export const SPILL = levels();
 

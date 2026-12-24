@@ -55,3 +55,5 @@
 | `wildlife/frog-1.m4a` | 晴夜蛙鸣 | 0.43s | 4.5 KB | [Frog.ogg](https://freesound.org/people/egomassive/sounds/536759/) by egomassive |
 | `wildlife/frog-2.m4a` | 晴夜蛙鸣 | 0.48s | 4.9 KB | [frog.mp3](https://freesound.org/people/BinaryMonkFlint/sounds/251938/) by BinaryMonkFlint |
 | `wildlife/frog-3.m4a` | 晴夜蛙鸣 | 0.26s | 3.4 KB | [Frog croaking sound effect](https://freesound.org/people/betterchinese/sounds/354132/) by betterchinese |
+
+`made/` 里的声音（收音机的三首曲子、水壶、猫、野鸭、船桨、翻书、旋钮、快门、倒水）没有录音来源，是 `blender/sounds.py` 用算法合成的。

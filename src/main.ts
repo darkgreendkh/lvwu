@@ -241,6 +241,7 @@ async function start(): Promise<void> {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
       const reading = world.household?.reading ?? null;
+      hud.aim(!reading);
       input.sensitivity = settings.look * photo.calm;
       photo.update(dt);
       const look = input.consumeMouseDelta();

@@ -9,7 +9,7 @@ const CSS = `
 #hud .prompt[hidden], #hud .veil[hidden], #hud .dot[hidden] { display: none; }
 #hud .veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #2b2a2799; pointer-events: auto; cursor: pointer; text-align: center; }
 #hud h1 { margin: 0; font-size: 30px; font-weight: 500; letter-spacing: .12em; }
-#hud .veil p { margin: 0; max-width: 34em; padding: 0 20px; }
+#hud .veil p { margin: 0; max-width: 46em; padding: 0 20px; text-wrap: balance; }
 #hud .veil .note { font-size: 13px; color: #ffd9a0; }
 #hud .set { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 34px; padding: 10px 24px; cursor: default; }
 #hud .set > div { display: flex; align-items: center; gap: 10px; }
@@ -34,7 +34,7 @@ const CSS = `
 #hud .camera i:nth-child(2) { right: 0; transform: rotate(90deg); }
 #hud .camera i:nth-child(3) { right: 0; bottom: 0; transform: rotate(180deg); }
 #hud .camera i:nth-child(4) { bottom: 0; transform: rotate(270deg); }
-#hud .camera p { position: absolute; left: 0; right: 0; bottom: 4px; margin: 0; text-align: center; font-size: 13px; text-shadow: 0 1px 3px #000; transition: opacity 1s; }
+#hud .camera p { position: absolute; left: 0; right: 0; bottom: 30px; margin: 0; text-align: center; font-size: 13px; text-shadow: 0 1px 3px #000; transition: opacity 1s; }
 #hud .blink { position: absolute; inset: 0; background: #000; opacity: 0; }
 #hud .stats { position: absolute; left: 10px; top: 8px; font: 12px/1.5 Consolas, monospace; text-shadow: 0 1px 2px #000; white-space: pre; }
 `;
@@ -155,11 +155,15 @@ export class Hud {
   /** A lasting remark on the pause page. */
   setNote(text: string): void { const p = document.createElement('p'); p.className = 'note'; p.textContent = text; this.veil.append(p); }
   setPaused(paused: boolean): void { this.veil.hidden = !paused; if (!paused) (document.activeElement as HTMLElement | null)?.blur(); }
-  setHint(text: string | null): void { this.lasting = text ?? ''; clearTimeout(this.flashing); this.hint.textContent = this.lasting; }
+  setHint(text: string | null): void { this.lasting = text ?? ''; this.settle(); }
+  /** What to do with a book or a boat would lie across the finder's own line. */
+  private settle(): void { clearTimeout(this.flashing); this.hint.textContent = this.camera.hidden ? this.lasting : ''; }
+  /** The mark in the middle; not while reading. */
+  aim(shown: boolean): void { this.dot.hidden = !shown || !this.camera.hidden; }
   /** A remark that goes away by itself. */
-  flash(text: string, seconds = 3): void { clearTimeout(this.flashing); this.hint.textContent = text; this.flashing = window.setTimeout(() => { this.hint.textContent = this.lasting; }, seconds * 1000); }
+  flash(text: string, seconds = 3): void { clearTimeout(this.flashing); this.hint.textContent = text; this.flashing = window.setTimeout(() => this.settle(), seconds * 1000); }
   /** The finder, with what it says about the lens; null puts the camera away. */
-  setCamera(lens: string | null, hint = ''): void { this.camera.hidden = lens === null; this.dot.hidden = lens !== null; if (lens !== null) this.camera.querySelector('p')!.textContent = `${lens}　　${hint}`; }
+  setCamera(lens: string | null, hint = ''): void { const was = this.camera.hidden; this.camera.hidden = lens === null; this.dot.hidden = lens !== null; if (was !== this.camera.hidden) this.settle(); if (lens !== null) this.camera.querySelector('p')!.textContent = `${lens}　　${hint}`; }
   /** Dark for a moment, as when a shutter opens. */
   shutter(): void { this.blink.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 260, easing: 'ease-out' }); }
   setStats(text: string): void { this.stats.textContent = text; }

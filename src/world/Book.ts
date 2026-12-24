@@ -110,7 +110,7 @@ export class Book {
     this.group.position.set(0, -0.012 - ease * half * 1.9, -far).applyQuaternion(camera.quaternion).add(camera.position);
     this.group.rotateX(-0.10 - ease * 0.7);
     // Paper as bright as paper is in this room, however wide the eyes are open.
-    this.tint.value = (0.72 + 0.2 * lit) / exposure;
+    this.tint.value = (0.84 + 0.2 * lit) / exposure;
     this.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.map) m.color.setRGB(1, 0.985, 0.95).multiplyScalar(this.tint.value); else if (m) m.color.setRGB(0.07, 0.012, 0.007).multiplyScalar(this.tint.value); });
   }
 }

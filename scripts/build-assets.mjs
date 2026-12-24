@@ -11,10 +11,12 @@ const STEPS = {
   fetch: [['node', 'scripts/fetch-assets.mjs']],
   layout: [['node', 'scripts/export-layout.mjs']],
   textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py']],
-  sky: [['python', 'scripts/prepare_sky.py']],
+  sky: [blend('sky_air'), ['python', 'scripts/prepare_sky.py']],
+  // The radio's music, the kettle, the cat and the rest: reckoned, not recorded.
+  sounds: [blend('sounds')],
   plants: [blend('plants', 'summer', 'models'), ...SEASONS.flatMap((s) => ['cards', 'far'].flatMap((k) => [blend('plants', s, k), ['python', 'scripts/pack_plants.py', s, k]]))],
   // The first scene makes the models, so it has to come before the others. Nights only light them. What the lamps throw outside is shared by all nights.
-  bake: [...Object.entries(SCENES).map(([s, { night }]) => blend('bake', s, '256', ...(night ? ['light'] : []))), blend('bake', 'fire', '256'), blend('bake', 'lamps', '768'), blend('lanterns'), blend('bake', 'glow', '192'), blend('bake', 'glow-snow', '192')],
+  bake: [...Object.entries(SCENES).map(([s, { night }]) => blend('bake', s, '256', ...(night ? ['light'] : []))), blend('bake', 'fire', '256'), blend('bake', 'lamps', '384'), blend('lanterns'), blend('extras'), blend('bake', 'glow', '192'), blend('bake', 'glow-snow', '192')],
 };
 
 const wanted = process.argv.slice(2);

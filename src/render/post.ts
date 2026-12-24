@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 /** Metres round a point that can shade it, and how far away corners still get their soft shade. */
-const REACH = 0.2; const FAR = 24;
+const REACH = 0.16; const FAR = 24;
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 /** Metres in front of the eye, from the depth picture. */
@@ -56,7 +56,7 @@ export class Finish {
           for (int i = 0; i < 10; i++) {
             float k = (float(i) + 0.5) / 10.0; float a = turn + float(i) * 2.39996;
             vec3 v = place(here + vec2(cos(a), sin(a)) * reach * (0.12 + 0.88 * k)) - p; float dd = dot(v, v);
-            dark += max(0.0, dot(v, n) - 0.012 - 0.0035 * z) / (dd + 0.004) * max(0.0, 1.0 - dd / ${(REACH * REACH).toFixed(4)}) * 0.16;
+            dark += max(0.0, dot(v, n) - 0.02 - 0.0035 * z) / (dd + 0.004) * max(0.0, 1.0 - dd / ${(REACH * REACH).toFixed(4)}) * 0.16;
           }
           gl_FragColor.r = 1.0 - min(1.0, dark) * (1.0 - smoothstep(${(FAR * 0.5).toFixed(1)}, ${FAR.toFixed(1)}, z));
         }`,
@@ -95,7 +95,7 @@ export class Finish {
               float open = weight > 0.01 ? sum / weight : 1.0;
               // Things that shine or lie in full sun keep more of their light.
               float bright = max(seen.r, max(seen.g, seen.b));
-              seen *= mix(1.0, open, 0.5 - 0.25 * smoothstep(0.7, 1.0, bright));
+              seen *= mix(1.0, open, 0.38 - 0.19 * smoothstep(0.7, 1.0, bright));
             }
           #endif
           if (vSun > 0.0) {

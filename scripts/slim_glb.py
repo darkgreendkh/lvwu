@@ -1,4 +1,4 @@
-"""Makes .glb files smaller without a visible change: normals and colours in 8 bits a channel, light texture coordinates in 16 (KHR_mesh_quantization).
+"""Makes .glb files smaller without a visible change: normals and colours in 8 bits a channel, light texture coordinates in 16, bones in 8 (KHR_mesh_quantization).
 usage: python scripts/slim_glb.py <file.glb>..."""
 import json, struct, sys
 import numpy as np
@@ -38,6 +38,11 @@ def slim(file):
         elif a['componentType'] == 5123 and a.get('normalized') and a['type'] == 'VEC4' and kind.get(i) == 'COLOR_0':
             raw, stride = np.round(np.frombuffer(raw, np.uint16) / 257).astype(np.uint8).tobytes(), 4
             a.update(componentType=5121)
+        elif kind.get(i) in ('_JOINTS', '_WEIGHTS'):
+            # What the cat's skin hangs on: numbers of bones, and shares in 255ths.
+            q = np.frombuffer(raw, np.float32); shares = kind[i] == '_WEIGHTS'
+            raw, stride = np.round(q * (255 if shares else 1)).astype(np.uint8).tobytes(), 4
+            a.update(componentType=5121, normalized=shares); a.pop('min', None); a.pop('max', None)
         if a['componentType'] in (5120, 5121, 5123) and a.get('normalized') and stride:
             a.pop('min', None); a.pop('max', None)
         while len(out) % 4: out.append(0)

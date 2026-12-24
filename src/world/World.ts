@@ -222,7 +222,7 @@ export class World {
       household.enter(this.current!.spec, this.sunlight, reflections);
       for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) for (const m of list) m.envMap ??= reflections.rooms[room] ?? assets.blank;
     };
-    const household = new Household(assets);
+    const household = new Household(assets); for (const b of household.books) b.warm(renderer);
     household.group.updateMatrixWorld(true);
     // Everything as it will be drawn, before its programs are made ready: whatever changes one afterwards has the picture stand still.
     for (const l of this.lamps) for (const g of LATER) { const shade = rest.models[g].children.find((n) => n.name === `${l.id}_shade`); if (shade) Lamp.glowing(shade as THREE.Mesh); }

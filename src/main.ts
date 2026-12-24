@@ -246,6 +246,7 @@ async function start(): Promise<void> {
       photo.update(dt);
       const look = input.consumeMouseDelta();
       player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
+      if (reading) reading.tip(look.dx, look.dy);
       world.update(dt, player.position, camera);
       physics.step(dt);
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
@@ -256,6 +257,9 @@ async function start(): Promise<void> {
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
     finish.shades = QUALITY[settings.quality].shades;
+    // Whoever reads sees nothing else sharply, and brings the book close: a longer lens.
+    const near = finish.focus; finish.focus = world.household?.held ?? 0;
+    if (near > 0 || finish.focus > 0) { camera.fov = world.household!.lens(settings.fov); camera.updateProjectionMatrix(); }
     finish.render(renderer, world.scene, shot, world.dazzle);
     if (shutter) {
       shutter = false;

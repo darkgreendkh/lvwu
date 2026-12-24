@@ -1,7 +1,10 @@
 {
-  "note": "The cat as it stands, facing -z: where its joints lie, in metres. blender/extras.py grows the body round them, src/world/CatBody.ts moves them. Paired ones are given for the right side (+x).",
-  "hip": [0, 0.205, 0.105], "mid": [0, 0.212, 0.01], "chest": [0, 0.205, -0.085], "neck": [0, 0.228, -0.130], "head": [0, 0.277, -0.183],
-  "tail": [[0, 0.222, 0.150], [0, 0.214, 0.196], [0, 0.205, 0.242], [0, 0.199, 0.288], [0, 0.197, 0.334], [0, 0.199, 0.380], [0, 0.204, 0.424]],
-  "fore": [[0.034, 0.190, -0.110], [0.037, 0.115, -0.070], [0.033, 0.038, -0.098], [0.033, 0.014, -0.122]],
-  "hind": [[0.034, 0.200, 0.105], [0.042, 0.130, 0.058], [0.035, 0.068, 0.135], [0.035, 0.014, 0.106]]
+  "note": "The cat as it stands, facing -z: where its joints lie, in metres, after a real one 25 cm high at the shoulder. blender/cat.py grows the body round them and ties the skin to them, src/world/CatBody.ts moves them. Paired ones are given for the right side (+x).",
+  "spine": [[0, 0.206, 0.128], [0, 0.209, 0.070], [0, 0.209, 0.010], [0, 0.206, -0.050], [0, 0.202, -0.105]],
+  "neck": [[0, 0.214, -0.142], [0, 0.246, -0.172]], "head": [0, 0.279, -0.203],
+  "eye": { "note": "In the head's own frame: the middle of the ball, which way it looks, how big it is; the head is then made `scale` times as big and tipped by `tilt` degrees.", "at": [0.0178, 0.0030, -0.0222], "looks": [0.27, 0.06, -0.96], "radius": 0.0110, "scale": 1.04, "tilt": -4 },
+  "ear": [[0.0235, 0.303, -0.194], [0.0350, 0.343, -0.189]],
+  "tail": [[0, 0.222, 0.168], [0, 0.216, 0.208], [0, 0.208, 0.247], [0, 0.201, 0.286], [0, 0.197, 0.326], [0, 0.196, 0.366], [0, 0.198, 0.406], [0, 0.203, 0.445]],
+  "fore": [[0.020, 0.232, -0.098], [0.033, 0.170, -0.142], [0.037, 0.120, -0.078], [0.035, 0.038, -0.102], [0.035, 0.013, -0.122], [0.035, 0.011, -0.142]],
+  "hind": [[0.030, 0.204, 0.126], [0.043, 0.132, 0.092], [0.036, 0.080, 0.162], [0.036, 0.014, 0.144], [0.036, 0.012, 0.120]]
 }

@@ -1,190 +1,300 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { Plucked } from './Pluck';
+import type { Order } from './bookPainter';
+import { pagePicture, type Print } from './bookPages';
 import type { Page } from './notes';
 
-/** One page, metres; and the picture of it, dots. */
-const W = 0.150; const H = 0.212; const DOTS: [number, number] = [724, 1024];
-const PARTS = 18;
-const TURN = 0.75;
-const HAND = '"KaiTi", "STKaiti", "Kaiti SC", "楷体", "FangSong", serif';
+/** One page, all pages together, a board of the cover, the back: metres. The same book as blender/furniture.py lays on the coffee table. */
+export const PAGE = [0.155, 0.225] as const; const THICK = 0.0135; const BOARD = 0.0026; const BACK = THICK + BOARD * 2;
+const [W, H] = PAGE; const COVER = [W + 0.0045 - BACK / 2, H + 0.010] as const;
+/** Pieces across and along a leaf; seconds it takes to turn, to come from where it lay and to go back. */
+const ACROSS = 44; const ALONG = 12; const TURN = 0.95;
+/** Held like this the lens is so long, degrees; and the book this far away for it. */
+const LENS = 38; const ASIDE = 0.9; const FILLS = 0.86;
 
-/** A book held in front of the eyes, its pages turned one leaf at a time. */
+/** Seen from further off than this, metres, a book lying about may as well be painted on. */
+const NEAR = 5.5;
+/** How bright paper is on the table and on the shelves, as a share of that before the eyes. */
+const DIM = [0.62, 0.5];
+
+const { smoothstep, smootherstep, lerp, clamp } = THREE.MathUtils;
+/** 0..1 over the part of `t` between `a` and `b`, gently at either end. */
+const part = (t: number, a: number, b: number): number => smootherstep(t, a, b);
+
+/** Where it lies when nobody reads it: the way to the pages it opens at, turned up; whether it lies open there or stands shut on a shelf; and how to take the thing itself away meanwhile. */
+export interface Rest { at: THREE.Vector3; turn: THREE.Quaternion; shut: boolean; /** Its own width, height and thickness as shares of this book's. */ size: THREE.Vector3; /** Which way it is drawn out first, metres. */ out: THREE.Vector3; taken: Plucked | null }
+
+const V = (x = 0, y = 0, z = 0): THREE.Vector3 => new THREE.Vector3(x, y, z);
+
+/** A book taken from where it lies, held before the eyes, and put back: hard covers, two blocks of pages, and a leaf that bends as it is turned. */
 export class Book {
   readonly group = new THREE.Group();
-  private readonly tint = { value: 1 };
-  private readonly left: THREE.Mesh; private readonly right: THREE.Mesh; private readonly front: THREE.Mesh; private readonly back: THREE.Mesh;
-  private readonly pictures = new Map<number, THREE.CanvasTexture>();
-  private spread = 0;
-  private turning = 0; private way: 1 | -1 = 1;
-  private shown = 0;
+  /** Its pages are lit by this room. */
+  readonly materials: THREE.MeshStandardMaterial[] = [];
   open = false;
   onTurn?: () => void;
+  /** It lies about open, and is to be seen there too. */
+  stays = false;
+  /** Where to take it from; asked each time, or once if it stays. */
+  find?: () => Rest;
+  private rest: Rest | null = null;
+  /** 0 where it lies, 1 before the eyes. */
+  private way = 0;
+  private shaped = [-1, -1];
+  private spread = 0; private turning = 0; private to: 1 | -1 = 1; private time = 0;
+  private send?: (t: THREE.Texture) => void;
+  private readonly lean = new THREE.Vector2(); private readonly leaning = new THREE.Vector2();
+  private readonly u = { gain: { value: 1 }, own: { value: 0 }, near: { value: 0 }, tip: { value: V(1, 0, 0) } };
+  private readonly pictures = new Map<number, THREE.Texture>();
+  /** The half that swings when it is opened: board, pages, end paper. */
+  private readonly left = new THREE.Group(); private readonly back: THREE.Mesh;
+  private readonly pages: Record<'left' | 'right', THREE.Mesh>; private readonly blocks: Record<'left' | 'right', THREE.Mesh>;
+  private readonly front: THREE.Mesh; private readonly behind: THREE.Mesh; private readonly cloth: THREE.MeshStandardMaterial;
 
-  constructor(private readonly pages: Page[]) {
-    const paper = (side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ side, transparent: true, depthFunc: THREE.AlwaysDepth });
-    const page = (sign: number, m: THREE.Material, order: number): THREE.Mesh => {
-      const mesh = new THREE.Mesh(this.leaf(), m); mesh.renderOrder = order; mesh.frustumCulled = false;
-      this.bend(mesh.geometry, sign > 0 ? 0 : Math.PI, 0.16);
-      this.group.add(mesh); return mesh;
+  constructor(private readonly text: Page[], private readonly print: Print, blank: THREE.Texture) {
+    const make = (kind: 'page' | 'leaf' | 'edge' | 'cloth' | 'label', side: THREE.Side = THREE.FrontSide, mirrored = false): THREE.MeshStandardMaterial => {
+      const m = new THREE.MeshStandardMaterial({ side, roughness: kind === 'cloth' ? 0.82 : 0.9, envMap: blank }); m.name = `book-${kind}`; this.materials.push(m); this.lit(m, kind, mirrored); return m;
     };
-    const cover = new THREE.Mesh(new THREE.PlaneGeometry(W * 2 + 0.014, H + 0.012), new THREE.MeshBasicMaterial({ color: 0x4a1c14, transparent: true, depthFunc: THREE.AlwaysDepth }));
-    cover.renderOrder = 60; cover.position.z = -0.002; this.group.add(cover);
-    // The left page is the back of a leaf turned over.
-    this.right = page(1, paper(), 61); this.left = page(-1, paper(THREE.BackSide), 61);
-    this.front = page(1, paper(), 62); this.back = page(1, paper(THREE.BackSide), 62);
-    this.group.visible = false;
-    this.group.traverse((o) => { o.castShadow = false; });
+    this.cloth = make('cloth'); this.cloth.map = weave(); this.cloth.bumpMap = this.cloth.map; this.cloth.bumpScale = 0.25;
+    const board = (): THREE.Mesh => { const g = new RoundedBoxGeometry(COVER[0], COVER[1], BOARD, 2, 0.0009); return new THREE.Mesh(g, this.cloth); };
+    const b1 = board(); b1.position.set(BACK / 2 + COVER[0] / 2, 0, BOARD / 2); const b2 = board(); b2.position.set(-COVER[0] / 2, 0, BOARD / 2);
+    this.back = new THREE.Mesh(new THREE.PlaneGeometry(BACK, COVER[1], 10, 1), this.cloth.clone()); const backCloth = this.back.material as THREE.MeshStandardMaterial; backCloth.side = THREE.DoubleSide; this.lit(backCloth, 'cloth', false); this.materials.push(backCloth);
+    // A paper label on the front.
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.044).rotateY(Math.PI), make('label')); (label.material as THREE.MeshStandardMaterial).map = labelPicture(text[0].title ?? '', print.hand); label.position.set(-COVER[0] * 0.5, 0.045, -0.0002);
+    const edge = make('edge', THREE.DoubleSide);
+    this.blocks = { left: new THREE.Mesh(block(), edge), right: new THREE.Mesh(block(), edge) };
+    const page = (mirrored: boolean): THREE.Mesh => { const m = make('page', mirrored ? THREE.BackSide : THREE.FrontSide, mirrored); m.map = this.picture(-1); return new THREE.Mesh(sheet(ACROSS, 1), m); };
+    this.pages = { left: page(true), right: page(false) };
+    const leaf = sheet(ACROSS, ALONG); const f = make('leaf'); const b = make('leaf', THREE.BackSide, true); f.map = b.map = this.picture(-1); this.front = new THREE.Mesh(leaf, f); this.behind = new THREE.Mesh(leaf, b);
+    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.0045, 0.034, 1, 6), new THREE.MeshStandardMaterial({ color: 0x5e1d18, roughness: 0.6, side: THREE.DoubleSide, envMap: blank })); const rm = ribbon.material as THREE.MeshStandardMaterial; rm.name = 'book-ribbon'; this.lit(rm, 'cloth', false); this.materials.push(rm); { const p = ribbon.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const k = 0.5 - p.getY(i) / 0.034; p.setX(i, p.getX(i) + 0.004 * k * k); p.setZ(i, 0.0014 - 0.002 * k * k); } ribbon.geometry.computeVertexNormals(); } ribbon.position.set(0.004, -H / 2 - 0.016, BOARD);
+    this.left.add(b2, label, this.blocks.left, this.pages.left); this.group.add(b1, this.back, this.left, this.blocks.right, this.pages.right, this.front, this.behind, ribbon);
+    this.group.visible = false; this.group.traverse((o) => { o.castShadow = o.receiveShadow = false; o.frustumCulled = false; });
+    this.cover(new THREE.Color(0.30, 0.08, 0.06)); this.lay(); this.shape(0.5, 1);
   }
 
-  private leaf(): THREE.BufferGeometry { return new THREE.PlaneGeometry(W, H, PARTS, 1); }
+  /** The colour of its cloth; the threads take a little of it away. */
+  private cover(c: THREE.Color): void { this.cloth.color.copy(c); (this.back.material as THREE.MeshStandardMaterial).color.copy(c); }
 
-  /** Lays a leaf bound at x = 0 over at `angle` (0 right, pi left), its free edge lagging by `curl`. */
-  private bend(g: THREE.BufferGeometry, angle: number, curl: number): void {
-    const p = g.attributes.position as THREE.BufferAttribute; let x = 0; let z = 0; const step = W / PARTS; const rows: [number, number][] = [[0, 0]];
-    for (let i = 1; i <= PARTS; i++) {
-      const u = i / PARTS; const lift = Math.cos(angle) >= 0 ? 1 : -1;
-      // Rises out of the binding, then lies down again.
-      const a = angle + lift * curl * (1 - 2.1 * u) + 0;
-      x += Math.cos(a) * step; z += Math.sin(a) * step; rows.push([x, Math.max(0, z)]);
-    }
-    for (let j = 0, k = 0; j < 2; j++) for (let i = 0; i <= PARTS; i++, k++) p.setXYZ(k, rows[i][0], j ? -H / 2 : H / 2, rows[i][1]);
-    p.needsUpdate = true;
+  /** Lit by the room round it, from whichever side its light comes; but as bright on the whole as one needs it to read, however wide the eyes are open. What the leaf in the air takes away from the pages beneath is worked out from where it stands. */
+  private lit(m: THREE.MeshStandardMaterial, kind: string, mirrored: boolean): void {
+    const paged = kind === 'page' || kind === 'leaf';
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { gain: this.u.gain, ownLight: this.u.own, nearBy: this.u.near, leafTip: this.u.tip });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBook; uniform float nearBy;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>${paged && mirrored ? '\nvMapUv.x = 1.0 - vMapUv.x;' : ''}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vBook = position;
+          // Before everything else in the picture once it is held: arms are no longer than that, but shelves may stand nearer (src/render/post.ts knows).
+          if (nearBy > 0.5) gl_Position.z = (gl_Position.z + gl_Position.w) * 0.3 - gl_Position.w;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBook; uniform float gain; uniform float ownLight; uniform vec3 leafTip;')
+        .replace('#include <color_fragment>', `#include <color_fragment>${kind === 'edge' ? `
+          // The edges of many leaves.
+          float leafs = fract(sin(floor(vBook.z * 9000.0) * 12.9898) * 43758.5453); float gather = fract(sin(floor(vBook.z * 2300.0) * 78.233) * 43758.5453);
+          diffuseColor.rgb = vec3(0.80, 0.735, 0.60) * (0.80 + 0.14 * leafs + 0.10 * gather);` : ''}${kind === 'cloth' ? `
+          // Handled for years: rubbed pale along the edges, a little stained, and pressed in along the hinge.
+          { vec2 e = vec2(${(COVER[0] / 2).toFixed(4)}, ${(COVER[1] / 2).toFixed(4)}) - abs(vBook.xy); float rim = min(e.x, e.y); vec2 q = vBook.xy * 55.0; float cloud = sin(q.x + 1.7 * sin(q.y * 0.7)) * sin(q.y * 1.1 + 1.3 * sin(q.x * 0.9)); float bits = fract(sin(dot(floor(vBook.xy * 1800.0), vec2(12.9898, 78.233))) * 43758.5453);
+          diffuseColor.rgb *= 1.0 + 0.07 * cloud + 0.10 * (bits - 0.5); float worn = (1.0 - smoothstep(0.0, 0.0028, rim)) * smoothstep(0.35, 0.9, bits + 0.25 * cloud);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.4 + 0.03, 0.40 * worn); }` : ''}`)
+        .replace('#include <lights_fragment_end>', /* glsl */`
+          #ifdef USE_ENVMAP
+            const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+            vec3 ahead = getIBLIrradiance(vec3(0.0, 0.0, 1.0)); float usual = max(dot(ahead, LUM), 1e-5); vec3 here = iblIrradiance / usual;
+            // Some of its colour is left out: eyes get used to that.
+            here = mix(vec3(dot(here, LUM)), here, 0.55); float open_ = 1.0;
+            ${kind === 'page' ? `
+            float x = abs(vBook.x); float side = ${mirrored ? '-1.0' : '1.0'};
+            // Down in the fold little light gets in; more of it is gone the higher the pages opposite.
+            open_ *= mix(0.36, 1.0, smoothstep(-0.003, 0.026, x));
+            if (leafTip.z > 0.0) { vec2 to = vec2(leafTip.x * side - x, max(leafTip.y - vBook.z, 0.0005)); float seen = 0.5 - 0.5 * to.x / length(to); open_ *= mix(1.0, 0.30 + 0.70 * smoothstep(0.0, 0.85, seen), leafTip.z); }` : ''}
+            ${kind === 'leaf' ? `
+            float up = clamp(leafTip.x / 0.155 * ${mirrored ? '-1.0' : '1.0'} * 0.5 + 0.5, 0.0, 1.0); open_ *= mix(1.0, mix(0.42, 1.0, smoothstep(0.0, 0.8, up)), leafTip.z) * mix(0.5, 1.0, smoothstep(-0.002, 0.030, abs(vBook.x) + vBook.z * 0.5));
+            // Light comes through a single leaf.
+            here += 0.22 * getIBLIrradiance(-geometryNormal) / usual * leafTip.z;` : ''}
+            here = mix(vec3(1.0), here, 0.85) * open_;
+            float full = PI * gain${kind === 'cloth' ? ' * mix(1.0, 0.72, ownLight)' : ''};
+            iblIrradiance = here * full; irradiance = vec3(0.0); radiance *= 0.6 * open_ * full / usual;
+          #endif
+          #include <lights_fragment_end>
+          reflectedLight.directDiffuse *= 0.0; reflectedLight.directSpecular *= 0.0;`);
+    };
+    m.customProgramCacheKey = () => `book-${kind}-${mirrored}`;
   }
 
   private picture(n: number): THREE.Texture {
-    let t = this.pictures.get(n);
-    if (!t) {
-      const c = document.createElement('canvas'); [c.width, c.height] = DOTS;
-      paint(c.getContext('2d')!, this.pages[n], n, n % 2 === 1);
-      t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; this.pictures.set(n, t);
-    }
+    const key = n >= 0 && n < this.text.length ? n : -1; let t = this.pictures.get(key);
+    if (!t) { t = new THREE.CanvasTexture(pagePicture(key < 0 ? null : this.text[key], key, this.print)); this.keep(key, t); }
     return t;
   }
 
-  /** The back of a leaf is seen mirrored, so its picture is laid the other way round. */
-  private wear(m: THREE.Mesh, n: number, mirrored: boolean): void {
-    const material = m.material as THREE.MeshBasicMaterial; const known = n >= 0 && n < this.pages.length;
-    const t = known ? this.picture(n) : null; const uv = m.geometry.attributes.uv as THREE.BufferAttribute;
-    for (let j = 0, k = 0; j < 2; j++) for (let i = 0; i <= PARTS; i++, k++) uv.setX(k, mirrored ? 1 - i / PARTS : i / PARTS);
-    uv.needsUpdate = true;
-    if (!!material.map !== !!t) material.needsUpdate = true;
-    material.map = t; m.visible = known;
-  }
+  /** Hands its pictures to the graphics card ahead of time, these and all to come: a page would stick otherwise at the moment it is turned. */
+  warm(renderer: THREE.WebGLRenderer): void { this.send = (t) => renderer.initTexture(t); for (const m of this.materials) if (m.map) this.send(m.map); }
 
+  private painter: Worker | null = null; private asked = new Set<number>();
+  /** Has a page painted in the background; whoever turns to it sooner has it painted on the spot. */
+  private order(n: number): void {
+    if (this.asked.has(n)) return; this.asked.add(n);
+    if (!this.painter) {
+      this.painter = new Worker(new URL('./bookPainter.ts', import.meta.url), { type: 'module' });
+      this.painter.onmessage = ({ data }: MessageEvent<{ n: number; picture: ImageBitmap }>) => {
+        this.asked.delete(data.n); const at = this.spread * 2; if (this.pictures.has(data.n) || data.n < at - 2 || data.n > at + 3) { data.picture.close(); return; }
+        const t = new THREE.Texture(data.picture); t.flipY = false; t.generateMipmaps = true; this.keep(data.n, t); t.addEventListener('dispose', () => data.picture.close());
+      };
+    }
+    this.painter.postMessage({ page: this.text[n], n, hand: this.print.hand } satisfies Order);
+  }
+  private keep(n: number, t: THREE.Texture): void { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; this.pictures.set(n, t); this.send?.(t); }
+
+  /** Which pages are to be seen. */
   private lay(): void {
-    const { spread, turning, way } = this; const at = spread * 2;
-    const moving = turning > 0;
+    const { spread, turning, to } = this; const at = spread * 2; const moving = turning > 0; const wear = (m: THREE.Mesh, n: number): void => { (m.material as THREE.MeshStandardMaterial).map = this.picture(n); };
     // Under a leaf on its way lie the page before it and the one behind it.
-    this.wear(this.left, moving && way < 0 ? at - 2 : at, true); this.wear(this.right, moving && way > 0 ? at + 3 : at + 1, false);
-    if (moving) { this.wear(this.front, way > 0 ? at + 1 : at - 1, false); this.wear(this.back, way > 0 ? at + 2 : at, true); }
-    this.front.visible &&= moving; this.back.visible &&= moving;
+    wear(this.pages.left, moving && to < 0 ? at - 2 : at); wear(this.pages.right, moving && to > 0 ? at + 3 : at + 1);
+    if (moving) { wear(this.front, to > 0 ? at + 1 : at - 1); wear(this.behind, to > 0 ? at + 2 : at); }
+    this.front.visible = this.behind.visible = moving;
   }
 
-  show(): void { this.open = true; this.turning = 0; this.lay(); }
+  /** Makes the next pages ready and forgets those far away. */
+  private prepare(): void {
+    const at = this.spread * 2; for (const n of [at + 2, at + 3, at - 1, at - 2]) if (n >= 0 && n < this.text.length && !this.pictures.has(n)) this.order(n);
+    for (const [n, t] of this.pictures) if (n >= 0 && (n < at - 2 || n > at + 3)) { t.dispose(); this.pictures.delete(n); }
+  }
+
+  show(): void {
+    if (this.open) return;
+    this.open = true; this.turning = 0; this.lay(); this.prepare();
+    if (this.way > 0.02 || !this.find) return;
+    if (this.rest && !this.rest.shut) { this.rest.taken?.hide(); return; }
+    this.rest = this.find(); this.way = 0; const { taken, shut } = this.rest; if (taken) { taken.hide(); if (shut) this.cover(taken.color); }
+  }
   close(): void { this.open = false; }
 
   /** Turns a leaf forward or back; past the last one the book is shut. */
   turn(way: 1 | -1): void {
-    if (!this.open || this.turning > 0) return;
-    const next = this.spread + way;
-    if (next < 0) return;
-    if (next * 2 >= this.pages.length) { this.close(); this.spread = 0; return; }
-    this.way = way; this.turning = 1e-4; this.onTurn?.(); this.lay();
+    if (!this.open || this.turning > 0 || this.way < 0.9) return;
+    const next = this.spread + way; if (next < 0) return;
+    if (next * 2 >= this.text.length) { this.close(); return; }
+    this.to = way; this.turning = 1e-4; this.onTurn?.(); this.lay();
+  }
+
+  /** The mouse tips it a little in the hands. */
+  tip(dx: number, dy: number): void { this.leaning.x = clamp(this.leaning.x + dx * 0.0009, -0.20, 0.20); this.leaning.y = clamp(this.leaning.y + dy * 0.0009, -0.14, 0.16); }
+
+  /** 0..1: how far it has come before the eyes; everything else goes out of focus by as much. */
+  get held(): number { return part(this.way, 0.25, 0.95); }
+  /** The lens for it, degrees, where `usual` is the one in use. */
+  lens(usual: number): number { return lerp(usual, Math.min(usual, LENS), this.held); }
+
+  /** `done`: 0..1, how much of the book lies on the left; `open`: 1 lying open, 0 shut. */
+  private shape(done: number, open: number): void {
+    if (Math.abs(this.shaped[0] - done) + Math.abs(this.shaped[1] - open) < 1e-5) return; this.shaped = [done, open];
+    const { blocks, pages } = this; const tl = lerp(0.0012, THICK - 0.0012, done); const shift = (1 - open) * BACK / 2; const squeeze = 1 - shift / W;
+    blockAt(blocks.right.geometry, THICK - tl, open, 1); blockAt(blocks.left.geometry, tl, open, -1);
+    for (const [side, s] of [['right', 1], ['left', -1]] as const) {
+      const p = pages[side].geometry.attributes.position as THREE.BufferAttribute; const t = side === 'right' ? THICK - tl : tl;
+      for (let j = 0, k = 0; j < 2; j++) for (let i = 0; i <= ACROSS; i++, k++) { const x = (i / ACROSS) ** 1.5 * W; p.setXYZ(k, s * x, j ? -H / 2 : H / 2, height(x, t, open) + 0.00015); } p.needsUpdate = true; pages[side].geometry.computeVertexNormals();
+      blocks[side].position.x = pages[side].position.x = s * shift; blocks[side].scale.x = pages[side].scale.x = squeeze;
+    }
+    // The left half hangs on the back, the back on the right board.
+    const b = (1 - open) * Math.PI / 2; const x = BACK / 2 - BACK * Math.cos(b); const z = BACK * Math.sin(b); this.left.position.set(x, 0, z); this.left.rotation.y = b * 2; blocks.left.position.x += BACK / 2; pages.left.position.x += BACK / 2;
+    const p = this.back.geometry.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const k = (i % 11) / 10; const out = 0.0028 * Math.sin(Math.PI * k) * (1 - open) + 0.0004; p.setXYZ(i, BACK / 2 - BACK * k * Math.cos(b) - out * Math.sin(b), i < 11 ? COVER[1] / 2 : -COVER[1] / 2, BACK * k * Math.sin(b) - out * Math.cos(b)); } p.needsUpdate = true; this.back.geometry.computeVertexNormals();
+  }
+
+  /** Bends the leaf in the air: `k` of the way from right to left. The free corner is drawn up and over first, the rest follows; coming down, air holds the edge back. */
+  private bend(k: number, tl: number): void {
+    const p = this.front.geometry.attributes.position as THREE.BufferAttribute; const tr = THICK - tl; const step = W / ACROSS; const slope = (x: number, t: number): number => Math.atan((height(x + 1e-4, t, 1) - height(Math.max(0, x - 1e-4), t, 1)) / (x > 1e-4 ? 2e-4 : 1e-4));
+    const rise = Array.from({ length: ACROSS + 1 }, (_, i) => slope(i * step, tr)); const fall = Array.from({ length: ACROSS + 1 }, (_, i) => Math.PI - slope(i * step, tl)); const back = this.to < 0; const tip = this.u.tip.value;
+    for (let j = 0; j <= ALONG; j++) {
+      const v = j / ALONG; const y = lerp(H / 2, -H / 2, v);
+      // The lower corner goes first.
+      const own = clamp(k + 0.075 * Math.sin(Math.PI * k) * (v - 0.45) * (back ? -1 : 1) * 2, 0, 1); const root = smoothstep(own, 0.10, 0.92); const mid = Math.sin(Math.PI * own); const gone = back ? 1 - own : own; const lead = (back ? -1 : 1) * mid * (1.25 * (1 - smoothstep(gone, 0.25, 0.80)) - 0.55 * smoothstep(gone, 0.55, 0.95));
+      let x = 0; let z = height(0, tr, 1) + 0.0002;
+      for (let i = 0; i <= ACROSS; i++) {
+        const s = i / ACROSS; const under = height(Math.abs(x), x >= 0 ? tr : tl, 1) + 0.0003; p.setXYZ(j * (ACROSS + 1) + i, x, y, Math.max(z, under));
+        if (j === ALONG >> 1 && i === ACROSS) tip.set(x, Math.max(z, under), smoothstep(Math.min(k, 1 - k), 0, 0.10));
+        const a = lerp(rise[i], fall[i], root) + lead * s ** 1.25; x += Math.cos(a) * step; z += Math.sin(a) * step;
+      }
+    }
+    p.needsUpdate = true; this.front.geometry.computeVertexNormals();
   }
 
   update(dt: number, camera: THREE.PerspectiveCamera, exposure: number, lit: number): void {
-    this.shown += ((this.open ? 1 : 0) - this.shown) * (1 - Math.exp(-dt * 9));
-    this.group.visible = this.shown > 0.02;
-    if (!this.group.visible) return;
+    const { rest, u, group } = this; this.time += dt;
+    const long = rest?.shut ? 1.55 : 1.05; this.way = clamp(this.way + (this.open ? dt : -dt * 1.2) / long, 0, 1);
+    group.visible = this.way > 0 || this.open;
+    if (!group.visible && this.stays) {
+      // It lies there open where one stopped reading; from further off the furniture's own copy will do.
+      this.rest ??= this.find!(); const { at, taken } = this.rest; const near = camera.position.distanceTo(at) < NEAR; if (near) taken?.hide(); else taken?.restore();
+      group.visible = near && V(0, 0, -1).applyQuaternion(camera.quaternion).dot(V().copy(at).sub(camera.position)) > -0.3;
+    } else if (!group.visible && this.rest) { this.rest.taken?.restore(); this.rest = null; if (this.spread * 2 + 2 >= this.text.length) this.spread = 0; }
+    if (!group.visible) return;
+    const shut = rest?.shut ?? false; const t = this.way; const last = Math.ceil(this.text.length / 2) - 1; let done = this.spread / last;
     if (this.turning > 0) {
-      this.turning = Math.min(1, this.turning + dt / TURN);
-      const k = THREE.MathUtils.smootherstep(this.turning, 0, 1); const angle = Math.PI * (this.way > 0 ? k : 1 - k); const curl = 0.16 + 0.55 * Math.sin(Math.PI * k) * (this.way > 0 ? -1 : 1) * Math.sign(Math.cos(angle) || 1);
-      this.bend(this.front.geometry, angle, curl); this.bend(this.back.geometry, angle, curl);
-      if (this.turning === 1) { this.turning = 0; this.spread += this.way; this.lay(); }
+      this.turning = Math.min(1, this.turning + dt / TURN); const k = this.to > 0 ? this.turning : 1 - this.turning; const e = smoothstep(this.turning, 0, 1); done += this.to * e / last;
+      if (this.turning === 1) { this.turning = 0; this.spread += this.to; this.lay(); this.prepare(); u.tip.value.z = 0; } else this.bend(k, lerp(0.0012, THICK - 0.0012, 0.06 + 0.88 * done));
     }
-    // Fits the height of the picture whatever the field of view.
-    const far = 0.34; const half = far * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); const size = Math.min((half * 1.62) / H, (half * 1.8 * camera.aspect) / (W * 2));
-    const ease = 1 - this.shown;
-    this.group.quaternion.copy(camera.quaternion); 
-    // A leaf standing up would reach the reader's nose: turned pages rise less than they would.
-    this.group.scale.set(size, size, size * 0.42);
-    this.group.position.set(0, -0.012 - ease * half * 1.9, -far).applyQuaternion(camera.quaternion).add(camera.position);
-    this.group.rotateX(-0.10 - ease * 0.7);
-    // Paper as bright as paper is in this room, however wide the eyes are open.
-    this.tint.value = (0.84 + 0.2 * lit) / exposure;
-    this.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m?.map) m.color.setRGB(1, 0.985, 0.95).multiplyScalar(this.tint.value); else if (m) m.color.setRGB(0.07, 0.012, 0.007).multiplyScalar(this.tint.value); });
+    // On the table it lies open in the middle.
+    const opened = shut ? part(t, 0.52, 1) : 1; const mid = shut ? 0 : 1 - part(t, 0.1, 0.8); this.shape(lerp(0.06 + 0.88 * done, 0.5, mid), opened);
+
+    // Before the eyes: as far away as makes it fill the picture, its head leaning back, never quite still.
+    const lens = Math.tan(THREE.MathUtils.degToRad(LENS) / 2); const far = Math.max(COVER[1] / 2 / (lens * FILLS), (W + 0.006) / (lens * ASIDE * camera.aspect)); const { lean, leaning, time } = this; leaning.multiplyScalar(Math.exp(-dt * 0.9)); lean.lerp(leaning, 1 - Math.exp(-dt * 7));
+    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.20 + lean.y + 0.006 * Math.sin(time * 1.1), lean.x + 0.006 * Math.sin(time * 0.7 + 1), 0.004 * Math.sin(time * 0.9))).premultiply(camera.quaternion);
+    const at = V(-(1 - opened) * W / 2, -0.004 + 0.0011 * Math.sin(time * 1.25), -far); group.scale.setScalar(1);
+    if (t < 1 && rest) {
+      const middle = at.clone().applyQuaternion(camera.quaternion).add(camera.position); const go = shut ? part(t, 0.20, 0.86) : part(t, 0, 1); const turn = shut ? part(t, 0.30, 0.90) : part(t, 0.06, 0.96); const out = shut ? part(t, 0, 0.38) : part(t, 0, 0.5);
+      const from = rest.at.clone().addScaledVector(rest.out, out); group.position.copy(from).lerp(middle, go); group.position.y += 0.05 * Math.sin(Math.PI * go); group.quaternion.copy(rest.turn).slerp(held, turn); group.scale.copy(rest.size).lerp(V(1, 1, 1), part(t, 0.25, 0.8));
+    } else { group.position.copy(at).applyQuaternion(camera.quaternion).add(camera.position); group.quaternion.copy(held); }
+    // Out of the row, or off the table, nothing stands before it any more.
+    u.near.value = t > (shut ? 0.30 : 0.04) ? 1 : 0;
+    // Paper as bright as paper is in this room, however wide the eyes are open; where it lay it was a little darker.
+    u.own.value = part(t, 0, 0.55); u.gain.value = lerp(shut ? DIM[1] : DIM[0], 1, u.own.value) * (0.98 + 0.16 * lit) / exposure;
   }
 }
 
-/** Writes and draws a page. */
-function paint(c: CanvasRenderingContext2D, page: Page, n: number, right: boolean): void {
-  const [w, h] = DOTS;
-  c.fillStyle = '#f4ecd9'; c.fillRect(0, 0, w, h);
-  let s = n * 97 + 13; const r = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  for (let i = 0; i < 1600; i++) { c.fillStyle = `rgba(120,95,60,${0.02 + 0.05 * r()})`; c.fillRect(r() * w, r() * h, 1 + r() * 5, 1); }
-  // Darker toward the binding and at the edges.
-  const fold = c.createLinearGradient(right ? 0 : w, 0, right ? w : 0, 0); fold.addColorStop(0, 'rgba(70,50,30,.42)'); fold.addColorStop(0.10, 'rgba(70,50,30,.10)'); fold.addColorStop(0.35, 'rgba(70,50,30,0)'); fold.addColorStop(1, 'rgba(90,65,35,.10)');
-  c.fillStyle = fold; c.fillRect(0, 0, w, h);
-  c.fillStyle = '#33302c'; c.textBaseline = 'alphabetic';
-  let y = 150; const x0 = right ? 92 : 72; const wide = w - 164;
-  if (page.title) { c.font = `${n ? 46 : 66}px ${HAND}`; if (!n) { c.textAlign = 'center'; c.fillText(page.title, w / 2, 210); y = 300; } else { c.fillText(page.title, x0, y); y += 84; } }
-  c.font = `35px ${HAND}`;
-  for (const line of page.text) {
-    let row = '';
-    if (!n) { c.fillText(line, w / 2, y); y += 58; continue; }
-    for (const ch of line) {
-      // No stop or comma at the head of a line.
-      if (c.measureText(row + ch).width > wide && !'，。、；：！？”'.includes(ch)) { c.fillText(row, x0, y); y += 58; row = ''; }
-      row += ch;
-    }
-    c.fillText(row, x0, y); y += 74;
-  }
-  c.textAlign = 'left';
-  if (page.draw) { c.save(); c.translate(w / 2, (Math.max(y, 420) + h - 90) / 2); const k = Math.min(1.15, (h - 110 - Math.max(y, 420)) / 330); c.scale(k, k); sketch(c, page.draw, r); c.restore(); }
-  c.fillStyle = '#8a7f6d'; c.font = `22px ${HAND}`; if (n) c.fillText(String(n), right ? w - 92 : 72, h - 52);
+const FLAT = new THREE.Quaternion().setFromAxisAngle(V(1), -Math.PI / 2); const UP = V(0, 1, 0);
+
+/** Lying open at `at`, turned by `turn`; `take` finds the furniture's own copy in a frame that stands where it lies. */
+export function restOnTable(at: THREE.Vector3, turn: number, take: (frame: THREE.Matrix4, box: THREE.Box3) => Plucked): Rest {
+  const q = new THREE.Quaternion().setFromAxisAngle(UP, turn); const taken = take(new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(at), new THREE.Box3(V(-0.170, -0.0008, -0.125), V(0.170, 0.040, 0.125)));
+  return { at: at.clone(), turn: q.multiply(FLAT), shut: false, size: V(1, 1, 1), out: V(0, 0.05, 0), taken };
 }
 
-/** Pencil drawings, in a box 520 x 330 round the middle: each line is drawn twice, never quite the same. */
-function sketch(c: CanvasRenderingContext2D, what: NonNullable<Page['draw']>, r: () => number): void {
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  const line = (p: number[][], width = 2.4, closed = false): void => {
-    for (let pass = 0; pass < 2; pass++) {
-      c.strokeStyle = `rgba(62,56,50,${pass ? 0.35 : 0.72})`; c.lineWidth = width * (pass ? 0.7 : 1); c.beginPath();
-      const q = p.map(([x, y]) => [x + (r() - 0.5) * 2.6, y + (r() - 0.5) * 2.6]); if (closed) q.push(q[0], q[1]);
-      c.moveTo(q[0][0], q[0][1]);
-      for (let i = 1; i < q.length - 1; i++) c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2);
-      c.lineTo(q[q.length - 1][0], q[q.length - 1][1]); c.stroke();
-    }
-  };
-  const straight = (...p: number[][]): void => { for (let i = 1; i < p.length; i++) line([p[i - 1], [(p[i - 1][0] + p[i][0]) / 2, (p[i - 1][1] + p[i][1]) / 2], p[i]]); };
-  const oval = (x: number, y: number, a: number, b: number, from = 0, to = Math.PI * 2, width = 2.4): void => line(Array.from({ length: 19 }, (_, i) => { const t = from + ((to - from) * i) / 18; return [x + Math.cos(t) * a, y + Math.sin(t) * b]; }), width);
-  const hatch = (x: number, y: number, a: number, b: number, n: number): void => { for (let i = 0; i < n; i++) { const u = x + (a * i) / n; line([[u, y], [u + b * 0.28, y - b * 0.5], [u + b * 0.5, y - b]], 1.1); } };
-  const water = (y: number, n: number, wide = 230): void => { for (let i = 0; i < n; i++) { const x = (r() - 0.5) * wide * 1.6; const l = 20 + r() * 60; line([[x, y + i * 11], [x + l / 2, y + i * 11 - 3], [x + l, y + i * 11]], 1.4); } };
-  const pine = (x: number, y: number, t: number): void => { line([[x, y], [x, y - t]], 1.6); for (let i = 0; i < 6; i++) { const u = i / 6; const b = t * 0.30 * (1 - u) + 5; line([[x - b, y - t * u * 0.85 - t * 0.1], [x, y - t * u * 0.85 - t * 0.22], [x + b, y - t * u * 0.85 - t * 0.1]], 1.5); } };
-  switch (what) {
-    case 'house':
-      line([[-250, 30], [-150, -20], [-60, 8], [60, -30], [170, 0], [250, 24]], 1.4); for (const [x, t] of [[-205, 110], [-168, 140], [178, 150], [212, 105]]) pine(x, 62, t);
-      straight([-110, 60], [-110, -100], [120, -100], [120, 60], [-110, 60]); straight([-110, -22], [120, -22]); straight([-122, -100], [132, -100]); straight([40, -100], [40, -142], [100, -142], [100, -100]); straight([-92, -100], [-92, -160], [-66, -160], [-66, -100]);
-      for (const x of [-90, -30, 30]) for (const y of [-86, -8]) straight([x, y], [x + 50, y], [x + 50, y + 56], [x, y + 56], [x, y]); line([[-78, -168], [-70, -188], [-88, -204], [-74, -224]], 1.5); straight([-140, 62], [150, 62]); water(92, 7); break;
-    case 'duck':
-      line([[-120, 20], [-96, -14], [-30, -26], [40, -20], [66, -50], [70, -92], [98, -112], [126, -94], [122, -66], [104, -40], [104, 6], [60, 44], [-40, 46], [-100, 34], [-120, 20]]); line([[124, -92], [156, -84], [124, -76]]); oval(104, -92, 3, 3); line([[-84, -4], [-20, -10], [30, 10], [-20, 26], [-70, 20]], 1.8); hatch(-60, 20, 70, 20, 9); line([[-120, 20], [-138, -4], [-104, -4]], 1.8); water(56, 6); break;
-    case 'fern':
-      for (const [x, lean, t] of [[-70, -0.3, 250], [30, 0.25, 290], [110, 0.6, 190]]) { const stem = Array.from({ length: 14 }, (_, i) => { const u = i / 13; return [x + lean * t * u * u, 150 - t * u]; }); line(stem, 2); stem.slice(3).forEach(([a, b], i) => { const l = 46 * Math.sin(Math.PI * (0.25 + 0.7 * (i / 11))); line([[a, b], [a - l * 0.6, b - 8], [a - l, b + 6]], 1.4); line([[a, b], [a + l * 0.6, b - 8], [a + l, b + 6]], 1.4); }); } line([[-150, 150], [-152, 70], [-138, 30], [-112, 34], [-112, 58], [-128, 58], [-126, 46]], 2.4); break;
-    case 'fish': for (const [x, y, k] of [[-120, -50, 1], [20, -88, 0.8], [90, 10, 1.1], [-40, 50, 0.9], [150, -60, 0.6]]) { line([[x - 50 * k, y], [x - 20 * k, y - 17 * k], [x + 30 * k, y - 8 * k], [x + 52 * k, y], [x + 30 * k, y + 8 * k], [x - 20 * k, y + 17 * k], [x - 50 * k, y]]); line([[x + 50 * k, y], [x + 74 * k, y - 15 * k], [x + 68 * k, y], [x + 74 * k, y + 15 * k], [x + 50 * k, y]], 1.8); oval(x - 34 * k, y - 4 * k, 2, 2); hatch(x - 30 * k, y + 60 * k, 60 * k, 7, 7); } water(-140, 3); break;
-    case 'cat':
-      oval(0, 10, 128, 74); line([[-104, 48], [-70, 78], [20, 88], [100, 70], [120, 48]], 2); oval(-62, 28, 46, 38, -2.4, 3.2); line([[-96, 2], [-104, -30], [-78, -12]]); line([[-50, -12], [-30, -34], [-24, 2]]); line([[-86, 28], [-78, 33], [-70, 28]], 2); line([[-54, 28], [-46, 33], [-38, 28]], 2); line([[-66, 40], [-62, 43], [-58, 40]], 2);
-      for (const x of [10, 40, 70, 95]) line([[x, -58 + Math.abs(x - 10) * 0.25], [x + 14, -34], [x + 12, -12]], 2); for (const y of [40, 46]) { line([[-80, y], [-100, y - 2], [-122, y + (y - 43)]], 1.1); line([[-44, y], [-24, y - 2], [-4, y + (y - 43)]], 1.1); } break;
-    case 'boat':
-      line([[-250, -60], [-170, -100], [-80, -72], [10, -108], [120, -70], [250, -96]], 1.5); line([[-150, 0], [-40, 12], [70, 8], [170, -26]]); line([[-150, 0], [-120, 44], [0, 58], [110, 42], [170, -26]]); line([[-150, 0], [-40, -14], [70, -16], [170, -26]], 1.8); straight([-60, -12], [-52, 9]); straight([40, -14], [46, 8]); straight([-10, -4], [-120, 92]); line([[-118, 88], [-140, 100], [-136, 110], [-112, 98]], 2); hatch(-100, 44, 190, 24, 20); water(76, 7); break;
-    case 'moon':
-      line([[-250, 0], [-170, -36], [-70, -10], [40, -44], [150, -12], [250, -30]], 1.6); for (const [x, t] of [[-220, 60], [-190, 80], [160, 74], [200, 54], [226, 70]]) pine(x, 4, t); oval(52, -104, 30, 30); hatch(-240, 0, 480, 9, 40); straight([-250, 4], [250, 4]); for (let i = 0; i < 9; i++) { const l = 34 - Math.abs(i - 2) * 3; line([[52 - l, 22 + i * 13], [52, 20 + i * 13], [52 + l, 22 + i * 13]], 2); } water(30, 8); break;
-    case 'kettle':
-      line([[-70, 70], [-84, 40], [-72, -10], [-30, -36], [30, -36], [72, -10], [84, 40], [70, 70], [-70, 70]]); oval(0, -38, 32, 7); oval(0, -52, 7, 7); line([[-78, 20], [-110, -4], [-120, -34]]); line([[-70, -2], [-98, -28], [-108, -38], [-120, -34]]); line([[-44, -32], [-52, -92], [0, -116], [52, -92], [44, -32]], 3.4); hatch(20, 62, 50, 40, 9); line([[-128, -48], [-140, -72], [-124, -92], [-140, -118]], 1.5);
-      line([[128, 26], [134, 70], [184, 70], [190, 26]]); oval(159, 26, 31, 7); oval(196, 46, 13, 14, -1.4, 1.5); line([[150, 10], [156, -8], [148, -26]], 1.4); line([[168, 10], [174, -8], [166, -26]], 1.4); break;
-    case 'path':
-      line([[-70, 150], [-40, 60], [30, 0], [10, -50], [30, -80]], 2); line([[90, 150], [80, 70], [90, 10], [50, -44], [48, -80]], 2); for (const [x, y, t] of [[-190, 90, 210], [-120, 30, 150], [170, 80, 220], [120, 10, 130], [-60, -20, 100]]) { line([[x, y], [x + 5, y - t * 0.5], [x - 3, y - t]], 3); for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1; const b = y - t * (0.45 + i * 0.1); line([[x, b], [x + s * 26, b - 22], [x + s * 46, b - 30]], 1.5); } }
-      for (let i = 0; i < 46; i++) { const x = (r() - 0.5) * 460; const y = 20 + r() * 130; line([[x, y], [x + 6, y - 5], [x + 11, y], [x + 5, y + 4], [x, y]], 1.2); } break;
-    case 'snow':
-      line([[-250, -30], [-120, -52], [40, -30], [250, -56]], 1.6); for (const [x, t] of [[-200, 100], [-160, 74], [150, 110], [196, 84]]) pine(x, -20, t); for (let i = 0; i < 9; i++) { const u = i / 8; const x = -40 + 90 * Math.sin(u * 2.2) + (i % 2 ? 9 : -9) * (1.6 - u); const y = 140 - 150 * u; const k = 1.5 - 1.05 * u; oval(x, y, 7 * k, 12 * k); oval(x + 1, y + 17 * k, 5 * k, 6 * k); }
-      for (let i = 0; i < 60; i++) oval((r() - 0.5) * 500, (r() - 0.6) * 280, 1.6, 1.6, 0, Math.PI * 2, 1.2); break;
-  }
+/** Standing among others, its back to the room. The shelves' frame: x along them, y up, backs toward -z. */
+export function restOnShelf(at: THREE.Vector3, turn: number, eye: THREE.Camera, take: (frame: THREE.Matrix4, ray: THREE.Ray) => Plucked | null): Rest {
+  const frame = new THREE.Matrix4().makeRotationY(turn).setPosition(at); const ray = new THREE.Ray(eye.position.clone(), V(0, 0, -1).applyQuaternion(eye.quaternion)); const taken = take(frame, ray);
+  const c = V(); const s = V(BACK, COVER[1], COVER[0]); if (taken) { taken.box.getCenter(c); taken.box.getSize(s); } else { ray.at(0.9, c).applyMatrix4(frame.clone().invert()); c.z = -0.04; }
+  const size = V(s.z / COVER[0], s.y / COVER[1], s.x / BACK); const own = new THREE.Matrix4().makeBasis(V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)); const q = new THREE.Quaternion().setFromRotationMatrix(frame.clone().multiply(own));
+  const middle = V(BACK / 2 + COVER[0] / 2, 0, BACK / 2).multiply(size).applyQuaternion(q);
+  return { at: c.applyMatrix4(frame).sub(middle), turn: q, shut: true, size, out: V(0, 0, -0.19).transformDirection(frame).multiplyScalar(0.19), taken };
+}
+
+/** How high the pages rise above the board's outside, `x` metres from the fold: steeply out of it, then in a long low bow. Shut, they lie flat. */
+function height(x: number, t: number, open: number): number { const u = x / W; const flat = BOARD + t; const fold = BOARD + 0.0022; const k = 1 - Math.exp(-x / 0.0085); return lerp(flat, fold + (flat - fold) * k + 0.0062 * k * (1 - u) ** 1.4 * (0.35 + 0.65 * Math.min(1, t / 0.006)), open); }
+
+/** Flat sheet W x H, closer together near the fold. */
+function sheet(nx: number, ny: number): THREE.BufferGeometry { const g = new THREE.PlaneGeometry(W, H, nx, ny); const uv = g.attributes.uv as THREE.BufferAttribute; if (ny === 1) for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) ** 1.5); (g.attributes.position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage); return g; }
+
+/** The body of a block of pages: head, tail and fore edge, for blockAt to shape. */
+function block(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(); const n = (ACROSS + 1) * 4 + 4; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); return g;
+}
+function blockAt(g: THREE.BufferGeometry, t: number, open: number, s: number): void {
+  const p = g.attributes.position as THREE.BufferAttribute; const n = g.attributes.normal as THREE.BufferAttribute; const row = ACROSS + 1;
+  for (let e = 0; e < 2; e++) for (let i = 0; i <= ACROSS; i++) { const x = (i / ACROSS) ** 1.5 * W; const y = e ? -H / 2 : H / 2; const a = e * row * 2 + i; p.setXYZ(a, s * x, y, height(x, t, open)); p.setXYZ(a + row, s * x, y, BOARD); n.setXYZ(a, 0, e ? -1 : 1, 0); n.setXYZ(a + row, 0, e ? -1 : 1, 0); }
+  const q = row * 4; const top = height(W, t, open); [[H / 2, top], [H / 2, BOARD], [-H / 2, top], [-H / 2, BOARD]].forEach(([y, z], i) => { p.setXYZ(q + i, s * W, y, z); n.setXYZ(q + i, s, 0, 0); }); p.needsUpdate = n.needsUpdate = true;
+  if (g.index) return;
+  const index: number[] = []; const quad = (a: number, b: number, c: number, d: number, turn: boolean): void => { index.push(...(turn ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); };
+  for (let e = 0; e < 2; e++) for (let i = 0; i < ACROSS; i++) { const a = e * row * 2 + i; quad(a, a + 1, a + row, a + row + 1, (e === 0) !== (s > 0)); } quad(q, q + 1, q + 2, q + 3, s < 0); g.setIndex(index);
+}
+
+/** Linen: threads over and under each other. */
+function weave(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!; const d = x.createImageData(128, 128); let s = 7; const r = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; }; const warp = Array.from({ length: 32 }, () => 0.8 + 0.2 * r()); const weft = Array.from({ length: 32 }, () => 0.8 + 0.2 * r());
+  for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) { const a = i >> 2; const b = j >> 2; const over = (a + b) % 2 === 0; const u = ((over ? i : j) % 4 + 0.5) / 4; const v = 255 * (0.62 + 0.38 * Math.sin(Math.PI * u) * (over ? warp[a] : weft[b])) ; d.data.set([v, v, v, 255], (j * 128 + i) * 4); }
+  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 5); t.anisotropy = 4; return t;
+}
+
+function labelPicture(title: string, hand: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 528; c.height = 352; const x = c.getContext('2d')!; x.fillStyle = '#e9ddc0'; x.fillRect(0, 0, 528, 352); x.strokeStyle = '#6b4a2e'; x.lineWidth = 5; x.strokeRect(18, 18, 492, 316); x.lineWidth = 1.5; x.strokeRect(28, 28, 472, 296);
+  x.fillStyle = '#33291f'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `${title.length > 5 ? 66 : 84}px ${hand ? '"KaiTi","STKaiti",serif' : '"SimSun","Songti SC",serif'}`; x.fillText(title, 264, 180); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }

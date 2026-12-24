@@ -1,5 +1,5 @@
-/** 湖边手记: what somebody who lives here wrote down, two pages at a time. `draw` names a sketch in Book.ts. */
-export interface Page { title?: string; text: string[]; draw?: 'house' | 'duck' | 'fern' | 'cat' | 'boat' | 'moon' | 'kettle' | 'fish' | 'snow' | 'path' }
+/** 湖边手记: what somebody who lives here wrote down, two pages at a time. `draw` names a sketch in bookPages.ts, `pressed`: a leaf was left there. */
+export interface Page { title?: string; text: string[]; draw?: 'house' | 'duck' | 'fern' | 'cat' | 'boat' | 'moon' | 'kettle' | 'fish' | 'snow' | 'path'; pressed?: boolean }
 
 export const NOTES: Page[] = [
   { title: '湖边手记', text: ['写给以后翻到它的人。', '也写给我自己，免得忘了。'], draw: 'house' },
@@ -29,5 +29,5 @@ export const FIELD_NOTES: Page[] = [
   { title: '蟋蟀与蛙', text: ['天一黑，蟋蟀先开始，蛙在水边接上。', '走近了就停，站住不动，过一会儿又响。'], draw: 'moon' },
   { title: '雪上的脚印', text: ['一前一后两个并排的是兔子。', '一条直线的是狐狸，或者是我们家那只猫。', '最深、最歪的，是人。'], draw: 'snow' },
   { title: '候鸟', text: ['春秋两季从湖上飞过，排成一个歪歪的“人”字。', '领头的累了会换到后面去。'] },
-  { text: ['书页里夹着一片干了的叶子，不记得是哪年的。'] },
+  { text: ['书页里夹着一片干了的叶子，不记得是哪年的。'], pressed: true },
 ];

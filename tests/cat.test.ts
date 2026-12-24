@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BONES, CatBody, POSES, type PoseName, STILL } from '../src/world/CatBody';
+import { BONES, CatBody, HEAD, POSES, type PoseName, REST_HEAD, STILL } from '../src/world/CatBody';
 import { CatMind, HAUNTS } from '../src/world/CatMind';
 import { BERTH, CatWalk, DOORWAY, footing, isOut } from '../src/world/CatWalk';
 
@@ -27,13 +27,13 @@ describe('the cat', () => {
       for (const m of body.bones) { for (const e of m.elements) expect(Number.isFinite(e)).toBe(true); expect(m.determinant()).toBeCloseTo(1, 3); }
       for (const f of body.feet) expect(Math.abs(f.y - 0.014), name).toBeLessThan(0.008);
       // Its head stays above the floor.
-      expect(p.set(0, 0.285, -0.19).applyMatrix4(body.bones[4]).y, name).toBeGreaterThan(0.05);
+      expect(p.copy(REST_HEAD).applyMatrix4(body.bones[HEAD]).y, name).toBeGreaterThan(0.05);
     }
   });
 
   it('walks without sliding: a foot that bears weight stays where it is', () => {
     for (const speed of [0.48, 1]) {
-      const body = new CatBody(); const period = Math.max(0.4, 0.8 - 0.42 * speed); let slid = 0; let borne = 0; let most = 0;
+      const body = new CatBody(); const period = THREE.MathUtils.clamp(0.86 - 0.46 * speed, 0.40, 0.74); let slid = 0; let borne = 0; let most = 0;
       const last = body.feet.map((f) => f.clone());
       for (let i = 0; i < 300; i++) {
         const t = i / 120; body.solve(POSES.walk, { ...STILL, going: 1, speed, period, phase: (t / period) % 1, time: t }); most = Math.max(most, body.strain);

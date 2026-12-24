@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { type Motion, POSES, type Pose, type PoseName, blendPose, copyPose } from './CatBody';
+import { type Motion, POSES, type Pose, type PoseName, copyPose, still } from './CatBody';
+import { Course, isDown } from './CatMoves';
 import { CatWalk, DOORWAY, type Spot, isOut } from './CatWalk';
 
 export interface Haunt { at: Spot; turn: number; does: PoseName[]; /** How gladly it goes there: by day, with a fire burning. */ likes: [number, number] }
@@ -32,16 +33,19 @@ const STROLL = 0.48; const TROT = 1.0;
 const wrap = (a: number): number => THREE.MathUtils.euclideanModulo(a + Math.PI, Math.PI * 2) - Math.PI;
 const heading = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
 
-/** What the cat does by day: strolls from one favourite place to the next, indoors and out, sits, lies down, washes, sniffs, stretches when it gets up, and comes to see who is there. */
+/** What the cat does by day: strolls from one favourite place to the next, indoors and out, sits, lies down, dozes off, washes, sniffs, stretches when it gets up, and comes to see who is there. */
 export class CatMind {
   readonly at = new THREE.Vector2(); yaw = 0;
   readonly pose: Pose = copyPose(POSES.sit);
-  readonly motion: Motion = { phase: 0, period: 0.6, going: 0, speed: 0, turn: 0, look: 0, nod: 0, time: 0, wash: 0, under: [0, 0, 0, 0] };
+  readonly motion: Motion = still();
+  private readonly course = new Course(this.pose, this.motion.shift);
   /** What it is up to: the pose it wants to be in, for how much longer; walking while there is a way to go. */
   doing: PoseName = 'sit';
   left = 8;
   way: Spot[] = [];
-  private here = 0; private speedy = false; private glance = 0; private until = 0; private washing = false; private washLeft = 0;
+  private here = 0; private speedy = false; private glance = 0; private peek = 0; private until = 0; private washing = false; private washLeft = 0;
+  /** How fast the head is turning and nodding; where it is wanted; where each ear is wanted, and until when. */
+  private readonly spin = [0, 0]; private wantLook = 0; private wantNod = 0; private readonly ears = [{ to: 0, until: 0, next: 2 }, { to: 0, until: 0, next: 4 }]; private flicks = 0; private flickNext = 3; private sinkAt = 0; private proud = false;
   private petted = 0; private greeted = 0; private toUser = false; private waited = 0; private face = 0; private fire = false;
   /** How gladly it goes out: 1 on a fine day, less in snow, not at all in the rain. */
   private outing = 1; private begging = false;
@@ -53,17 +57,19 @@ export class CatMind {
   /** Another scene: it sits in the light by the big window, or lies by the fire. */
   settle(fire: boolean, outing = 1): void {
     this.fire = fire; this.outing = outing; this.begging = false; this.here = fire ? 2 : 0; const h = HAUNTS[this.here]; this.at.set(...h.at); this.yaw = this.face = h.turn; this.way = []; this.doing = fire ? 'lie' : 'sit'; this.left = 9 + this.random() * 8;
-    Object.assign(this.pose, copyPose(POSES[this.doing])); Object.assign(this.motion, { phase: 0, going: 0, speed: 0, turn: 0, look: 0, nod: 0, wash: 0 }); this.petted = 0; this.washLeft = 0; this.toUser = false; this.greeted = 40;
+    this.course.jump(this.doing); Object.assign(this.motion, { phase: 0, going: 0, speed: 0, turn: 0, look: 0, nod: 0, tilt: 0, wash: 0, flick: 0, perk: 0 }); this.motion.ears.fill(0); this.spin.fill(0); this.petted = 0; this.washLeft = 0; this.toUser = false; this.greeted = 40; this.sinkAt = this.motion.time + 7 + this.random() * 8;
   }
 
   /** Stroked: it stays and enjoys it. */
-  pet(seconds: number): void { this.petted = seconds; this.way = []; this.washLeft = 0; if (this.doing === 'sniff' || this.doing === 'stretch') this.doing = 'stand'; this.left = Math.max(this.left, seconds + 2); }
+  pet(seconds: number): void { this.petted = seconds; this.way = []; this.washLeft = 0; if (this.doing === 'sniff' || this.doing === 'stretch') this.doing = 'stand'; if (this.doing === 'doze') this.doing = 'loaf'; this.left = Math.max(this.left, seconds + 2); }
   get out(): boolean { return isOut(this.at.y); }
   /** In the doorway: the door must not shut now. */
   get between(): boolean { return Math.abs(this.at.y - DOORWAY.z) < 0.4 && Math.abs(this.at.x) < DOORWAY.half + 0.2; }
-  get resting(): boolean { return !this.way.length && this.motion.going < 0.05 && (this.doing === 'sit' || this.doing === 'lie'); }
+  get resting(): boolean { return !this.way.length && this.motion.going < 0.05 && isDown(this.doing); }
+  /** 0..1: how far its eyes have closed for comfort. */
+  get drowsy(): number { return this.way.length ? 0 : this.doing === 'doze' ? 1 : this.petted ? 0.8 : this.doing === 'loaf' ? 0.55 : this.doing === 'lie' ? 0.25 : 0; }
   /** Down for good, no longer on its way there. */
-  get settled(): boolean { return this.resting && Math.abs(this.motion.turn) < 0.02 && Math.abs(this.pose.hipY - POSES[this.doing].hipY) < 0.003 && Math.abs(this.pose.hipUp - POSES[this.doing].hipUp) < 0.03; }
+  get settled(): boolean { return this.resting && Math.abs(this.motion.turn) < 0.02 && this.course.done; }
 
   /** `eye`: where the visitor stands on the plan, and how high above the cat its eyes are; null if on another floor. */
   update(dt: number, eye: { x: number; z: number; up: number } | null): void {
@@ -74,20 +80,35 @@ export class CatMind {
     if (this.way.length) this.walk(dt, far, toward); else this.rest(dt, eye);
     const walking = this.way.length > 0;
 
-    // Getting from one pose into the next takes a moment, up from the floor longer than down.
-    const want = walking ? POSES.walk : POSES[this.doing]; const rate = walking ? 4.2 : this.doing === 'lie' ? 2.1 : 2.7; blendPose(this.pose, want, 1 - Math.exp(-dt * rate), 1 - Math.exp(-dt * rate * 0.6));
-    if (this.petted && this.doing !== 'lie') { for (let i = 0; i < 6; i++) this.pose.tailUp[i] += ((this.doing === 'sit' ? this.pose.tailUp[i] : POSES.walk.tailUp[i]) - this.pose.tailUp[i]) * Math.min(1, dt * 2); }
+    this.course.take(walking ? 'walk' : this.doing); this.course.update(dt);
+    // Tail up for whoever it goes to see or is stroked by, and sometimes just so.
+    const standing = !isDown(this.doing) || walking; m.perk += ((standing && this.doing !== 'sniff' && (this.petted || this.toUser || walking && this.proud) || this.doing === 'stretch' ? 1 : 0) - m.perk) * (1 - Math.exp(-dt * 2.6));
 
-    // Eyes on whoever is near, else on this and that.
-    if (m.time > this.until) { this.glance = (random() - 0.5) * (walking ? 0.5 : 1.7); this.until = m.time + 1.4 + random() * 5; }
-    let look = this.glance; let nod = 0; const heed = far < (this.petted ? 3 : 2.8) && Math.abs(toward) < 1.9 && !this.washLeft && this.doing !== 'sniff';
+    // Eyes on whoever is near, else on this and that. A cat looks somewhere, then keeps its head still.
+    if (m.time > this.until) { this.glance = (random() - 0.5) * (walking ? 0.6 : 1.9); this.peek = (random() - 0.35) * 0.3; this.until = m.time + 1.1 + random() * 4.5; }
+    let look = this.glance; let nod = this.peek; let quick = 11; const near = far < (this.petted ? 3 : 2.8) && Math.abs(toward) < 1.9; const heed = near && !this.washLeft && this.doing !== 'sniff' && this.doing !== 'doze';
     if (heed) { look = THREE.MathUtils.clamp(toward, -1.15, 1.15) * (walking ? 0.5 : 1); nod = THREE.MathUtils.clamp(Math.atan2(eye!.up - 0.3, Math.max(0.4, far)), 0, 0.72) * (walking ? 0.4 : 1); }
-    if (walking) look += THREE.MathUtils.clamp(m.turn * 0.25, -0.4, 0.4);
-    if (this.doing === 'sniff' && !walking) { look = 0.35 * Math.sin(m.time * 0.9); nod = 0.06 * Math.sin(m.time * 7) * Math.max(0, Math.sin(m.time * 1.1)); }
-    if (this.petted) { look += 0.12 * Math.sin(m.time * 1.7); nod = nod * 0.6 + 0.18 + 0.10 * Math.sin(m.time * 1.3); }
-    const k = 1 - Math.exp(-dt * 4.5); m.look += (look - m.look) * k; m.nod += (nod - m.nod) * k;
+    if (walking) { look += THREE.MathUtils.clamp(m.turn * 0.25, -0.4, 0.4); quick = 7; }
+    // Small changes are left be, so that it does not follow like a machine.
+    if (Math.abs(look - this.wantLook) > (heed ? 0.10 : 0.02)) this.wantLook = look; if (Math.abs(nod - this.wantNod) > (heed ? 0.06 : 0.01)) this.wantNod = nod;
+    look = this.wantLook; nod = this.wantNod; let tilt = 0;
+    if (this.doing === 'doze') { look = 0; nod = 0.02 * Math.sin(m.time * 1.05); quick = 2.5; }
+    if (this.doing === 'sniff' && !walking) { look = 0.35 * Math.sin(m.time * 0.9); nod = 0.05 * Math.sin(m.time * 9) * Math.max(0, Math.sin(m.time * 1.1)); }
+    // Stroked, it pushes its head up against the hand, now with one cheek, now with the other.
+    if (this.petted) { const rub = Math.sin(m.time * 1.9); look += 0.16 * rub; tilt = 0.24 * rub; nod = nod * 0.55 + 0.20 + 0.10 * Math.sin(m.time * 3.8 + 0.6); quick = 6; }
+    const [turning, nodding] = this.spin; const part = Math.min(dt, 0.05); this.spin[0] += (quick * quick * (look - m.look) - 2 * quick * turning) * part; this.spin[1] += (quick * quick * (nod - m.nod) - 2 * quick * nodding) * part; m.look += this.spin[0] * part; m.nod += this.spin[1] * part; m.tilt += (tilt - m.tilt) * (1 - Math.exp(-dt * 4));
+
+    // Each ear listens for itself.
+    this.ears.forEach((e, i) => {
+      if (m.time > e.next) { const twitch = random() < 0.45; e.to = twitch ? 1.1 : 0.35 + random() * 0.6; e.until = m.time + (twitch ? 0.09 : 0.5 + random() * 1.6); e.next = e.until + (twitch && random() < 0.4 ? 0.12 : (this.doing === 'doze' ? 3.5 : 1.2) + random() * 6); }
+      m.ears[i] += ((m.time < e.until ? e.to : 0) - m.ears[i]) * (1 - Math.exp(-dt * 26)); m.ears[2 + i] += ((this.petted ? 0.42 : this.doing === 'doze' ? 0.18 : 0) - m.ears[2 + i]) * (1 - Math.exp(-dt * 5));
+    });
+    // And the end of its tail has moods of its own.
+    if (m.time > this.flickNext) { this.flicks = random() < 0.35 ? 0.9 : 0.35 + random() * 0.3; this.flickNext = m.time + (this.begging ? 1 : 2.5) + random() * 9; } else this.flicks *= Math.exp(-dt * 0.55);
+    m.flick += ((this.resting ? this.flicks * (this.doing === 'doze' ? 0.3 : 1) : 0) - m.flick) * (1 - Math.exp(-dt * 4));
+
     // Only once it really sits.
-    const seated = this.doing === 'sit' && Math.abs(this.pose.hipY - POSES.sit.hipY) < 0.01; m.wash += ((this.washLeft > 0 && seated ? 1 : 0) - m.wash) * (1 - Math.exp(-dt * 3.5));
+    const seated = this.doing === 'sit' && this.course.done; m.wash += ((this.washLeft > 0 && seated ? 1 : 0) - m.wash) * (1 - Math.exp(-dt * 3.5));
   }
 
   private rest(dt: number, eye: { x: number; z: number } | null): void {
@@ -98,8 +119,15 @@ export class CatMind {
     const off = wrap(this.face - this.yaw); const upright = this.pose.hipY > 0.17; const turn = upright && Math.abs(off) > 0.05 ? THREE.MathUtils.clamp(off * 2.6, -1.9, 1.9) : 0;
     this.step(dt, 0, turn);
     if (this.washLeft > 0) this.washLeft -= dt; else if (this.washing && this.doing === 'sit' && this.left > 4 && !this.petted && m.time > this.waited) { this.washLeft = Math.min(this.left - 1.5, 4 + this.random() * 5); this.washing = false; }
+    // Lying, it folds its paws in after a while; later its head sinks and its eyes fall shut, until somebody comes near.
+    if (m.time > this.sinkAt && !this.petted) {
+      const near = eye && Math.hypot(eye.x - this.at.x, eye.z - this.at.y) < 1.5;
+      if (this.doing === 'lie' && this.left > 7) this.doing = 'loaf'; else if (this.doing === 'loaf' && this.left > 7 && !near) this.doing = 'doze'; else if (this.doing === 'doze' && near) this.doing = 'loaf';
+      this.sinkAt = m.time + (near ? 3 : 5) + this.random() * 6;
+    }
     if (this.left > 0 || this.petted) return;
-    if (this.doing === 'lie') { this.doing = this.random() < 0.7 ? 'stretch' : 'stand'; this.left = this.doing === 'stretch' ? 2.4 : 1; this.washLeft = 0; return; }
+    if (this.doing === 'doze') { this.doing = 'loaf'; this.left = 2.8; this.sinkAt = m.time + 9; return; }
+    if (this.doing === 'lie' || this.doing === 'loaf') { this.doing = this.random() < 0.7 ? 'stretch' : 'stand'; this.left = this.doing === 'stretch' ? 2.9 : 1.2; this.washLeft = 0; return; }
     this.washLeft = 0; this.next(eye);
   }
 
@@ -123,7 +151,7 @@ export class CatMind {
   private go(to: Spot): boolean {
     if (isOut(to[1]) && !this.outing) return false;
     const way = this.floor.way([this.at.x, this.at.y], to); if (!way || way.length < 2) return false;
-    this.way = way.slice(1); this.speedy = this.random() < 0.16; this.washLeft = 0; this.doing = 'stand'; return true;
+    this.way = way.slice(1); this.speedy = this.random() < 0.16; this.proud = this.random() < 0.4; this.washLeft = 0; this.doing = 'stand'; return true;
   }
 
   /** Out from under somebody's feet. */
@@ -149,12 +177,12 @@ export class CatMind {
   }
 
   private arrive(far: number, toward: number): void {
-    const { random } = this; this.way = []; this.face = this.yaw; this.waited = this.motion.time + 3 + random() * 4; this.washing = random() < 0.45;
+    const { random } = this; this.sinkAt = this.motion.time + 7 + random() * 7; this.way = []; this.face = this.yaw; this.waited = this.motion.time + 3 + random() * 4; this.washing = random() < 0.45;
     if (this.toUser) { this.doing = 'sit'; this.left = 7 + random() * 7; this.washing = false; if (far < 2) { this.face = this.yaw + toward; this.onMeow?.(); } this.toUser = false; return; }
     if (this.begging && far < 7) this.onMeow?.();
     const h = this.begging ? WAITS[this.out ? 1 : 0] : HAUNTS[this.here]; if (!h) { this.doing = random() < 0.6 ? 'sit' : 'stand'; this.left = 4 + random() * 6; return; }
     this.face = h.turn; this.doing = h.does[Math.floor(random() * h.does.length)];
-    this.left = this.doing === 'lie' ? 22 + random() * 30 : this.doing === 'sit' ? 10 + random() * 16 : this.doing === 'sniff' ? 3 + random() * 4 : 1.5 + random() * 2.5;
+    this.left = this.doing === 'lie' ? 26 + random() * 34 : this.doing === 'sit' ? 10 + random() * 16 : this.doing === 'sniff' ? 3 + random() * 4 : 1.5 + random() * 2.5;
   }
 
   /** Moves it on; feet and speed belong together. */
@@ -162,6 +190,6 @@ export class CatMind {
     const { motion: m, at } = this; m.speed += (pace - m.speed) * (1 - Math.exp(-dt * 5)); m.turn += (turn - m.turn) * (1 - Math.exp(-dt * 9)); if (m.speed < 0.004) m.speed = 0;
     this.yaw = wrap(this.yaw + m.turn * dt); at.x -= Math.sin(this.yaw) * m.speed * dt; at.y -= Math.cos(this.yaw) * m.speed * dt;
     const busy = Math.max(m.speed / 0.22, Math.abs(m.turn) / 0.8); m.going += (Math.min(1, busy) - m.going) * (1 - Math.exp(-dt * 8)); if (m.going < 0.01 && !busy) m.going = 0;
-    m.period = THREE.MathUtils.clamp(0.80 - 0.42 * m.speed, 0.40, 0.72); m.phase = (m.phase + (m.going > 0.02 ? dt / m.period : 0)) % 1;
+    m.period = THREE.MathUtils.clamp(0.86 - 0.46 * m.speed, 0.40, 0.74); m.phase = (m.phase + (m.going > 0.02 ? dt / m.period : 0)) % 1;
   }
 }

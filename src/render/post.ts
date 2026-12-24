@@ -8,13 +8,18 @@ const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(pos
 /** Metres in front of the eye, from the depth picture. */
 const DEPTH_GLSL = /* glsl */`
   uniform vec2 nearFar;
-  float metres(float d) { return nearFar.x * nearFar.y / (nearFar.y - d * (nearFar.y - nearFar.x)); }`;
+  // The nearest three tenths belong to a book held before the eyes (src/world/Book.ts).
+  float metres(float d) { if (d < 0.3) d /= 0.3; return nearFar.x * nearFar.y / (nearFar.y - d * (nearFar.y - nearFar.x)); }`;
 
 /** What is laid over the finished picture before it goes to the screen: a soft shade where things touch, and the sun's glare.
  *  The picture is drawn just as it would be onto the canvas (tone curve included), only into a texture, so that its depth can be read afterwards. */
 export class Finish {
   /** Soft shade in corners; without it the picture is only passed on. */
   shades = true;
+  /** 0..1: how far everything behind a book held before the eyes is out of focus. */
+  focus = 0;
+  private readonly soft = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }));
+  private readonly blur: THREE.ShaderMaterial; private warm = false;
   private readonly target: THREE.WebGLRenderTarget;
   private readonly shade = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, format: THREE.RGFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly size = new THREE.Vector2();
@@ -61,9 +66,24 @@ export class Finish {
           gl_FragColor.r = 1.0 - min(1.0, dark) * (1.0 - smoothstep(${(FAR * 0.5).toFixed(1)}, ${FAR.toFixed(1)}, z));
         }`,
     });
+    // What is out of focus: a picture a quarter as wide, without the book in front, smeared along one way, then along the other. Alpha counts how much of each dot was background.
+    this.blur = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERTEX, uniforms: { picture: { value: this.target.texture }, depth: { value: depth }, along: { value: new THREE.Vector2() }, first: { value: 1 } },
+      fragmentShader: /* glsl */`
+        uniform sampler2D picture; uniform highp sampler2D depth; uniform vec2 along; uniform float first; varying vec2 vUv;
+        void main() {
+          vec4 sum = vec4(0.0);
+          for (int i = -8; i <= 8; i++) {
+            vec2 at = vUv + along * float(i); vec4 c = texture2D(picture, at); if (first > 0.5) c = vec4(c.rgb * c.rgb, 1.0) * step(0.3, texture2D(depth, at).x);
+            // A lens spreads a point evenly over a disc, hardly less at its rim.
+            sum += c * (1.0 - 0.0085 * float(i * i));
+          }
+          gl_FragColor = sum / 13.53;
+        }`,
+    });
     this.blend = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, toneMapped: false, defines: { SHADES: '' },
-      uniforms: { ...shared, picture: { value: this.target.texture }, depth: { value: depth }, shade: { value: this.shade.texture }, pixel: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector4(0, 0, 0, 1) }, sunColor: { value: new THREE.Color() } },
+      uniforms: { ...shared, focus: { value: 0 }, soft: { value: this.soft[1].texture }, picture: { value: this.target.texture }, depth: { value: depth }, shade: { value: this.shade.texture }, pixel: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector4(0, 0, 0, 1) }, sunColor: { value: new THREE.Color() } },
       vertexShader: /* glsl */`
         uniform highp sampler2D depth; uniform vec4 sun; varying vec2 vUv; varying float vSun;
         void main() {
@@ -79,13 +99,14 @@ export class Finish {
           }
         }`,
       fragmentShader: /* glsl */`
-        uniform sampler2D picture; uniform sampler2D shade; uniform highp sampler2D depth; uniform vec2 pixel; uniform vec4 sun; uniform vec3 sunColor; varying vec2 vUv; varying float vSun;
+        uniform sampler2D picture; uniform sampler2D shade; uniform highp sampler2D depth; uniform vec2 pixel; uniform vec4 sun; uniform vec3 sunColor; uniform float focus; uniform sampler2D soft; varying vec2 vUv; varying float vSun;
         ${DEPTH_GLSL}
         void main() {
           vec3 seen = texture2D(picture, vUv).rgb;
           #ifdef SHADES
-            float z = metres(texture2D(depth, vUv).x) / ${FAR.toFixed(1)};
-            if (z < 1.0) {
+            float d = texture2D(depth, vUv).x; float z = metres(d) / ${FAR.toFixed(1)};
+            // A book before the eyes knows its own shade; this one would be too coarse so near.
+            if (z < 1.0 && d >= 0.3) {
               // The shade was worked out at half size with a pattern of 4 by 4 dots: average one pattern, and only over what lies as far away.
               float sum = 0.0, weight = 0.0001;
               for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
@@ -98,6 +119,9 @@ export class Finish {
               seen *= mix(1.0, open, 0.38 - 0.19 * smoothstep(0.7, 1.0, bright));
             }
           #endif
+          if (focus > 0.0 && texture2D(depth, vUv).x >= 0.3) {
+            vec4 far = texture2D(soft, vUv); seen = mix(seen, sqrt(far.rgb / max(far.a, 1e-3)), smoothstep(0.0, 0.25, focus) * step(1e-3, far.a)) * (1.0 - 0.16 * focus);
+          }
           if (vSun > 0.0) {
             vec2 off = (vUv - sun.xy) * vec2(sun.w, 1.0); float r = length(off);
             float glare = vSun * (0.34 * exp(-r * 9.0) + 0.16 * exp(-r * 2.6) + 0.35 * exp(-r * r * 900.0));
@@ -112,7 +136,7 @@ export class Finish {
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, sun: { to: THREE.Vector3; color: THREE.Color; glare: number }): void {
     const { size, target, shade, shader, blend, quad } = this;
     renderer.getDrawingBufferSize(size);
-    if (target.width !== size.x || target.height !== size.y) { target.setSize(size.x, size.y); shade.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2)); }
+    if (target.width !== size.x || target.height !== size.y) { target.setSize(size.x, size.y); shade.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2)); for (const t of this.soft) t.setSize(Math.ceil(size.x / 4), Math.ceil(size.y / 4)); }
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     const eye = camera as THREE.PerspectiveCamera; const m = eye.projectionMatrix.elements;
@@ -126,6 +150,13 @@ export class Finish {
       (shader.uniforms.pixel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
       renderer.setRenderTarget(shade); quad.material = shader; quad.render(renderer);
     }
+    // Once at the start too, so that nothing has to be compiled when a book is picked up.
+    if (this.focus > 0 || !this.warm) {
+      this.warm = true; const { blur, soft: [a, b] } = this; const reach = 0.0030 * this.focus; const along = blur.uniforms.along.value as THREE.Vector2; quad.material = blur;
+      blur.uniforms.picture.value = target.texture; blur.uniforms.first.value = 1; along.set(reach * size.y / size.x, 0); renderer.setRenderTarget(a); quad.render(renderer);
+      blur.uniforms.picture.value = a.texture; blur.uniforms.first.value = 0; along.set(0, reach); renderer.setRenderTarget(b); quad.render(renderer);
+    }
+    blend.uniforms.focus.value = this.focus;
     (blend.uniforms.pixel.value as THREE.Vector2).set(1 / shade.width, 1 / shade.height);
     const at = this.at.set(sun.to.x, sun.to.y, sun.to.z, 0).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
     const ahead = eye.isPerspectiveCamera && at.w > 0;

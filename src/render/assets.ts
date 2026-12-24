@@ -45,6 +45,8 @@ export interface Assets {
   outdoors: OutdoorAssets;
   /** What moves or comes and goes (blender/extras.py), by name; each has materials of its own. */
   extras: Record<string, THREE.Object3D>;
+  /** The painted coat of the cat, asleep and awake. */
+  coats: { asleep: THREE.Texture; awake: THREE.Texture };
   /** Which build of the models this is; every scene's light must belong to the same one. */
   stamps: Record<string, number>;
 }
@@ -232,7 +234,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants, tex: scene.plants },
     models: { ...Object.fromEntries(soon.map((n, i) => [n, models[i]])), room: new THREE.Group(), suite: new THREE.Group() } as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] }, bulbs: [], extras: {},
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() },
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
   const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
@@ -284,12 +286,14 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
 
   const rest = async (): Promise<Rest> => {
     const seen = new Set(surfaces.all); const quiet = new THREE.LoadingManager();
+    const coat = async (pose: string): Promise<THREE.Texture> => { const t = await new THREE.TextureLoader(quiet).loadAsync(`/assets/house/coat-${pose}.webp?${manifest.extras}`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
-    const [extras, room, suite] = await Promise.all([
-      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet),
+    const [extras, room, suite, asleep, awake] = await Promise.all([
+      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), coat('asleep'), coat('awake'),
       loadFire('room', quiet), loadLamp('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
+    result.coats = { asleep, awake };
     const materials: THREE.MeshStandardMaterial[] = [];
     // Each of these takes a while: not all in one frame.
     materials.push(...await unhurried(wear('room', room)), ...await unhurried(wear('suite', suite)));
@@ -298,7 +302,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     for (const n of IN_HALL) result.extras[n].traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !result.reflecting.hall.includes(m)) result.reflecting.hall.push(m); });
     await surfaces.arrived();
     complain();
-    const textures = [...surfaces.all].filter((t) => !seen.has(t));
+    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake);
     for (const t of [fire.room, lamps.room?.map, lamps.room?.spill, lamps.suite?.map, ...LATER.map((g) => scene.light[g])]) if (t) textures.push(t);
     return { models: { room, suite }, materials, textures };
   };
@@ -328,7 +332,8 @@ function* dressExtras(root: THREE.Object3D, surfaces: Surfaces): Generator<void,
     node.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
+      // A cat's eyes and whiskers are drawn in ways of their own (src/world/Cat.ts).
+      const made = (mesh.material as THREE.Material).name; const family = node.name.startsWith('cat') && (made === 'eye' || made === 'paper') ? null : familyOf(made); const name = family ?? made;
       if (family) tint(mesh.geometry, made);
       let m = cache.get(name);
       if (!m) { cache.set(name, m = surfaces.make(name, undefined, indoors ? 'indoors' : undefined)); if (IN_HALL.includes(node.name)) { m.userData.room = 'hall'; } }

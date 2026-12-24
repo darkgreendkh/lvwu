@@ -3,58 +3,68 @@ import data from '../../layout/cat.json';
 
 type V3 = THREE.Vector3;
 const v = (a: number[], side = 1): V3 => new THREE.Vector3(a[0] * side, a[1], a[2]);
+const SIDES = [1, -1] as const;
+const SPINE = data.spine.map((p) => v(p)); const NECK = data.neck.map((p) => v(p)); const TAIL = data.tail.map((p) => v(p));
 export const REST_HEAD = v(data.head);
-const HIP = v(data.hip); const MID = v(data.mid); const CHEST = v(data.chest); const NECK = v(data.neck); const HEAD = v(data.head);
-const TAIL = data.tail.map((p) => v(p)); const SIDES = [1, -1] as const;
-const NECK_LONG = HEAD.distanceTo(NECK); const NECK_UP = Math.atan2(HEAD.y - NECK.y, NECK.z - HEAD.z);
 
-/** The bones at rest: from, to, how thick the flesh round them is. Skin is bound to them by distance. */
-const REST: { name: string; a: V3; b: V3; thick: number }[] = [
-  { name: 'pelvis', a: v([0, 0.200, 0.135]), b: v([0, 0.205, 0.075]), thick: 0.050 }, { name: 'mid', a: v([0, 0.205, 0.040]), b: v([0, 0.205, -0.020]), thick: 0.050 },
-  { name: 'chest', a: v([0, 0.198, -0.060]), b: v([0, 0.205, -0.115]), thick: 0.051 }, { name: 'neck', a: NECK, b: v([0, 0.256, -0.160]), thick: 0.032 }, { name: 'head', a: HEAD, b: HEAD.clone().add(v([0, -0.002, -0.025])), thick: 0.034 },
-  ...TAIL.slice(0, 6).map((a, i) => ({ name: `tail${i}`, a, b: TAIL[i + 1], thick: 0.014 })),
-  ...SIDES.flatMap((s) => [
-    { name: 'upper', a: v(data.fore[0], s), b: v(data.fore[1], s), thick: 0.023 }, { name: 'lower', a: v(data.fore[1], s), b: v(data.fore[2], s), thick: 0.0155 }, { name: 'paw', a: v(data.fore[2], s), b: v(data.fore[3], s), thick: 0.0135 },
-    { name: 'thigh', a: v(data.hind[0], s), b: v(data.hind[1], s), thick: 0.032 }, { name: 'shank', a: v(data.hind[1], s), b: v(data.hind[2], s), thick: 0.0175 }, { name: 'foot', a: v(data.hind[2], s), b: v(data.hind[3], s), thick: 0.0130 },
-  ]),
+/** The bones at rest, from and to, in the order blender/cat.py ties the skin to them: five along the back, two in the neck, head, ears, the tail; then for each side blade, upper arm, forearm, paw, its toes, thigh, shank, foot, toes. */
+const REST: { a: V3; b: V3 }[] = [
+  ...SPINE.map((a, i) => ({ a, b: SPINE[i + 1] ?? NECK[0] })), { a: NECK[0], b: NECK[1] }, { a: NECK[1], b: REST_HEAD }, { a: REST_HEAD, b: REST_HEAD.clone().add(v([0, 0, -0.03])) },
+  ...SIDES.map((s) => ({ a: v(data.ear[0], s), b: v(data.ear[1], s) })), ...TAIL.slice(0, -1).map((a, i) => ({ a, b: TAIL[i + 1] })),
+  ...SIDES.flatMap((s) => [data.fore, data.hind].flatMap((leg) => leg.slice(0, -1).map((p, i) => ({ a: v(p, s), b: v(leg[i + 1], s) })))),
 ];
 export const BONES = REST.length;
-const LEGS = 11;
+export const HEAD = 7; const EAR = 8; const FIRST_TAIL = 10; const LEGS = 17; const CHEST = 4; export const TAILS = TAIL.length - 1;
+const long = REST.map(({ a, b }) => a.distanceTo(b));
+/** How steeply neck, blade and paws stand at rest. */
+const NECK_UP = [0, 1].map((i) => { const { a, b } = REST[5 + i]; return Math.atan2(b.y - a.y, a.z - b.z); });
+const PAW_UP = Math.atan2(data.fore[3][1] - data.fore[4][1], data.fore[3][2] - data.fore[4][2]); const BALL = data.fore[4][1]; const TOE = data.hind[3][1];
 
 /** How a cat holds itself. Lengths in metres, angles in radians; `Up` angles point the breast or tail upward. */
 export interface Pose {
-  hipY: number; hipZ: number; hipUp: number; chestY: number; chestZ: number; chestUp: number; arch: number;
+  /** The two ends of the back: where they are and how steeply they rise. The back between them bends like a bow, `arch` higher in the middle. `roll`: rump tipped to the side. */
+  hipY: number; hipZ: number; hipUp: number; roll: number; chestY: number; chestZ: number; chestUp: number; arch: number;
   neckUp: number; headDown: number;
-  foreX: number; foreZ: number; foreDown: number; hindX: number; hindZ: number; hindUp: number;
+  /** Paws: how far out, forward, off the ground; the wrist (heel) behind and above them. `elbowOut`, `kneeOut`: which way those point. */
+  foreX: number; foreZ: number; foreDown: number; elbowOut: number; hindX: number; hindZ: number; hindUp: number; kneeOut: number;
   /** For each piece of the tail: to the side, upward. */
   tailSide: number[]; tailUp: number[];
 }
-const deg = (...a: number[]): number[] => a.map((d) => d * Math.PI / 180);
-/** The same, written in degrees. */
-const pose = (p: Pose): Pose =>
-  ({ ...p, hipUp: deg(p.hipUp)[0], chestUp: deg(p.chestUp)[0], neckUp: deg(p.neckUp)[0], headDown: deg(p.headDown)[0], foreDown: deg(p.foreDown)[0], hindUp: deg(p.hindUp)[0], tailSide: deg(...p.tailSide), tailUp: deg(...p.tailUp) });
+const RAD = Math.PI / 180; const deg = (...a: number[]): number[] => a.map((d) => d * RAD);
+/** The same, written in degrees; what is left out is as when standing. */
+const pose = (p: Partial<Pose>): Pose => {
+  const full: Pose = { hipY: 0.206, hipZ: 0.128, hipUp: 0, roll: 0, chestY: 0.202, chestZ: -0.105, chestUp: 0, arch: 0, neckUp: 47, headDown: 2, foreX: 0.032, foreZ: -0.122, foreDown: 51, elbowOut: 0.12, hindX: 0.034, hindZ: 0.144, hindUp: 75, kneeOut: 0.24, tailSide: [0, 1, 3, 5, 7, 9, 12], tailUp: [-16, -26, -26, -14, 4, 20, 34], ...p };
+  for (const k of ['hipUp', 'roll', 'chestUp', 'neckUp', 'headDown', 'foreDown', 'hindUp'] as const) full[k] *= RAD;
+  return { ...full, tailSide: deg(...full.tailSide), tailUp: deg(...full.tailUp) };
+};
+/** Laid round the right side of a sitting or lying cat. */
+const ROUND = { tailSide: [26, 62, 98, 128, 150, 166, 184], tailUp: [-34, -10, 0, 0, 0, 0, 0] };
 
 export const POSES = {
-  stand: pose({ hipY: 0.205, hipZ: 0.105, hipUp: 0, chestY: 0.205, chestZ: -0.085, chestUp: 0, arch: 0, neckUp: 46, headDown: 2, foreX: 0.033, foreZ: -0.112, foreDown: 45, hindX: 0.035, hindZ: 0.106, hindUp: 62, tailSide: [0, 2, 4, 6, 9, 12], tailUp: [-20, -28, -22, -5, 15, 30] }),
-  /** On the move, tail up in greeting. */
-  walk: pose({ hipY: 0.202, hipZ: 0.105, hipUp: -2, chestY: 0.198, chestZ: -0.085, chestUp: 1, arch: 0.003, neckUp: 30, headDown: 6, foreX: 0.028, foreZ: -0.108, foreDown: 45, hindX: 0.030, hindZ: 0.110, hindUp: 62, tailSide: [0, 0, 0, 0, 0, 0], tailUp: [35, 62, 76, 82, 72, 48] }),
-  sit: pose({ hipY: 0.070, hipZ: 0.070, hipUp: 50, chestY: 0.190, chestZ: -0.030, chestUp: 46, arch: 0.012, neckUp: 64, headDown: 4, foreX: 0.024, foreZ: -0.084, foreDown: 48, hindX: 0.055, hindZ: 0.002, hindUp: 9, tailSide: [15, 48, 88, 122, 150, 178], tailUp: [-32, -10, 0, 0, 0, 0] }),
-  /** Lying like a loaf, paws forward. */
-  lie: pose({ hipY: 0.070, hipZ: 0.100, hipUp: 6, chestY: 0.088, chestZ: -0.078, chestUp: 14, arch: 0.012, neckUp: 52, headDown: 6, foreX: 0.030, foreZ: -0.205, foreDown: 8, hindX: 0.064, hindZ: 0.050, hindUp: 8, tailSide: [20, 50, 82, 112, 140, 160], tailUp: [-28, -8, 0, 0, 0, 0] }),
+  stand: pose({}),
+  /** On the move. */
+  walk: pose({ hipY: 0.205, hipUp: -2, chestY: 0.202, chestUp: 1, arch: 0.004, neckUp: 24, headDown: 8, foreX: 0.024, foreZ: -0.120, hindX: 0.026, hindZ: 0.150, tailSide: [0, 0, 1, 2, 3, 4, 5], tailUp: [-6, -14, -14, -6, 8, 22, 34] }),
+  sit: pose({ hipY: 0.070, hipZ: 0.080, hipUp: 60, chestY: 0.216, chestZ: -0.040, chestUp: 34, arch: 0.012, neckUp: 60, headDown: 4, foreX: 0.021, foreZ: -0.080, foreDown: 74, elbowOut: 0.05, hindX: 0.054, hindZ: 0.008, hindUp: 9, kneeOut: 0.40, ...ROUND }),
+  /** Breast up, forelegs out in front. */
+  lie: pose({ hipY: 0.060, hipZ: 0.092, hipUp: 16, roll: 7, chestY: 0.084, chestZ: -0.092, chestUp: 14, arch: 0.026, neckUp: 50, headDown: 5, foreX: 0.031, foreZ: -0.160, foreDown: 9, elbowOut: 0.12, hindX: 0.060, hindZ: 0.018, hindUp: 9, kneeOut: 0.30, ...ROUND }),
+  /** Like a loaf: paws folded in under the breast. */
+  loaf: pose({ hipY: 0.058, hipZ: 0.078, hipUp: 15, chestY: 0.079, chestZ: -0.090, chestUp: 4, arch: 0.027, neckUp: 36, headDown: 7, foreX: 0.024, foreZ: -0.068, foreDown: 168, elbowOut: 0.15, hindX: 0.056, hindZ: 0.004, hindUp: 9, kneeOut: 0.25, ...ROUND }),
+  /** The same with its head sunk down between the shoulders. */
+  doze: pose({ hipY: 0.057, hipZ: 0.078, hipUp: 16, chestY: 0.076, chestZ: -0.088, chestUp: 0, arch: 0.030, neckUp: 4, headDown: 11, foreX: 0.024, foreZ: -0.068, foreDown: 168, elbowOut: 0.15, hindX: 0.056, hindZ: 0.004, hindUp: 9, kneeOut: 0.25, ...ROUND }),
   /** Breast down, rump up, forelegs far out. */
-  stretch: pose({ hipY: 0.218, hipZ: 0.105, hipUp: -20, chestY: 0.112, chestZ: -0.078, chestUp: -16, arch: -0.020, neckUp: 34, headDown: -8, foreX: 0.036, foreZ: -0.232, foreDown: 14, hindX: 0.038, hindZ: 0.118, hindUp: 60, tailSide: [0, 0, 0, 0, 0, 0], tailUp: [40, 66, 80, 88, 78, 60] }),
+  stretch: pose({ hipY: 0.214, hipZ: 0.128, hipUp: -24, chestY: 0.112, chestZ: -0.094, chestUp: -10, arch: -0.016, neckUp: 40, headDown: -10, foreX: 0.036, foreZ: -0.262, foreDown: 14, elbowOut: 0.2, hindZ: 0.160, hindUp: 62, tailSide: [0, 0, 0, 0, 0, 0, 0], tailUp: [34, 58, 74, 86, 92, 84, 64] }),
   /** Nose to the floor. */
-  sniff: pose({ hipY: 0.205, hipZ: 0.105, hipUp: -4, chestY: 0.172, chestZ: -0.090, chestUp: -14, arch: 0.004, neckUp: -34, headDown: 38, foreX: 0.034, foreZ: -0.122, foreDown: 45, hindX: 0.036, hindZ: 0.106, hindUp: 62, tailSide: [0, 4, 8, 12, 16, 20], tailUp: [-10, -14, -6, 10, 28, 40] }),
+  sniff: pose({ hipY: 0.200, hipUp: -6, chestY: 0.166, chestZ: -0.112, chestUp: -17, arch: 0.006, neckUp: -46, headDown: 40, foreX: 0.036, foreZ: -0.130, foreDown: 46, elbowOut: 0.2, hindZ: 0.150, tailSide: [0, 3, 6, 9, 12, 16, 20], tailUp: [-10, -16, -12, 2, 18, 32, 42] }),
 } satisfies Record<string, Pose>;
 export type PoseName = keyof typeof POSES;
 
-const NUMBERS = Object.keys(POSES.stand).filter((k) => typeof POSES.stand[k as keyof Pose] === 'number') as Exclude<keyof Pose, 'tailSide' | 'tailUp'>[];
+/** The tail straight up, its end bent over like a hook. */
+const GREETING = deg(34, 60, 76, 86, 84, 64, 34);
+
+/** What moves together when it gets from one pose into another. */
+export const PARTS = { hip: ['hipY', 'hipZ', 'hipUp', 'roll'], chest: ['chestY', 'chestZ', 'chestUp', 'arch'], head: ['neckUp', 'headDown'], fore: ['foreX', 'foreZ', 'foreDown', 'elbowOut'], hind: ['hindX', 'hindZ', 'hindUp', 'kneeOut'] } as const satisfies Record<string, readonly Exclude<keyof Pose, 'tailSide' | 'tailUp'>[]>;
+export type Part = keyof typeof PARTS;
 export const copyPose = (p: Pose): Pose => ({ ...p, tailSide: [...p.tailSide], tailUp: [...p.tailUp] });
-/** Brings `from` a share of the way to `to`. */
-export function blendPose(from: Pose, to: Pose, k: number, tail = k): void {
-  for (const n of NUMBERS) from[n] += (to[n] - from[n]) * k;
-  for (let i = 0; i < 6; i++) { from.tailSide[i] += (to.tailSide[i] - from.tailSide[i]) * tail; from.tailUp[i] += (to.tailUp[i] - from.tailUp[i]) * tail; }
-}
 
 /** What goes on over the pose: steps, looks, breath. */
 export interface Motion {
@@ -62,20 +72,34 @@ export interface Motion {
   phase: number; period: number; going: number;
   /** Speed forward (m/s) and turning (radians per second). */
   speed: number; turn: number;
-  look: number; nod: number; time: number;
+  /** The head: turned aside, raised, tilted. */
+  look: number; nod: number; tilt: number; time: number;
   /** 0..1: washing its face with the right paw. */
   wash: number;
+  /** How far each ear, right and left, is turned aside and laid flat. */
+  ears: [number, number, number, number];
+  /** 0..1: how briskly the end of the tail beats; and how far it is held up in greeting. */
+  flick: number; perk: number;
   /** How much higher the ground is under each foot than the level it stands on; in the order of `feet`. */
   under: [number, number, number, number];
+  /** For each foot, while it is being set elsewhere: how far it is from where the pose has it (forward, up). */
+  shift: [number, number][];
 }
-export const STILL: Motion = { under: [0, 0, 0, 0], phase: 0, period: 0.6, going: 0, speed: 0, turn: 0, look: 0, nod: 0, time: 0, wash: 0 };
+export const still = (): Motion => ({ under: [0, 0, 0, 0], shift: [[0, 0], [0, 0], [0, 0], [0, 0]], ears: [0, 0, 0, 0], phase: 0, period: 0.6, going: 0, speed: 0, turn: 0, look: 0, nod: 0, tilt: 0, time: 0, wash: 0, flick: 0, perk: 0 });
+export const STILL: Readonly<Motion> = still();
 
 /** Order of the feet at a walk: right hind, right fore, left hind, left fore. */
 const BEAT = { fore: [0.25, 0.75], hind: [0, 0.5] };
 /** At a trot opposite feet go together. */
 const TROT = { fore: [0.5, 0.0], hind: [0, 0.5] };
 
-const Y = new THREE.Vector3(0, 1, 0); const X = new THREE.Vector3(1, 0, 0);
+const X = new THREE.Vector3(1, 0, 0);
+const { smoothstep, clamp, lerp } = THREE.MathUtils;
+const turned = (up: number, yaw: number, roll = 0): THREE.Quaternion => new THREE.Quaternion().setFromEuler(new THREE.Euler(up, yaw, roll, 'YXZ'));
+const ahead = (up: number, yaw = 0): V3 => new THREE.Vector3(-Math.sin(yaw) * Math.cos(up), Math.sin(up), -Math.cos(yaw) * Math.cos(up));
+
+/** One round of washing takes so long: it licks the paw, then wipes with it from behind the ear down over the face, twice. */
+const WASH = 4.6; const LICKS = 0.56;
 
 /** Works out where every bone is. The matrices carry skin from where it rests to where it goes, in the cat's own frame (feet at y = 0, facing -z). */
 export class CatBody {
@@ -85,70 +109,94 @@ export class CatBody {
   /** How far a leg had to be stretched beyond its length, at most; for the tests. */
   strain = 0;
 
-  solve(p: Pose, m: Motion): void {
-    const { feet } = this; this.strain = 0;
-    const go = m.going; const cycle = m.phase * Math.PI * 2; const trot = THREE.MathUtils.smoothstep(m.speed, 0.7, 0.95); const duty = 0.62 - 0.14 * trot;
-    // Hips and shoulders swing against each other, the back dips twice in each cycle.
-    const sway = 0.075 * go * Math.sin(cycle + 0.6); const dip = 0.0035 * go * Math.sin(cycle * 2 + 0.4) * (1 + trot); const bend = THREE.MathUtils.clamp(m.turn * 0.13, -0.32, 0.32); const breath = Math.sin(m.time * 2.1) * 0.0012;
-    const hip = new THREE.Vector3(0.004 * go * Math.sin(cycle), p.hipY + dip, p.hipZ); const chest = new THREE.Vector3(-0.003 * go * Math.sin(cycle), p.chestY - dip * 0.6 + breath, p.chestZ);
-    const turned = (up: number, yaw: number, roll = 0): THREE.Quaternion => new THREE.Quaternion().setFromEuler(new THREE.Euler(up, yaw, roll, 'YXZ'));
-    const qHip = turned(p.hipUp, sway - bend, 0.05 * go * Math.sin(cycle)); const qChest = turned(p.chestUp, -sway * 0.7 + bend, -0.035 * go * Math.sin(cycle));
+  solve(p: Pose, m: Readonly<Motion>): void {
+    const { feet, bones } = this; this.strain = 0;
+    const go = m.going; const cycle = m.phase * Math.PI * 2; const trot = smoothstep(m.speed, 0.7, 0.95); const duty = 0.64 - 0.15 * trot;
+    // Hips and shoulders swing against each other; rump and withers rise and fall twice in each cycle, one after the other.
+    const sway = 0.085 * go * Math.sin(cycle + 0.6); const bob = (at: number): number => 0.0042 * go * Math.sin(cycle * 2 + at) * (1 + 0.8 * trot); const bend = clamp(m.turn * 0.13, -0.34, 0.34); const breath = Math.sin(m.time * 2.1) * 0.0010;
+    const hip = new THREE.Vector3(0.005 * go * Math.sin(cycle), p.hipY + bob(0.4), p.hipZ); const chest = new THREE.Vector3(-0.004 * go * Math.sin(cycle - 0.5), p.chestY + bob(2.2) + breath, p.chestZ);
     // Turning, the trunk curves: the breast leads, the rump follows.
-    chest.x -= Math.sin(bend) * 0.05; hip.x -= Math.sin(bend) * 0.035;
-    this.place(0, HIP, hip, qHip); this.place(2, CHEST, chest, qChest);
-    const mid = hip.clone().add(chest).multiplyScalar(0.5); mid.y += MID.y - (HIP.y + CHEST.y) / 2 + p.arch + breath; this.place(1, MID, mid, qHip.clone().slerp(qChest, 0.5));
+    chest.x -= Math.sin(bend) * 0.058; hip.x -= Math.sin(bend) * 0.040;
+    const hipYaw = sway - bend; const chestYaw = -sway * 0.7 + bend; const hipRoll = p.roll + 0.07 * go * Math.sin(cycle); const chestRoll = -0.05 * go * Math.sin(cycle - 0.4);
+    // The back: a bow from the hips to the shoulders, leaving either end the way that end points.
+    const reach = hip.distanceTo(chest); const from = ahead(p.hipUp, hipYaw).multiplyScalar(reach); const to = ahead(p.chestUp, chestYaw).multiplyScalar(reach); const at = new THREE.Vector3(); const way = new THREE.Vector3();
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4; const t2 = t * t; const t3 = t2 * t; const bow = Math.sin(Math.PI * t);
+      at.set(0, 0, 0).addScaledVector(hip, 2 * t3 - 3 * t2 + 1).addScaledVector(from, t3 - 2 * t2 + t).addScaledVector(chest, 3 * t2 - 2 * t3).addScaledVector(to, t3 - t2); at.y += p.arch * bow + breath * bow;
+      way.set(0, 0, 0).addScaledVector(hip, 6 * t2 - 6 * t).addScaledVector(from, 3 * t2 - 4 * t + 1).addScaledVector(chest, 6 * t - 6 * t2).addScaledVector(to, 3 * t2 - 2 * t); way.y += p.arch * Math.PI * Math.cos(Math.PI * t); way.normalize();
+      this.place(i, at, turned(Math.asin(clamp(way.y, -1, 1)), Math.atan2(-way.x, -way.z), lerp(hipRoll, chestRoll, t)));
+    }
 
-    // Neck and head: a look to the side is shared between them.
-    const neck = this.carry(2, NECK); const washing = m.wash * (0.12 * Math.sin(m.time * 14)); const lookNeck = m.look * 0.45; const neckUp = p.neckUp - m.wash * 0.75 + m.nod * 0.25 + 0.03 * go * Math.sin(cycle * 2 + 1.2);
-    const qNeck = turned(neckUp - NECK_UP, bend * 1.2 + lookNeck); this.place(3, NECK, neck, qNeck);
-    const top = neck.clone().add(new THREE.Vector3(0, Math.sin(neckUp), -Math.cos(neckUp)).applyAxisAngle(Y, bend * 1.2 + lookNeck).multiplyScalar(NECK_LONG));
-    this.place(4, HEAD, top, turned(-p.headDown + m.nod - m.wash * 0.35 + washing, bend * 1.3 + m.look - m.wash * 0.28, 0.16 * m.wash));
+    // Neck and head: a look to the side is shared between them. At a walk the head hangs still in the air while the shoulders work.
+    const washing = m.wash; const round = (m.time / WASH) % 1; const licks = washing * (1 - smoothstep(round, LICKS - 0.05, LICKS + 0.03)) + washing * smoothstep(round, 0.97, 1); const wipes = washing - licks;
+    const lap = Math.sin(m.time * 17); const wipe = clamp((round - LICKS) / (0.97 - LICKS), 0, 1); const stroke = 0.5 - 0.5 * Math.cos(wipe * Math.PI * 4);
+    const neckUp = p.neckUp + m.nod * 0.25 - licks * 0.62 - wipes * 0.40 - bob(2.2) * 6; const lookNeck = m.look * 0.5 * (1 - washing) - 0.10 * washing;
+    let joint = this.carry(CHEST, NECK[0]); const c = bend * 1.2;
+    for (let i = 0; i < 2; i++) { const up = neckUp + (i ? 0.10 : -0.10) * (p.neckUp - 0.8); const yaw = c + lookNeck * (i ? 1 : 0.5); this.place(5 + i, joint, turned(up - NECK_UP[i], yaw)); joint = joint.clone().addScaledVector(ahead(up, yaw), long[5 + i]); }
+    this.place(HEAD, joint, turned(-p.headDown + m.nod - licks * (0.42 - 0.075 * lap) - wipes * (0.30 + 0.16 * stroke), c + m.look * (1 - washing) - 0.10 * licks + wipes * (0.16 - 0.30 * stroke), m.tilt + 0.10 * licks + wipes * (0.34 - 0.22 * stroke)));
+    const skull = new THREE.Quaternion().setFromRotationMatrix(bones[HEAD]);
+    SIDES.forEach((s, k) => { const folds = wipes * (s > 0 ? stroke : 0); this.place(EAR + k, this.carry(HEAD, REST[EAR + k].a), skull.clone().multiply(turned(-0.10 * m.ears[2 + k] - 0.35 * folds, -s * (0.95 * m.ears[k] + 0.5 * m.ears[2 + k]), -s * (0.85 * m.ears[2 + k] + 0.55 * folds)))); });
 
     // The tail, piece by piece from its root; each piece a little later than the one before.
-    let at = this.carry(0, TAIL[0]); const q = qHip.clone(); const now = new THREE.Vector3(); const next = new THREE.Vector3(); const bow = new THREE.Quaternion();
-    for (let i = 0; i < 6; i++) {
-      const long = TAIL[i].distanceTo(TAIL[i + 1]); const lively = p.tailUp[2] > 0.5 ? 1 : 0.5;
-      const side = p.tailSide[i] + (i / 5) * (0.20 * lively * Math.sin(m.time * 1.3 - i * 0.55) + 0.12 * go * Math.sin(cycle - i * 0.7)) + (i > 3 ? 0.14 * Math.sin(m.time * 0.9 - i) : 0) - bend * 0.8; const up = p.tailUp[i] + (i / 5) * 0.08 * Math.sin(m.time * 0.8 - i * 0.6);
-      const to = at.clone().add(new THREE.Vector3(Math.sin(side) * Math.cos(up), Math.sin(up), Math.cos(side) * Math.cos(up)).multiplyScalar(long)); to.y = Math.max(0.0165, to.y);
+    let tip = this.carry(0, TAIL[0]); const q = new THREE.Quaternion().setFromRotationMatrix(bones[0]); const now = new THREE.Vector3(); const next = new THREE.Vector3(); const turn = new THREE.Quaternion(); const raised = 0.5 + 0.5 * m.perk;
+    for (let i = 0; i < TAILS; i++) {
+      const u = i / (TAILS - 1);
+      const side = p.tailSide[i] * (1 - m.perk) + u * (0.20 * raised * Math.sin(m.time * 1.3 - i * 0.5) + 0.14 * go * Math.sin(cycle - i * 0.6)) + u ** 2.5 * (0.10 + 0.85 * m.flick) * Math.sin(m.time * (1.1 + 5.2 * m.flick) - i * 0.8) - bend * 0.8; const up = lerp(p.tailUp[i], GREETING[i], m.perk) + u * 0.08 * Math.sin(m.time * 0.8 - i * 0.6) + u ** 3 * 0.35 * m.flick * Math.max(0, Math.sin(m.time * 6.3 - 4));
+      const end = tip.clone().add(new THREE.Vector3(Math.sin(side) * Math.cos(up), Math.sin(up), Math.cos(side) * Math.cos(up)).multiplyScalar(long[FIRST_TAIL + i])); end.y = Math.max(0.0135, end.y);
       // Bent on from the piece before, never twisted.
-      now.subVectors(TAIL[i + 1], TAIL[i]).normalize().applyQuaternion(q); q.premultiply(bow.setFromUnitVectors(now, next.subVectors(to, at).normalize())); this.place(5 + i, TAIL[i], at, q); at = to;
+      now.subVectors(TAIL[i + 1], TAIL[i]).normalize().applyQuaternion(q); q.premultiply(turn.setFromUnitVectors(now, next.subVectors(end, tip).normalize())); this.place(FIRST_TAIL + i, tip, q); tip = end;
     }
 
     SIDES.forEach((s, k) => {
-      const bone = LEGS + k * 6;
-      // How the ground passes under a foot while it bears weight; in the air it swings back to where it will stand next.
-      const step = (x: number, z: number, beat: number, high: number): { x: number; y: number; z: number; air: number } => {
-        const u = THREE.MathUtils.euclideanModulo(m.phase + beat, 1); const vx = m.turn * z; const vz = -m.speed - m.turn * x; const reach = m.period * duty * go; let along: number; let air = 0;
-        if (u < duty) along = 0.5 - u / duty; else { const w = (u - duty) / (1 - duty); along = -0.5 + w * w * (3 - 2 * w); air = Math.sin(Math.PI * w); }
-        return { x: x + vx * reach * along, y: air * high * go, z: z + vz * reach * along, air: air * go };
+      const bone = LEGS + k * 9;
+      // How the ground passes under a foot while it bears weight, 0.5 to -0.5; in the air it swings back to where it will stand next. `swing`: how far it is through the air, 0 on the ground.
+      const step = (x: number, z: number, beat: number, high: number): { x: number; y: number; z: number; along: number; swing: number } => {
+        const u = THREE.MathUtils.euclideanModulo(m.phase + beat, 1); const vx = m.turn * z; const vz = -m.speed - m.turn * x; const span = m.period * duty * go; let along: number; let swing = 0;
+        if (u < duty) along = 0.5 - u / duty; else { swing = (u - duty) / (1 - duty); along = -0.5 + swing * swing * swing * (swing * (swing * 6 - 15) + 10); }
+        return { x: x + vx * span * along, y: Math.sin(Math.PI * swing ** 0.8) * high * go, z: z + vz * span * along, along: along * go, swing };
       };
       const mixBeat = (a: number[], b: number[]): number => { let d = b[k] - a[k]; if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return a[k] + d * trot; };
-      // Fore: shoulder blade, elbow, wrist, paw.
-      const f = step(p.foreX * s, p.foreZ, mixBeat(BEAT.fore, TROT.fore), 0.030); const washes = s > 0 ? m.wash : 0;
-      const paw = new THREE.Vector3(f.x, 0.014 + f.y + m.under[k * 2], f.z); let down = p.foreDown + f.air * 0.75;
-      if (washes) { paw.lerp(new THREE.Vector3(0.020, 0.205 + 0.016 * Math.sin(m.time * 7), -0.135), washes); down += (-0.9 - down) * washes; }
-      const wrist = paw.clone().add(new THREE.Vector3(0, Math.sin(down), Math.cos(down)).multiplyScalar(0.034));
-      const shoulder = this.carry(2, REST[bone].a); const lean = f.z - p.foreZ; shoulder.z += lean * 0.24; shoulder.y += 0.007 * go * (f.air ? 0.3 : 1) - Math.abs(lean) * 0.05;
-      const elbow = this.joint(shoulder, wrist, REST[bone].a.distanceTo(REST[bone].b), REST[bone + 1].a.distanceTo(REST[bone + 1].b), new THREE.Vector3(0.10 * s, -0.25, 1));
-      this.span(bone, shoulder, elbow, X); this.span(bone + 1, elbow, wrist, X); this.span(bone + 2, wrist, paw, X); feet[k * 2].copy(paw);
-      // Hind: hip, knee, hock, toes.
-      const h = step(p.hindX * s, p.hindZ, mixBeat(BEAT.hind, TROT.hind), 0.024); const toe = new THREE.Vector3(h.x, 0.014 + h.y + m.under[k * 2 + 1], h.z); const push = (p.hindZ - h.z) * go;
-      // The heel lifts as the leg is left behind.
-      const heel = THREE.MathUtils.clamp(p.hindUp + h.air * 0.25 - push * 2.6, 0.1, 1.75);
-      const hock = toe.clone().add(new THREE.Vector3(0, Math.sin(heel), Math.cos(heel)).multiplyScalar(0.0615)); const socket = this.carry(0, REST[bone + 3].a);
-      const knee = this.joint(socket, hock, REST[bone + 3].a.distanceTo(REST[bone + 3].b), REST[bone + 4].a.distanceTo(REST[bone + 4].b), new THREE.Vector3(0.22 * s, 0.25, -1));
-      this.span(bone + 3, socket, knee, X); this.span(bone + 4, knee, hock, X); this.span(bone + 5, hock, toe, X); feet[k * 2 + 1].copy(toe);
+      const brisk = clamp(m.speed / 0.5, 0, 1.4);
+
+      // Fore: the blade swings on the ribs, elbow and wrist follow, the paw folds back as it leaves the ground and reaches out flat before it comes down.
+      const f = step(p.foreX * s, p.foreZ, mixBeat(BEAT.fore, TROT.fore), 0.026 + 0.008 * trot); const [away, lifted] = m.shift[k * 2]; const washes = s > 0 ? washing : 0; const folded = Math.sin(Math.PI * Math.min(1, f.swing * 1.25)) * go;
+      const paw = new THREE.Vector3(f.x, BALL + f.y + lifted + m.under[k * 2], f.z + away); let down = p.foreDown - (f.swing ? 0 : f.along * 0.95 * brisk) + (f.swing ? lerp(0.475, -0.475, smoothstep(f.swing, 0.45, 1)) * brisk * go : 0) + folded * 1.15 + lifted * 22;
+      // Its toes lie flat on the ground however the wrist above them leans; in the air they trail, and in a paw folded right in they go with it.
+      let toes = smoothstep(p.foreDown, 1.1, 2) * (PAW_UP - down) - 0.9 * folded - lifted * 14;
+      if (washes) {
+        // At the mouth to be licked; then round the ear and down over the cheek.
+        const lick = new THREE.Vector3(0.006, -0.040 + 0.004 * lap, -0.066); const swipe = new THREE.Vector3(0.050 - 0.034 * stroke, 0.034 - 0.062 * stroke, -0.012 - 0.052 * stroke); const goal = lick.lerp(swipe, wipes / Math.max(1e-3, washing)).applyQuaternion(skull).add(joint);
+        paw.lerp(goal, washes); down += ((-1.25 * licks - 1.0 * wipes) / Math.max(1e-3, washing) - down) * washes; toes = lerp(toes, PAW_UP - down - 0.35, washes);
+      }
+      const wrist = paw.clone().add(new THREE.Vector3(0, Math.sin(down), Math.cos(down)).multiplyScalar(long[bone + 3]));
+      const top = this.carry(CHEST, REST[bone].a); top.y += 0.007 * go * (f.swing ? -Math.sin(Math.PI * f.swing) : Math.sin(Math.PI * (0.5 - f.along / Math.max(go, 0.01)))); const arm = REST[bone].b.clone().sub(REST[bone].a).applyMatrix3(new THREE.Matrix3().setFromMatrix4(bones[CHEST]));
+      const blade = (by: number): V3 => arm.clone().applyAxisAngle(X, by).add(top); const most = (long[bone + 1] + long[bone + 2]) * 0.985; // Lying down, the ribs sink between the blades: those stand up steeply.
+      const low = 1 - smoothstep(chest.y, 0.090, 0.150); top.y += 0.026 * low; let by = -0.55 * p.chestUp - (f.z + away - p.foreZ) * 2.6 - 0.25 * washes - 0.12 * low; let shoulder = blade(by);
+      // Where the leg would not reach, the blade lets the shoulder down.
+      for (let i = 0; i < 8 && shoulder.distanceTo(wrist) > most; i++) shoulder = blade(by += shoulder.z < wrist.z ? 0.09 : -0.09);
+      const back = new THREE.Vector3((p.elbowOut + 0.35 * washes) * s, -0.25, 1); let elbow = this.joint(shoulder, wrist, long[bone + 1], long[bone + 2], back);
+      // Nor does the elbow go into the floor: rather outward.
+      for (let i = 0; i < 12 && elbow.y < 0.019; i++) { back.x += 0.22 * s; back.y += 0.10; elbow = this.joint(shoulder, wrist, long[bone + 1], long[bone + 2], back); }
+      this.span(bone, top, shoulder); this.span(bone + 1, shoulder, elbow); this.span(bone + 2, elbow, wrist); this.span(bone + 3, wrist, paw); this.place(bone + 4, paw, turned(toes, 0)); feet[k * 2].copy(paw);
+
+      // Hind: hip, knee, heel, toes. The heel lifts as the leg is left behind, and the toes trail.
+      const h = step(p.hindX * s, p.hindZ, mixBeat(BEAT.hind, TROT.hind), 0.021 + 0.008 * trot); const [behind, off] = m.shift[k * 2 + 1]; const toe = new THREE.Vector3(h.x, TOE + h.y + off + m.under[k * 2 + 1], h.z + behind); const push = (p.hindZ - h.z) * go; const tuck = Math.sin(Math.PI * Math.min(1, h.swing * 1.2)) * go;
+      const heel = clamp(p.hindUp - push * 2.8 - (h.swing ? 0.12 : 0) * tuck, 0.1, 1.9);
+      const hock = toe.clone().add(new THREE.Vector3(0, Math.sin(heel), Math.cos(heel)).multiplyScalar(long[bone + 7])); const socket = this.carry(0, REST[bone + 5].a);
+      const knee = this.joint(socket, hock, long[bone + 5], long[bone + 6], new THREE.Vector3(p.kneeOut * s, 0.25, -1));
+      this.span(bone + 5, socket, knee); this.span(bone + 6, knee, hock); this.span(bone + 7, hock, toe); this.place(bone + 8, toe, turned(-0.85 * tuck - 8 * off, 0)); feet[k * 2 + 1].copy(toe);
     });
   }
 
   /** Where a place on the body at rest has gone with bone `i`. */
-  private carry(i: number, rest: V3): V3 { return rest.clone().applyMatrix4(this.bones[i]); }
-  private place(i: number, rest: V3, at: V3, q: THREE.Quaternion): void {
-    this.bones[i].makeRotationFromQuaternion(q).setPosition(at.clone().sub(rest.clone().applyQuaternion(q)));
+  carry(i: number, rest: V3): V3 { return rest.clone().applyMatrix4(this.bones[i]); }
+  /** Puts the root of bone `i` at `at`, turned by `q` from how it rests. */
+  private place(i: number, at: V3, q: THREE.Quaternion): void {
+    this.bones[i].makeRotationFromQuaternion(q).setPosition(at.clone().sub(REST[i].a.clone().applyQuaternion(q)));
   }
-  /** Lays bone `i` from `a` toward `b`; `side` keeps it from twisting. */
-  private span(i: number, a: V3, b: V3, side: V3): void {
-    const frame = (p: V3, q: V3): THREE.Matrix4 => { const y = q.clone().sub(p).normalize(); const x = side.clone().addScaledVector(y, -side.dot(y)); if (x.lengthSq() < 0.02) x.set(0, 0, 1).addScaledVector(y, -y.z); x.normalize(); return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)); };
+  /** Lays bone `i` from `a` toward `b`, without twisting it. */
+  private span(i: number, a: V3, b: V3): void {
+    const frame = (p: V3, q: V3): THREE.Matrix4 => { const y = q.clone().sub(p).normalize(); const x = X.clone().addScaledVector(y, -y.x); if (x.lengthSq() < 0.02) x.set(0, 0, 1).addScaledVector(y, -y.z); x.normalize(); return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)); };
     const { a: ra, b: rb } = REST[i]; const turn = frame(a, b).multiply(frame(ra, rb).transpose());
     this.bones[i].copy(turn).setPosition(a.clone().sub(ra.clone().applyMatrix4(turn)));
   }
@@ -160,48 +208,4 @@ export class CatBody {
     way.normalize(); const along = (ab * ab + far * far - bc * bc) / (2 * far); const out = toward.clone().addScaledVector(way, -toward.dot(way)).normalize();
     return a.clone().addScaledVector(way, along).addScaledVector(out, Math.sqrt(Math.max(0, ab * ab - along * along)));
   }
-}
-
-/** Ties every corner of the skin to the bones near it. Returns up to four of them with their shares. */
-export function bindSkin(position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, index: THREE.BufferAttribute): { skinIndex: Uint16Array; skinWeight: Float32Array } {
-  const n = position.count; let w = new Float32Array(n * BONES); const p = new THREE.Vector3(); const line = new THREE.Line3(); const near = new THREE.Vector3(); const d = new Float32Array(BONES);
-  for (let i = 0; i < n; i++) {
-    p.fromBufferAttribute(position, i);
-    let least = 9;
-    REST.forEach((b, k) => {
-      line.set(b.a, b.b).closestPointToPoint(p, true, near); d[k] = near.distanceTo(p) - b.thick;
-      // Left is left. And what lies behind the tail's root is tail only close by.
-      if (k >= LEGS && Math.sign(b.a.x) !== Math.sign(p.x) && Math.abs(p.x) > 0.003) d[k] += 0.05;
-      least = Math.min(least, d[k]);
-    });
-    // The head's own skin goes with the head and nothing else.
-    const headed = p.z < -0.140 && (p.distanceTo(HEAD) < 0.056 || p.y > 0.286);
-    let sum = 0;
-    for (let k = 0; k < BONES; k++) { const soft = k < 3 ? 0.014 : 0.006; const s = headed && k !== 4 ? 0 : Math.exp(-Math.max(0, d[k] - least) / soft); w[i * BONES + k] = s; sum += s; }
-    for (let k = 0; k < BONES; k++) w[i * BONES + k] /= sum;
-  }
-  // Evened out over the skin, so that nothing creases sharply. Corners at one place count as one.
-  const same = new Map<string, number>(); const one = new Int32Array(n);
-  for (let i = 0; i < n; i++) { const key = `${Math.round(position.getX(i) * 2e4)},${Math.round(position.getY(i) * 2e4)},${Math.round(position.getZ(i) * 2e4)}`; const seen = same.get(key); one[i] = seen ?? i; if (seen === undefined) same.set(key, i); }
-  for (let round = 0; round < 5; round++) {
-    const next = new Float32Array(w.length); const count = new Float32Array(n);
-    for (let t = 0; t < index.count; t += 3) for (let e = 0; e < 3; e++) {
-      const a = one[index.getX(t + e)]; const b = one[index.getX(t + (e + 1) % 3)]; count[a]++; count[b]++;
-      for (let k = 0; k < BONES; k++) { next[a * BONES + k] += w[b * BONES + k]; next[b * BONES + k] += w[a * BONES + k]; }
-    }
-    for (let i = 0; i < n; i++) { const o = one[i]; if (count[o]) for (let k = 0; k < BONES; k++) next[i * BONES + k] = 0.5 * w[o * BONES + k] + 0.5 * next[o * BONES + k] / count[o]; else for (let k = 0; k < BONES; k++) next[i * BONES + k] = w[o * BONES + k]; }
-    // Doubled corners take over what the first of them has come to.
-    w = settle(next, one, n);
-  }
-  const skinIndex = new Uint16Array(n * 4); const skinWeight = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const best = Array.from({ length: BONES }, (_, k) => k).sort((a, b) => w[i * BONES + b] - w[i * BONES + a]).slice(0, 4); const sum = best.reduce((s, k) => s + w[i * BONES + k], 0);
-    best.forEach((k, j) => { skinIndex[i * 4 + j] = k; skinWeight[i * 4 + j] = w[i * BONES + k] / sum; });
-  }
-  return { skinIndex, skinWeight };
-}
-function settle(w: Float32Array, one: Int32Array, n: number): Float32Array<ArrayBuffer> {
-  const out = new Float32Array(w.length);
-  for (let i = 0; i < n; i++) out.set(w.subarray(one[i] * BONES, one[i] * BONES + BONES), i * BONES);
-  return out;
 }

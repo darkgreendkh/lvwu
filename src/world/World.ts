@@ -429,6 +429,9 @@ export class World {
     return { to: this.toSun, color: this.sun.color, glare: !spec || !this.sun.intensity ? 0 : spec.night ? 0.12 : 1 };
   }
 
+  /** Dawn and dusk: eyes are wide open for the little daylight there is, too wide for rooms with lamps on. */
+  private get lowSun(): boolean { const { spec } = this.current ?? {}; return !!spec && !spec.night && spec.sun.intensity > 0 && spec.sun.elevationDeg < 18; }
+
   get sceneAssets(): SceneAssets | null { return this.current; }
   get sceneId(): string | null { return this.current?.id ?? null; }
 
@@ -514,7 +517,7 @@ export class World {
       // From a lamp-lit room the night outside looks darker than to eyes used to it.
       MOON_INDOORS.value = night ? 1 - Math.max(0.92 * this.circuits.lampLit(here), 0.2 + (here === 'hall' ? 0.4 * this.fire.glow : 0)) * inside : 1;
       const window = night ? lerp(1.1, EXPOSURE.night, this.circuits.lampLit(here)) : EXPOSURE.window; const settle = dt === 0 ? 1 : 1 - Math.exp(-dt / EXPOSURE.seconds);
-      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms, this.circuits.lampLit(here), night) * this.circuits.eyes(here) * (this.current?.spec.lamps ? 1 - 0.25 * this.circuits.lampLit(here) : 1) * (night ? 1 : this.household?.daylight(here) ?? 1) ** -0.5, inside) / this.exposure) ** settle;
+      this.exposure *= (lerp(open, exposureAt(feet, south, eyes.rooms, this.circuits.lampLit(here), night) * this.circuits.eyes(here) * (this.lowSun ? 1 - 0.3 * this.circuits.lampLit(here) : 1) * (night ? 1 : this.household?.daylight(here) ?? 1) ** -0.5, inside) / this.exposure) ** settle;
       this.view *= (lerp(open, open * window, inside) / this.view) ** settle;
       this.halos.open.value = this.exposure;
       EYES_AT.value = night ? 0 : EVEN / this.exposure;
@@ -531,7 +534,7 @@ export class World {
     if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet, this.doorShut) : { ground: true, first: true, roof: true };
-    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, seen, exposure: this.exposure, lit: this.circuits.lampLit('hall'), dark: this.current?.spec.night ?? false, fire: this.fire.glow, outside: !camera || !this.lakeHidden(feet) }) ?? false;
+    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, outside: !camera || !this.lakeHidden(feet) }) ?? false;
     if (this.household) { this.dim(); for (const r of this.household.changed) if (!changed.includes(r)) changed.push(r); }
     this.paintLamps();
     if (this.blinds) {

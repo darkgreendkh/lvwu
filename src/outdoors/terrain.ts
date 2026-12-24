@@ -19,10 +19,14 @@ export function groundCover(x: number, z: number): [number, number, number, numb
   return [woods, pathMask(x, z), pebbles, 1 - smoothstep(-0.4, 0.2, d)];
 }
 
+/** How deep snow lies: less on the trodden path, none right at the house or in the water. */
+export function snowDepth(x: number, z: number): number {
+  return 0.075 * (1 - 0.8 * pathMask(x, z)) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
+}
+
 function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = g.attributes.position as THREE.BufferAttribute;
   const cover = new Float32Array(p.count * 4);
-  // How deep snow lies: less on the trodden path, none right at the house or in the water.
   const drift = new Float32Array(p.count);
   // How thick autumn leaves lie.
   const fallen = new Float32Array(p.count);
@@ -32,7 +36,7 @@ function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
     const c = groundCover(x, z);
     cover.set(c, i * 4);
     fallen[i] = Math.max(leafFall(x, z), 0.8 * c[0]);
-    drift[i] = 0.075 * (1 - 0.8 * c[1]) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
+    drift[i] = snowDepth(x, z);
   }
   g.setAttribute('cover', new THREE.BufferAttribute(cover, 4));
   g.setAttribute('drift', new THREE.BufferAttribute(drift, 1));

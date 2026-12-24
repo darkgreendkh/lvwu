@@ -3,6 +3,7 @@ import type { Cue, Sound } from '../audio/Sound';
 import type { Interactable } from '../interact/Interactable';
 import { groundHeight } from '../layout/grounds';
 import { expandHouse, rotate } from '../layout/house';
+import { snowDepth } from '../outdoors/terrain';
 import { Wildlife } from '../outdoors/wildlife';
 import type { SeatSpec } from '../player/Seat';
 import type { Assets, Reflections } from '../render/assets';
@@ -24,7 +25,13 @@ const FLUE = new THREE.Vector3(-5.5, 8.98, 0.3);
 /** How thick snow lies on boards (blender/snow.py). */
 const SNOW_DEEP = 0.07;
 
-export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light the hall. */ lit: number; dark: boolean; fire: number; /** Whether the lake may be in sight. */ outside: boolean }
+/** What the lamps throw straight onto a drawn curtain; the reflections it is lit by hardly see so small a thing as a lamp. */
+const BY_LAMPS = new THREE.Color(0.075, 0.054, 0.03);
+
+/** The snow one walks on out there. */
+const snowHeight = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
+
+export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** Whether the lake may be in sight. */ outside: boolean }
 
 /** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
 export class Household {
@@ -59,7 +66,7 @@ export class Household {
     this.curtains = CURTAINS.map((c) => {
       const m = surfaces.make('curtain', undefined, 'indoors'); m.userData.room = c.room;
       // Daylight comes through linen a little warmer.
-      m.color.setRGB(0.95, 0.875, 0.75);
+      m.color.setRGB(0.95, 0.875, 0.75); m.emissiveMap = m.map;
       reflecting[c.room].push(m); this.cloths.push(m);
       const made = new Curtain(c, m);
       made.onMove = () => this.play('cloth', { x: c.meet, y: c.top - 0.4, z: c.z }, 0.9);
@@ -114,6 +121,7 @@ export class Household {
     // Laid up for the winter.
     this.boat.group.visible = !winter; this.boat.tied.visible = !winter && !this.boat.aboard;
     this.prints.clear();
+    const az = THREE.MathUtils.degToRad(spec.sun.azimuthDeg); this.prints.sunward.set(Math.sin(az), -Math.cos(az));
   }
 
   private settleCat(reflections: Reflections | null): void {
@@ -131,19 +139,20 @@ export class Household {
   /** A step taken in the snow, there where the feet are. */
   step(feet: THREE.Vector3, yaw: number): void {
     const ground = groundHeight(feet.x, feet.z); const onGround = Math.abs(feet.y - ground) < 0.12;
-    this.prints.press({ x: feet.x, y: onGround ? ground : feet.y + SNOW_DEEP, z: feet.z }, yaw, onGround ? groundHeight : () => 0);
+    this.prints.press({ x: feet.x, y: onGround ? snowHeight(feet.x, feet.z) : feet.y + SNOW_DEEP, z: feet.z }, yaw, onGround ? snowHeight : () => 0);
   }
 
   /** Returns whether the sun's shadows have changed. */
   update(dt: number, camera: THREE.PerspectiveCamera | null, o: Around): boolean {
-    const { sound, spec } = this; let moved = false;
+    const { sound, spec } = this; const hall = o.lit('hall'); let moved = false;
     this.changed.length = 0;
+    this.curtains.forEach((c, i) => this.cloths[i].emissive.copy(BY_LAMPS).multiplyScalar(o.lit(c.room)));
     for (const c of this.curtains) {
       if (c.update(dt)) { moved = true; if (c.t === 0 || c.t === 1) this.changed.push(c.room); }
       c.object.visible = c.room === 'hall' ? o.seen.ground : o.seen.first;
     }
     const near = o.eye.distanceTo(this.kettle.object.position) < 12;
-    this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * o.lit : 1.15) / o.exposure);
+    this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
     this.kettle.group.visible = o.seen.ground && (near || o.eye.z > 0);
     const upstairs = this.cat.spot.room !== 'hall';
     this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground);
@@ -154,7 +163,7 @@ export class Household {
     const light = this.wildlife.light.value;
     this.smoke.tint(light.r * 0.5, light.g * 0.52, light.b * 0.55);
     this.smoke.update(dt, o.outside ? o.fire * (spec?.fall ? 0.7 : 1) : 0);
-    if (camera) for (const b of this.books) b.update(dt, camera, o.exposure, o.lit);
+    if (camera) for (const b of this.books) b.update(dt, camera, o.exposure, hall);
     if (sound) {
       const { kettle, radio, cat } = this;
       sound.hold('kettle', kettle.hum, kettle.object.position);

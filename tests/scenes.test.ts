@@ -40,7 +40,7 @@ describe('seasons and weather', () => {
       if (!dusk && !dawn) continue;
       const day = SCENES[sceneId(season, 'clear')]!;
       for (const k of ['plants', 'wet', 'snow', 'fall'] as const) expect(s[k], `${id} ${k}`).toEqual(day[k]);
-      expect(s.sun.elevationDeg, id).toBeLessThan(16); expect(s.sun.azimuthDeg > 180, id).toBe(dusk);
+      expect(s.sun.elevationDeg, id).toBeLessThan(18); expect(s.sun.azimuthDeg > 180, id).toBe(dusk);
       expect(s.sun.color[0] / s.sun.color[2], id).toBeGreaterThan(day.sun.color[0] / day.sun.color[2]);
       expect(s.sun.intensity, id).toBeLessThan(day.sun.intensity);
     }

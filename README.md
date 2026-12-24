@@ -78,7 +78,7 @@ npm run assets layout bake   # 只重算房屋和每套天气的光照（二十�
 
 推送到 GitHub 后自动做类型检查、跑测试、打包（`.github/workflows/check.yml`）。
 
-画面比对要用显卡，在自己电脑上跑：`npm run pictures` 从固定机位给每一套场景拍照，和 `tests/pictures` 里留着的照片比，变了的列出来，并生成 `build/compare/index.html`（原来、现在、差别并排）。只比几套就写上名字：`npm run pictures summer-clear winter-snow-night`。改动是有意的，就用 `npm run pictures -- --keep` 换成新的底片。
+画面比对要用显卡，在自己电脑上跑：`npm run pictures` 从固定机位给每一套场景拍照，和 `tests/pictures` 里留着的照片比，变了的列出来，并生成 `build/compare/index.html`（原来、现在、差别并排）。开发服务器已经开着的话先告诉它地址（`PAGE=http://localhost:5173`）。只比几套就写上名字：`npm run pictures summer-clear winter-snow-night`。改动是有意的，就用 `npm run pictures -- --keep` 换成新的底片。
 
 ## 目录
 

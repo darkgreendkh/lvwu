@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { pictureName } from '../src/ui/Photo';
 import { Blinds } from '../src/world/Blinds';
 import { CURTAINS, Curtain, foldDepth } from '../src/world/Curtains';
+import { groundHeight } from '../src/layout/grounds';
+import { snowDepth } from '../src/outdoors/terrain';
+import { Footprints } from '../src/world/Footprints';
 import { Kettle } from '../src/world/Kettle';
 import { FIELD_NOTES, NOTES } from '../src/world/notes';
 
@@ -68,4 +71,13 @@ it('pictures get a name one can sort by, fit for a file', () => {
   const name = pictureName('秋天的黄昏', new Date(2026, 0, 5, 7, 3, 9));
   expect(name).toBe('湖边木屋 秋天的黄昏 2026-01-05 07.03.09.png');
   expect(name).not.toMatch(/[\\/:*?"<>|]/);
+});
+
+it('footprints lie on the snow, not under it', () => {
+  const prints = new Footprints(); const at = new THREE.Matrix4();
+  const height = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
+  prints.press({ x: -1.6, y: height(-1.6, 12), z: 12 }, 0, height); prints.mesh.getMatrixAt(0, at);
+  const p = new THREE.Vector3().setFromMatrixPosition(at);
+  expect(p.y).toBeGreaterThan(height(p.x, p.z)); expect(p.y).toBeLessThan(height(p.x, p.z) + 0.05);
+  expect(snowDepth(-6, 12)).toBeGreaterThan(0.05);
 });

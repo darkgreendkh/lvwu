@@ -336,9 +336,22 @@ def kindle(circuits):
     if 'fire' in circuits: scene.firelight(circuits['fire'])
 
 
+def put(path, what):
+    """Waits for its turn: the page may be reading the file just now."""
+    text = json.dumps(what)
+    if os.path.exists(path) and open(path).read() == text: return
+    for left in range(40, -1, -1):
+        try:
+            with open(path, 'w') as f: f.write(text)
+            return
+        except OSError:
+            if not left: raise
+            time.sleep(0.25)
+
+
 def note():
-    json.dump(stamp, open(file, 'w'))
-    if not SHARED: json.dump({**lit, 'made': int(time.time())}, open(lit_file, 'w'))
+    put(file, stamp)
+    if not SHARED: put(lit_file, {**lit, 'made': int(time.time())})
 
 
 def bare_boards():

@@ -76,7 +76,7 @@ npm run assets layout bake   # 只重算房屋和每套天气的光照（二十�
 - `?season=summer&weather=wet`：指定季节（`spring` `summer` `autumn` `winter`）和天气（`clear` `wet`），只管这一次
 - `?time=night`：时间（`dawn` `day` `dusk` `night`），同样只管这一次；清晨和黄昏只有晴天有
 - `?quality=medium`：指定画质（`high` 或 `medium`）
-- `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()` 测帧时间、`__lvwu.walk(['lakeside', 'deck', 'living'])` 走一趟并列出最慢的几帧、`__lvwu.look('deck')` 换机位、`__lvwu.sheet(['stairs', 'bath'], 2)` 把几个机位拼成一张图（`src/tools.ts`）；再加 `&early` 就不等家具搬完
+- `?debug=1`：显示帧率和坐标，控制台有 `__lvwu.bench()` 测帧时间、`__lvwu.walk(['lakeside', 'deck', 'living'])` 走一趟并列出最慢的几帧、`__lvwu.look('deck')` 换机位、`__lvwu.sheet(['stairs', 'bath'], 2)` 把几个机位拼成一张图、`__lvwu.film('jetty', 'jetty-end')` 逐帧连拍一小段路（看走动时有没有抖动）（`src/tools.ts`）；再加 `&early` 就不等家具搬完
 
 ## 检查
 

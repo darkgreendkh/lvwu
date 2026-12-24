@@ -83,6 +83,22 @@ export function installTools(b: Bench): void {
       return { cpu: tell(cpu), all: tell(all), slowest: all.map((ms, i) => [i, Math.round(ms * 10) / 10, Math.round(cpu[i] * 10) / 10]).sort((x, y) => y[1] - x[1]).slice(0, 8) };
     }),
 
+    /** Pictures of one frame after another at 60 a second, on the way from one spot to another: shows what shakes or crawls while walking. `part`: which piece of the picture to keep, in shares of it. */
+    film: (from: string | View, to: string | View, n = 8, time = 20, width = 1280, part: [number, number, number, number] = [0, 0, 1, 1]): string[] => at(width, Math.round((width * 9) / 16), () => {
+      const [a, z] = [spot(from), spot(to)]; const mix = (x: number, y: number, k: number): number => x + (y - x) * k; const lead = 6;
+      b.show(a); world.clock = time; b.frame(0);
+      const flat = document.createElement('canvas'); flat.width = Math.round(canvas.width * part[2]); flat.height = Math.round(canvas.height * part[3]); const pen = flat.getContext('2d', { alpha: false })!;
+      const out: string[] = [];
+      for (let i = 0; i < n + lead; i++) {
+        const k = i / Math.max(1, n + lead - 1);
+        b.step({ id: 'film', name: '', feet: [0, 1, 2].map((c) => mix(a.feet[c], z.feet[c], k)) as [number, number, number], yaw: mix(a.yaw, z.yaw, k), pitch: mix(a.pitch ?? 0, z.pitch ?? 0, k) });
+        b.frame(1 / 60);
+        if (i < lead) continue;
+        pen.drawImage(canvas, -Math.round(canvas.width * part[0]), -Math.round(canvas.height * part[1])); out.push(flat.toDataURL('image/png'));
+      }
+      return out;
+    }),
+
     /** A repeatable picture from a named spot: same size, wind and rain at a fixed moment. */
     shot: (id: string | View, time = 0, width = 1280): string => at(width, Math.round((width * 9) / 16), () => {
       b.show(spot(id));

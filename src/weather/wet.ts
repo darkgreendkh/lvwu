@@ -2,25 +2,32 @@ import type * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
 
-/** `rings(at, t)`: slope of the water where drops have just struck, `at` in metres. */
+/** `rings(at, t, wide)`: slope of the water where drops have just struck, `at` in metres; `wide` is what one dot of the picture covers there: rings too fine for it fade.
+ *  A drop leaves a whole set of rings, one inside the other. The short waves run ahead, the longer ones follow, and the middle comes to rest first. */
 export const RINGS_GLSL = /* glsl */`
 vec3 hash3(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
-vec2 ringLayer(vec2 at, float t, float cell, float every) {
+vec2 ringLayer(vec2 at, float t, float cell, float every, float wide) {
   vec2 id = floor(at / cell); vec2 sum = vec2(0.0);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 c = id + vec2(i, j);
     vec3 h = hash3(c);
     float beat = t / every + h.z; float age = fract(beat);
-    // A new spot every time.
-    vec2 spot = (c + 0.15 + 0.7 * hash3(c + floor(beat) * 17.31).xy) * cell;
-    vec2 d = at - spot; float r = length(d);
-    float front = age * cell * 1.25;
-    float x = (r - front) / (cell * 0.075);
-    sum += d / max(r, 1e-4) * sin(x * 3.0) * exp(-x * x) * (1.0 - age) * (1.0 - age);
+    // A new spot every time, and a new size of drop.
+    vec3 drop = hash3(c + floor(beat) * 17.31);
+    vec2 d = at - (c + 0.15 + 0.7 * drop.xy) * cell; float r = length(d);
+    // The outermost ring slows down a little as it goes.
+    float front = cell * 1.12 * age * (1.25 - 0.25 * age); float behind = front - r;
+    if (behind < -0.02) continue;
+    float gap = cell * (0.075 + 0.05 * age);
+    float x = max(behind, 0.0);
+    // Rings stand closer together toward the front.
+    float turn = 6.2832 * x / (gap * (1.0 + 0.55 * x / front));
+    float size = smoothstep(-0.02, gap * 0.4, behind) * exp(-2.1 * x / front) * smoothstep(0.0, 0.03, r) * (1.0 - age) * smoothstep(0.0, 0.06, age) * (0.45 + 0.55 * drop.z);
+    sum += d / max(r, 1e-4) * sin(turn) * size;
   }
-  return sum;
+  return sum * (1.0 - smoothstep(0.025, 0.08, wide / cell));
 }
-vec2 rings(vec2 at, float t) { return ringLayer(at, t, 0.24, 0.9) + ringLayer(at + 7.7, t * 1.13, 0.37, 1.2) * 0.8; }`;
+vec2 rings(vec2 at, float t, float wide) { return ringLayer(at, t, 0.52, 1.9, wide) + ringLayer(at.yx + 7.7, t, 0.37, 1.45, wide).yx * 0.8; }`;
 
 const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
@@ -58,8 +65,9 @@ export function wetSurface(fragment: string, at: string, pools = true): string {
         roughnessFactor = mix(roughnessFactor, 0.05, puddle);
         normal = normalize(mix(normal, plain, max(soaked * 0.45, puddle)));
         float near = 1.0 - smoothstep(5.0, 13.0, length(vViewPosition));
+        float wide = max(length(dFdx(${at}.xz)), length(dFdy(${at}.xz)));
         if (puddle * near * rainfall > 0.01) {
-          vec2 ring = rings(${at}.xz, clock) * 0.16 * puddle * near * rainfall;
+          vec2 ring = rings(${at}.xz * 1.6, clock, 1.6 * wide) * 0.13 * puddle * near * rainfall;
           normal = normalize(normal + (viewMatrix * vec4(ring.x, 0.0, ring.y, 0.0)).xyz);
         }
       }`);

@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { Interactable } from '../interact/Interactable';
 import { expandHouse } from '../layout/house';
+import { snowDepth } from '../outdoors/terrain';
+import { roams } from '../render/surfaces';
 import { BONES, CatBody, REST_HEAD, bindSkin } from './CatBody';
 import { CatMind } from './CatMind';
+import { footing, isOut, onBoards } from './CatWalk';
 import type { RoomId } from './rooms';
 import { hitbox } from './hitbox';
 
@@ -10,19 +13,19 @@ const SHELLS = 16;
 /** Length of its coat, metres. */
 const COAT = 0.0085;
 const PETTED = 9;
-/** Its feet stand this much above the floor's plan height. */
-const FLOOR = 0.302;
+/** How thick snow lies on boards (blender/snow.py), and what share of any snow a paw goes down. */
+export const BOARD_SNOW = 0.07; const SINKS = 0.3;
 /** The middles of its eyes at rest and how big they are (`head` in blender/extras.py). */
 const EYES = [1, -1].map((s) => REST_HEAD.clone().add(new THREE.Vector3(0.0168 * s, -0.0797 * 0.0240 + 0.9968 * 0.0035, -0.9968 * 0.0240 - 0.0797 * 0.0035).multiplyScalar(1.06)));
 const EYE = 0.0118 * 1.06 * 1.03;
 
-export interface CatSpot { at: [number, number, number]; turn: number; awake: boolean; room: RoomId; /** Whether it keeps to the hearth. */ cosy: boolean }
+export interface CatSpot { at: [number, number, number]; turn: number; awake: boolean; room: RoomId; /** 0..1: how gladly it goes out. */ outing: number; /** Whether it keeps to the hearth. */ cosy: boolean }
 
-/** At night it sleeps, by the fire when that burns, else on the bench at the foot of the bed. By day it is up and about in the hall. */
-export function catSpot(o: { fire: boolean; night: boolean; fall: boolean }): CatSpot {
-  const cosy = o.fire || o.fall;
-  if (o.night) return cosy ? { at: [-4.62, 0.325, 0.98], turn: -0.68, awake: false, room: 'hall', cosy } : { at: [-3.62, 3.76, -2.3], turn: -1.7, awake: false, room: 'bed', cosy };
-  return { at: [-1.55, FLOOR, 3.0], turn: Math.PI - 0.25, awake: true, room: 'hall', cosy };
+/** At night it sleeps, by the fire when that burns, else on the bench at the foot of the bed. By day it is up and about, in the hall and out of doors. */
+export function catSpot(o: { fire: boolean; night: boolean; fall: boolean; snow: boolean }): CatSpot {
+  const cosy = o.fire || o.fall; const outing = o.night || o.fall ? 0 : o.snow ? 0.5 : 1;
+  if (o.night) return cosy ? { at: [-4.62, 0.325, 0.98], turn: -0.68, awake: false, room: 'hall', cosy, outing } : { at: [-3.62, 3.76, -2.3], turn: -1.7, awake: false, room: 'bed', cosy, outing };
+  return { at: [-1.55, 0.302, 3.0], turn: Math.PI - 0.25, awake: true, room: 'hall', cosy, outing };
 }
 
 /** The house cat, a ginger tabby. At night it sleeps; by day it goes where it likes. Stroked, it purrs. */
@@ -31,7 +34,12 @@ export class Cat implements Interactable {
   readonly object = hitbox([0.40, 0.36, 0.50], { x: 0, y: 0.17, z: -0.02 });
   readonly materials: THREE.MeshStandardMaterial[] = [];
   readonly mind = new CatMind();
-  spot: CatSpot = catSpot({ fire: false, night: false, fall: false });
+  spot: CatSpot = catSpot({ fire: false, night: false, fall: false, snow: false });
+  /** Snow lies out there. */
+  snow = false;
+  /** Whether there is a sun to throw shadows. */
+  sunny = true;
+  private readonly air = { out: { value: 0 }, open: { value: 1 } };
   private readonly u = { breath: { value: 0 }, coat: { value: COAT } };
   private readonly furs: THREE.InstancedBufferGeometry[] = [];
   private readonly coats: THREE.Mesh[] = [];
@@ -49,6 +57,9 @@ export class Cat implements Interactable {
   private blink = 0; private blinkAt = 3;
   /** Told when it is stroked: `awake` cats may answer. */
   onPet?: (awake: boolean) => void;
+  /** A forepaw comes down in the snow. */
+  onPaw?: (at: THREE.Vector3, yaw: number) => void;
+  private readonly lifted = [false, false];
 
   constructor(asleep: THREE.Object3D, awake: THREE.Object3D) {
     let plain: THREE.MeshStandardMaterial | null = null;
@@ -57,7 +68,7 @@ export class Cat implements Interactable {
       node.traverse((o) => { if ((o as THREE.Mesh).isMesh) parts.push(o as THREE.Mesh); });
       for (const p of parts) {
         const m = p.material as THREE.MeshStandardMaterial;
-        if (!this.materials.includes(m)) this.materials.push(m);
+        if (!this.materials.includes(m)) { this.materials.push(m); if (pose === 'awake') roams(m, this.air); }
         if (m.name !== 'fur') { (pose === 'awake' ? this.face : this.poses.asleep).add(p); p.position.set(0, 0, 0); p.castShadow = false; continue; }
         plain = m; this.poses[pose].add(this.grow(p.geometry, m, pose === 'awake'));
       }
@@ -120,7 +131,7 @@ export class Cat implements Interactable {
   settle(spot: CatSpot): void {
     this.spot = spot; this.stroked = 0;
     this.poses.asleep.visible = !spot.awake; this.poses.awake.visible = spot.awake;
-    if (spot.awake) { this.mind.settle(spot.cosy); this.hold(); } else { this.group.position.set(...spot.at); this.group.rotation.y = spot.turn; }
+    if (spot.awake) { this.mind.settle(spot.cosy, spot.outing); this.hold(); } else { this.group.position.set(...spot.at); this.group.rotation.set(0, spot.turn, 0); }
   }
 
   prompt(): string { return '摸摸猫'; }
@@ -128,28 +139,61 @@ export class Cat implements Interactable {
   /** 0..1: how loudly it purrs. */
   get purr(): number { return Math.min(1, this.stroked / 2); }
 
-  /** Puts skin, face and shade where its mind has got to. */
-  private hold(): void {
-    const { mind, body, group } = this; body.solve(mind.pose, mind.motion);
-    this.bones.forEach((b, i) => { b.matrix.copy(body.bones[i]); b.matrixWorldNeedsUpdate = true; }); this.face.matrix.copy(body.bones[4]); this.face.matrixWorldNeedsUpdate = true;
-    const { x, y: z } = mind.at; const rug = this.rugs.reduce((m, r) => Math.max(m, r.base[1] - 0.3 < 0.1 ? Math.min(1, Math.max(0, Math.min(r.size[0] / 2 - Math.abs(x - r.base[0]), r.size[2] / 2 - Math.abs(z - r.base[2])) / 0.12 + 0.5)) * r.size[1] : 0), 0);
-    group.position.set(x, FLOOR + rug, z); group.rotation.y = mind.yaw;
-    this.shade.material.uniforms.low.value = THREE.MathUtils.clamp((0.205 - mind.pose.hipY) / 0.12, 0, 1);
+  /** Where its paws come to stand: on the floor, or a little way down in the snow. */
+  private level(x: number, z: number): number {
+    if (!this.snow || !isOut(z)) return footing(x, z);
+    return footing(x, z) + (onBoards(x, z) ? BOARD_SNOW * THREE.MathUtils.smoothstep(z, 4.0, 4.2) : snowDepth(x, z)) * (1 - SINKS);
   }
 
-  /** Returns whether the sun's shadows have changed: on the move it throws none, they would lag behind. */
+  /** Lays it along the ground: up a step the breast goes first, and every paw finds its own footing. Across an edge it crouches, or its legs would be too short. */
+  private stand(): void {
+    const { mind, group, body } = this; const { x, y: z } = mind.at; const { under } = mind.motion; const [fx, fz] = [-Math.sin(mind.yaw), -Math.cos(mind.yaw)];
+    const about = (ahead: number): number => [-0.09, -0.045, 0, 0.045, 0.09].reduce((s, d) => s + this.level(x + fx * (ahead + d), z + fz * (ahead + d)), 0) / 5;
+    const fore = about(0.095); const hind = about(-0.105); const pitch = THREE.MathUtils.clamp(Math.atan2(fore - hind, 0.2), -0.5, 0.5); const y = (fore + hind) / 2 - Math.abs(fore - hind) * 0.4;
+    group.position.set(x, y, z); group.rotation.set(pitch, mind.yaw, 0, 'YXZ');
+    const [sin, cos] = [Math.sin(pitch), Math.cos(pitch)];
+    body.feet.forEach((f, k) => { const back = f.z * cos; under[k] = THREE.MathUtils.clamp((this.level(x - fz * f.x - fx * back, z + fx * f.x - fz * back) - y + f.z * sin) / cos, -0.09, 0.09); });
+  }
+
+  /** Puts skin, face and shade where its mind has got to. */
+  private hold(): void {
+    const { mind, body, group, air, shade } = this; const { x, y: z } = mind.at; const near = z > 3.4;
+    if (near) this.stand(); else {
+      const rug = this.rugs.reduce((m, r) => Math.max(m, r.base[1] - 0.3 < 0.1 ? Math.min(1, Math.max(0, Math.min(r.size[0] / 2 - Math.abs(x - r.base[0]), r.size[2] / 2 - Math.abs(z - r.base[2])) / 0.12 + 0.5)) * r.size[1] : 0), 0);
+      group.position.set(x, footing(x, z) + rug, z); group.rotation.set(0, mind.yaw, 0, 'YXZ'); mind.motion.under.fill(0);
+    }
+    body.solve(mind.pose, mind.motion);
+    this.bones.forEach((b, i) => { b.matrix.copy(body.bones[i]); b.matrixWorldNeedsUpdate = true; }); this.face.matrix.copy(body.bones[4]); this.face.matrixWorldNeedsUpdate = true;
+    shade.material.uniforms.low.value = THREE.MathUtils.clamp((0.205 - mind.pose.hipY) / 0.12, 0, 1);
+    // Over the snow, which its paws sink into.
+    shade.position.y = this.snow && z > 4 ? 0.07 * SINKS + 0.004 : 0.003;
+    air.out.value = THREE.MathUtils.smoothstep(z, 3.45, 4.5); air.open.value = 0.42 + 0.44 * THREE.MathUtils.smoothstep(z, 4, 8);
+    if (this.snow && z > 4) this.tread();
+  }
+
+  private tread(): void {
+    const { body, mind, group, lifted } = this;
+    [0, 2].forEach((k, i) => {
+      const up = body.feet[k].y - mind.motion.under[k] > 0.018;
+      if (lifted[i] && !up && mind.at.y > 4.25 && mind.motion.going > 0.3) { group.updateMatrixWorld(); const p = body.feet[k].clone().applyMatrix4(group.matrixWorld); p.y = this.level(p.x, p.z) + 0.07 * SINKS; this.onPaw?.(p, mind.yaw); }
+      lifted[i] = up;
+    });
+  }
+
+  /** Returns whether the sun's shadows have changed: on the move it throws them only in the sun and close by, since each step then costs a new picture of them. */
   update(dt: number, eye: THREE.Vector3, inSight: boolean): boolean {
     this.time += dt; this.stroked = Math.max(0, this.stroked - dt);
-    const { mind, spot } = this; const near = eye.y > 0.3 && eye.y < 3.1;
-    if (spot.awake) mind.update(dt, near ? { x: eye.x, z: eye.z, up: eye.y - FLOOR } : null);
-    let changed = false; const throws = !spot.awake || mind.settled;
-    for (const c of this.coats) if (c.castShadow !== throws) { c.castShadow = throws; changed = spot.awake; }
+    const { mind, spot } = this; const up = eye.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
+    if (spot.awake) mind.update(dt, near ? { x: eye.x, z: eye.z, up } : null);
     const far = eye.distanceTo(this.group.position);
-    this.group.visible = inSight && far < 16;
+    let changed = false; const goes = spot.awake && !mind.settled; const throws = !goes || mind.out && this.sunny && far < 11;
+    for (const c of this.coats) if (c.castShadow !== throws) { c.castShadow = throws; changed = spot.awake; }
+    if (goes && throws) changed = true;
+    const { out } = mind; this.group.visible = spot.awake && out ? far < 45 : inSight && far < 16;
     if (spot.awake) { if (this.group.visible) this.hold(); else { this.group.position.x = mind.at.x; this.group.position.z = mind.at.y; } }
     if (!this.group.visible) return changed;
     // From across the room its hairs are finer than a dot.
-    const skins = far > 7 ? 4 : far > 3.2 ? 9 : SHELLS;
+    const skins = far > 18 ? 2 : far > 7 ? 4 : far > 3.2 ? 9 : SHELLS;
     for (const f of this.furs) f.instanceCount = skins;
     // Skins farther apart must still reach the ends of the hairs.
     this.u.coat.value = COAT * (SHELLS - 1) / Math.max(1, skins - 1) * (skins === SHELLS ? 1 : 0.92);

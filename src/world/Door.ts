@@ -20,6 +20,8 @@ export class Door implements Interactable {
   private readonly barrier: DoorShut;
   private readonly leaves: Leaf[] = [];
   readonly threshold: THREE.Vector3;
+  /** Whether somebody else stands in the doorway. */
+  heed?: () => boolean;
   /** Hook for sound: setting off open or shut, and falling shut. */
   onMove?: (what: 'open' | 'close' | 'latch', door: Door) => void;
 
@@ -109,7 +111,7 @@ export class Door implements Interactable {
   }
 
   update(dt: number, feet: THREE.Vector3): void {
-    const occupied = inDoorClearance(feet, this.threshold, this.spec.height);
+    const occupied = inDoorClearance(feet, this.threshold, this.spec.height) || (this.heed?.() ?? false);
     const was = this.toggle.t;
     this.toggle.update(dt);
     this.barrier.bounce(this.toggle, occupied);

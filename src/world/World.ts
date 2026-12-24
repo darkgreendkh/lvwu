@@ -25,7 +25,7 @@ import { compileAll } from '../render/twins';
 import { buildMirror } from '../render/mirror';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { EYES_AT, PANE } from '../render/surfaces';
+import { EYES_AT, PANE, SKY_LIGHT } from '../render/surfaces';
 import { KEEP, SCENES, lamplit, type SceneSpec } from '../scenes';
 import { QUALITY, type Quality } from '../settings';
 import { Flakes } from '../weather/Flakes';
@@ -86,6 +86,7 @@ export class World {
   private blinds: Blinds | null = null;
   /** Null with the whitebox. */
   household: Household | null = null;
+  private get slider(): Door { return this.doors.find((d) => d.id === 'slider')!; }
   /** How far the curtains were drawn when their rooms were last dimmed. */
   private dimmed = '';
   private mixer: GlowMixer | null = null;
@@ -270,6 +271,7 @@ export class World {
     this.setQuality(this.quality);
     this.survey([models.room, models.suite, ...this.items.values()]);
     this.household = household;
+    this.slider.heed = () => household.cat.spot.awake && household.cat.mind.between;
     this.scene.add(household.group);
     this.interactables.push(...household.interactables);
     // Once more: the season may have changed while things were being put in place.
@@ -394,6 +396,7 @@ export class World {
     const materials = [sky, this.assets!.blank].map((envMap) => new THREE.MeshStandardMaterial({ envMap }));
     for (const m of materials) { const speck = new THREE.Mesh(shape, m); speck.position.z = -1; scene.add(speck); }
     renderer.setRenderTarget(target); renderer.render(scene, new THREE.PerspectiveCamera()); renderer.setRenderTarget(null);
+    SKY_LIGHT.value = (renderer.properties.get(materials[0]) as { envMap: THREE.Texture }).envMap;
     target.dispose(); shape.dispose(); for (const m of materials) m.dispose();
   }
 
@@ -550,7 +553,7 @@ export class World {
     if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet, this.doorShut) : { ground: true, first: true, roof: true };
-    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, outside: !camera || !this.lakeHidden(feet) }) ?? false;
+    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, wayOut: this.slider.isOpen && this.slider.openness > 0.6, outside: !camera || !this.lakeHidden(feet) }) ?? false;
     if (this.household) { this.dim(); for (const r of this.household.changed) if (!changed.includes(r)) changed.push(r); }
     this.paintLamps();
     if (this.blinds) {

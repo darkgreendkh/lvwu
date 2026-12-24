@@ -1,41 +1,88 @@
-import { INNER, expandHouse, furnitureSolids } from '../layout/house';
+import { GROUNDS, JETTY, groundHeight, shoreDistance } from '../layout/grounds';
+import { INNER, OUTDOOR_LIGHTS, expandHouse, furnitureSolids } from '../layout/house';
+import { ROCK_RADIUS, undergrowth } from '../layout/undergrowth';
 
 export type Spot = readonly [x: number, z: number];
 const CELL = 0.1;
 /** How wide a berth the middle of the cat gives to things. */
 export const BERTH = 0.17;
-const FLOOR = 0.3;
-/** Small things on the floor that the plan of the house does not know (blender/things.py): boots and umbrella by the door, the log basket and tools by the hearth. And the seat under the stairs. */
-const CLUTTER: [x0: number, z0: number, x1: number, z1: number][] = [[-2.6, -4.7, 1.5, -4.05], [-6, -1.35, -5.0, 2.1], [4.2, -4.7, 7.2, -0.35], [5.9, 0.6, 7.2, 3.6]];
+const FLOOR = 0.302;
+/** All it knows: the hall, the deck, the grass down to the shore and the first part of the jetty. */
+const LAND = { x0: -9, x1: 10, z0: INNER.z0, z1: 18.6 };
+const [DECK, STEP] = ['deck', 'deck-step'].map((id) => { const { min, max } = GROUNDS.platforms.find((p) => p.id === id)!; return { x0: min[0], x1: max[0], z0: min[2], z1: max[2], y: max[1] }; });
+/** The sliding door: the middle of the wall it is in, and how far to either side one can pass when it is open. */
+export const DOORWAY = { z: 3.875, half: 1.1 };
+/** Whether a place lies out of doors. */
+export const isOut = (z: number): boolean => z > DOORWAY.z;
+/** How near the shore it goes. */
+const DRY = 1.1;
+/** Small things that the plan of the house does not know (blender/things.py): boots and umbrella by the door, the log basket and tools by the hearth; the seat under the stairs; lantern and slippers on the deck. */
+const CLUTTER: [x0: number, z0: number, x1: number, z1: number][] = [[-2.6, -4.7, 1.5, -4.05], [-6, -1.35, -5.0, 2.1], [4.2, -4.7, 7.2, -0.35], [5.9, 0.6, 7.2, 3.6], [1.6, 4.1, 1.85, 4.38], [-1.8, 4.18, -1.44, 4.52]];
+const between = (v: number, a: number, b: number): boolean => v > a && v < b;
+const soft = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** The floor of the hall as squares one may or may not walk on, and ways across it. */
+/** How high the ground lies under a paw: floor, boards, their step, or grass. */
+export function footing(x: number, z: number): number {
+  if (z < DECK.z0) return FLOOR + (DECK.y - FLOOR) * soft(DOORWAY.z, DECK.z0, z);
+  if (between(x, JETTY.x0, JETTY.x1) && z > JETTY.z0 - 0.03) return z > JETTY.z0 + 0.03 ? JETTY.y : groundHeight(x, z) + (JETTY.y - groundHeight(x, z)) * soft(JETTY.z0 - 0.03, JETTY.z0 + 0.03, z);
+  if (between(x, DECK.x0, DECK.x1) && z < DECK.z1 - 0.03) return DECK.y;
+  if (between(x, STEP.x0, STEP.x1) && z < STEP.z1 + 0.03) {
+    if (z < STEP.z1 - 0.03) return DECK.y + (STEP.y - DECK.y) * soft(DECK.z1 - 0.03, DECK.z1 + 0.03, z);
+    return STEP.y + (groundHeight(x, z) - STEP.y) * soft(STEP.z1 - 0.03, STEP.z1 + 0.03, z);
+  }
+  return groundHeight(x, z);
+}
+
+/** Whether that is boards, not grass. */
+export const onBoards = (x: number, z: number): boolean => [DECK, STEP, JETTY].some((b) => between(x, b.x0, b.x1) && z >= b.z0 && z <= b.z1);
+
+/** Where the cat may walk, as squares, and ways across them. */
 export class CatWalk {
-  private readonly wide = Math.floor((INNER.x1 - INNER.x0) / CELL); private readonly deep = Math.floor((INNER.z1 - INNER.z0) / CELL);
+  private readonly wide = Math.round((LAND.x1 - LAND.x0) / CELL); private readonly deep = Math.round((LAND.z1 - LAND.z0) / CELL);
+  /** 0 free, 1 not, 2 only while the sliding door is open. */
   private readonly shut = new Uint8Array(this.wide * this.deep);
   private readonly blocks: { x: number; z: number; w: number; d: number; c: number; s: number }[] = [];
+  /** Whether the sliding door stands open. */
+  open = true;
 
   constructor() {
-    const { solids, furniture } = expandHouse();
+    const { solids, furniture } = expandHouse(); const { wide, deep, shut, blocks } = this;
     for (const o of [...solids, ...furniture.flatMap(furnitureSolids)]) {
       if (o.kind === 'slab' || o.center[1] + o.size[1] / 2 < FLOOR + 0.03 || o.center[1] - o.size[1] / 2 > FLOOR + 0.45) continue;
-      this.blocks.push({ x: o.center[0], z: o.center[2], w: o.size[0] / 2, d: o.size[2] / 2, c: Math.cos(o.rotY), s: Math.sin(o.rotY) });
+      blocks.push({ x: o.center[0], z: o.center[2], w: o.size[0] / 2, d: o.size[2] / 2, c: Math.cos(o.rotY), s: Math.sin(o.rotY) });
     }
-    for (const [x0, z0, x1, z1] of CLUTTER) this.blocks.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: (x1 - x0) / 2, d: (z1 - z0) / 2, c: 1, s: 0 });
-    for (let j = 0; j < this.deep; j++) for (let i = 0; i < this.wide; i++) { const [x, z] = this.middle(i, j); this.shut[j * this.wide + i] = this.room(x, z) < BERTH ? 1 : 0; }
+    const box = (x: number, z: number, w: number, d = w): void => { blocks.push({ x, z, w, d, c: 1, s: 0 }); };
+    for (const [x0, z0, x1, z1] of CLUTTER) box((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2);
+    for (const s of [-1, 1]) box(s * (DOORWAY.half + 0.12), DOORWAY.z, 0.12, 0.13);
+    for (const f of OUTDOOR_LIGHTS.flatMap((g) => g.fixtures) as unknown as { type: string; at: Spot }[]) if (f.type === 'post') box(f.at[0], f.at[1], 0.06);
+    for (const p of undergrowth()) if (p.kind.startsWith('rock') && between(p.x, LAND.x0, LAND.x1) && between(p.z, DECK.z1, LAND.z1)) box(p.x, p.z, p.scale * ROCK_RADIUS);
+
+    // How far down the grass goes: the shore runs across, so one look for each row will do.
+    const shore = Array.from({ length: wide }, (_, i) => { let [a, b] = [10, LAND.z1]; const [x] = this.middle(i, 0); for (let k = 0; k < 7; k++) { const z = (a + b) / 2; if (shoreDistance(x, z) > DRY) a = z; else b = z; } return a; });
+    for (let j = 0; j < deep; j++) for (let i = 0; i < wide; i++) { const [x, z] = this.middle(i, j); shut[j * wide + i] = this.lies(x, z, shore[i]); }
+    for (const b of blocks) {
+      const r = Math.hypot(b.w, b.d) + BERTH + CELL; const [i0, i1] = [b.x - r, b.x + r].map((x) => Math.floor((x - LAND.x0) / CELL)); const [j0, j1] = [b.z - r, b.z + r].map((z) => Math.floor((z - LAND.z0) / CELL));
+      for (let j = Math.max(0, j0); j <= Math.min(deep - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(wide - 1, i1); i++) if (away(b, ...this.middle(i, j)) < BERTH) shut[j * wide + i] = 1;
+    }
   }
 
-  private middle(i: number, j: number): Spot { return [INNER.x0 + (i + 0.5) * CELL, INNER.z0 + (j + 0.5) * CELL]; }
-  private cell([x, z]: Spot): number { const i = Math.min(this.wide - 1, Math.max(0, Math.floor((x - INNER.x0) / CELL))); const j = Math.min(this.deep - 1, Math.max(0, Math.floor((z - INNER.z0) / CELL))); return j * this.wide + i; }
-  /** Metres from a place to the nearest thing in the way. */
-  room(x: number, z: number): number {
-    let least = Math.min(x - INNER.x0, INNER.x1 - x, z - INNER.z0, INNER.z1 - z);
-    for (const b of this.blocks) {
-      const dx = x - b.x; const dz = z - b.z; const ox = Math.abs(dx * b.c - dz * b.s) - b.w; const oz = Math.abs(dx * b.s + dz * b.c) - b.d;
-      least = Math.min(least, ox > 0 && oz > 0 ? Math.hypot(ox, oz) : Math.max(ox, oz));
-    }
-    return least;
+  /** Whether there is ground to walk on, things on it left aside. Off the deck only by its step, onto the jetty only from the path. */
+  private lies(x: number, z: number, shore: number): 0 | 1 | 2 {
+    const well = BERTH + 0.03;
+    if (z < DECK.z0) return between(x, INNER.x0 + BERTH, INNER.x1 - BERTH) && between(z, INNER.z0 + BERTH, INNER.z1) ? 0 : z > INNER.z1 && Math.abs(x) < DOORWAY.half ? 2 : 1;
+    if (between(x, DECK.x0 - well, DECK.x1 + well) && z < DECK.z1) return between(x, DECK.x0 + well, DECK.x1 - well) && (z < DECK.z1 - well || between(x, STEP.x0 + well, STEP.x1 - well)) ? 0 : 1;
+    if (between(x, STEP.x0 - well, STEP.x1 + well) && z < STEP.z1) return between(x, STEP.x0 + well, STEP.x1 - well) ? 0 : 1;
+    if (z < DECK.z1 + well && between(x, DECK.x0 - well, DECK.x1 + well)) return 1;
+    if (between(x, JETTY.x0 - well, JETTY.x1 + well) && z > JETTY.z0) return between(x, JETTY.x0 + well, JETTY.x1 - well) ? 0 : 1;
+    return z > DECK.z0 + 0.3 && z < shore ? 0 : 1;
   }
-  free(p: Spot): boolean { return p[0] > INNER.x0 && p[0] < INNER.x1 && p[1] > INNER.z0 && p[1] < INNER.z1 && !this.shut[this.cell(p)]; }
+
+  private middle(i: number, j: number): Spot { return [LAND.x0 + (i + 0.5) * CELL, LAND.z0 + (j + 0.5) * CELL]; }
+  private cell([x, z]: Spot): number { const i = Math.min(this.wide - 1, Math.max(0, Math.floor((x - LAND.x0) / CELL))); const j = Math.min(this.deep - 1, Math.max(0, Math.floor((z - LAND.z0) / CELL))); return j * this.wide + i; }
+  /** Metres from a place to the nearest thing in the way. */
+  room(x: number, z: number): number { return this.blocks.reduce((m, b) => Math.min(m, away(b, x, z)), 9); }
+  private passes(k: number): boolean { return this.shut[k] === 0 || this.shut[k] === 2 && this.open; }
+  free(p: Spot): boolean { return between(p[0], LAND.x0, LAND.x1) && between(p[1], LAND.z0, LAND.z1) && this.passes(this.cell(p)); }
   /** Whether one can go there in a straight line. */
   clear(a: Spot, b: Spot): boolean {
     const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05);
@@ -46,14 +93,15 @@ export class CatWalk {
   nearest(p: Spot): Spot {
     if (this.free(p)) return p;
     let best: Spot = p; let far = Infinity;
-    for (let k = 0; k < this.shut.length; k++) if (!this.shut[k]) { const q = this.middle(k % this.wide, Math.floor(k / this.wide)); const f = Math.hypot(q[0] - p[0], q[1] - p[1]); if (f < far) { far = f; best = q; } }
+    for (let k = 0; k < this.shut.length; k++) if (this.passes(k)) { const q = this.middle(k % this.wide, Math.floor(k / this.wide)); const f = Math.hypot(q[0] - p[0], q[1] - p[1]); if (f < far) { far = f; best = q; } }
     return best;
   }
 
   /** The way from `a` to `b`, corner by corner; null if there is none. */
   way(a: Spot, b: Spot): Spot[] | null {
-    const from = this.nearest(a); const to = this.nearest(b); const start = this.cell(from); const end = this.cell(to); const { wide, deep, shut } = this;
-    const cost = new Float32Array(wide * deep).fill(Infinity); const back = new Int32Array(wide * deep).fill(-1); const heap: [number, number][] = [[0, start]]; cost[start] = 0;
+    if (!this.open && isOut(a[1]) !== isOut(b[1])) return null;
+    const from = this.nearest(a); const to = this.nearest(b); const start = this.cell(from); const end = this.cell(to); const { wide, deep } = this;
+    const cost = new Float64Array(wide * deep).fill(Infinity); const back = new Int32Array(wide * deep).fill(-1); const heap: [number, number][] = [[0, start]]; cost[start] = 0;
     const guess = (k: number): number => Math.hypot(k % wide - end % wide, Math.floor(k / wide) - Math.floor(end / wide));
     const push = (e: [number, number]): void => { heap.push(e); for (let i = heap.length - 1; i > 0;) { const up = (i - 1) >> 1; if (heap[up][0] <= heap[i][0]) break; [heap[up], heap[i]] = [heap[i], heap[up]]; i = up; } };
     const pop = (): [number, number] => { const top = heap[0]; const last = heap.pop()!; if (heap.length) { heap[0] = last; for (let i = 0; ;) { let low = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[low][0]) low = c; if (low === i) break; [heap[low], heap[i]] = [heap[i], heap[low]]; i = low; } } return top; };
@@ -62,7 +110,7 @@ export class CatWalk {
       const i = k % wide; const j = Math.floor(k / wide);
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         const x = i + di; const y = j + dj; if (!di && !dj || x < 0 || y < 0 || x >= wide || y >= deep) continue;
-        const q = y * wide + x; if (shut[q] || shut[j * wide + x] || shut[y * wide + i]) continue;
+        const q = y * wide + x; if (!this.passes(q) || !this.passes(j * wide + x) || !this.passes(y * wide + i)) continue;
         const c = cost[k] + Math.hypot(di, dj); if (c < cost[q] - 1e-6) { cost[q] = c; back[q] = k; push([c + guess(q), q]); }
       }
     }
@@ -74,4 +122,10 @@ export class CatWalk {
     for (let i = 0; i < cells.length - 1;) { let j = cells.length - 1; while (j > i + 1 && !this.clear(cells[i], cells[j])) j--; out.push(cells[j]); i = j; }
     return out;
   }
+}
+
+/** Metres from a place to the side of a box; less than nothing inside it. */
+function away(b: { x: number; z: number; w: number; d: number; c: number; s: number }, x: number, z: number): number {
+  const dx = x - b.x; const dz = z - b.z; const ox = Math.abs(dx * b.c - dz * b.s) - b.w; const oz = Math.abs(dx * b.s + dz * b.c) - b.d;
+  return ox > 0 && oz > 0 ? Math.hypot(ox, oz) : Math.max(ox, oz);
 }

@@ -12,8 +12,10 @@ export class Footprints {
   /** Where the light comes from, over the ground: x, z. */
   readonly sunward = new THREE.Vector2(0, 1);
 
-  constructor() {
-    const g = new THREE.PlaneGeometry(0.15, 0.33, 1, 1).rotateX(-Math.PI / 2);
+  /** `paws`: a cat's, in place of boots. */
+  constructor(paws = false) {
+    const [wide, long] = paws ? [0.056, 0.062] : [0.15, 0.33];
+    const g = new THREE.PlaneGeometry(wide, long, 1, 1).rotateX(-Math.PI / 2);
     g.setAttribute('made', this.made = new THREE.InstancedBufferAttribute(new Float32Array(MOST).fill(-1e6), 1));
     this.mesh = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({
       side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
@@ -36,20 +38,27 @@ export class Footprints {
           float k = clamp(0.5 + 0.5 * (heel - ball) / 0.045, 0.0, 1.0);
           return mix(heel, ball, k) - 0.045 * k * (1.0 - k);
         }
+        // The same for a paw: one pad and four toes.
+        float paw(vec2 p) {
+          float d = (length((p - vec2(0.0, 0.006)) / vec2(0.0105, 0.0085)) - 1.0) * 0.0085;
+          for (int i = 0; i < 4; i++) { float s = float(i) - 1.5; d = min(d, length(p - vec2(s * 0.0072, -0.0105 + abs(s) * abs(s) * 0.0028)) - 0.0042); }
+          return d;
+        }
         // Height of the snow, 0 down in the print, 1 as it lay, a little more where it was pushed up and crumbled.
         float lie(vec2 p) {
+          ${paws ? 'float pad = paw(p) + (grain(p * 420.0 + vSelf * 7.0) - 0.5) * 0.0035; return smoothstep(-0.004, 0.0025, pad) + 0.10 * smoothstep(0.0, 0.002, pad) * (1.0 - smoothstep(0.002, 0.007, pad));' : ''}
           float d = boot(p) + (grain(p * 95.0 + vSelf * 7.0) - 0.5) * 0.011 + (grain(p * 260.0 + vSelf) - 0.5) * 0.005;
           float up = smoothstep(0.0, 0.007, d) * (1.0 - smoothstep(0.007, 0.024, d));
           float bars = smoothstep(0.35, 0.65, abs(fract(p.y * 42.0) - 0.5) * 2.0) * (1.0 - smoothstep(-0.012, -0.004, d));
           return smoothstep(-0.011, 0.004, d) + 0.16 * up + 0.10 * bars;
         }
         void main() {
-          float here = lie(vAt); vec2 s = vLight * 0.007;
+          float here = lie(vAt); vec2 s = vLight * ${paws ? '0.0025' : '0.007'};
           // Its near wall keeps the light off the floor, the far one catches it.
-          float slope = lie(vAt - s) - lie(vAt + s); float wall = clamp(lie(vAt + vLight * 0.016) - here, 0.0, 1.0);
+          float slope = lie(vAt - s) - lie(vAt + s); float wall = clamp(lie(vAt + vLight * ${paws ? '0.005' : '0.016'}) - here, 0.0, 1.0);
           float deep = 1.0 - clamp(here, 0.0, 1.0);
           vec3 c = mix(vec3(1.0), vec3(0.80, 0.835, 0.885), deep) * (1.0 - 0.20 * wall) * (1.0 + clamp(slope, -0.5, 0.6) * 0.22);
-          float edge = smoothstep(0.075, 0.06, abs(vAt.x)) * smoothstep(0.17, 0.15, abs(vAt.y));
+          float edge = smoothstep(${(wide / 2).toFixed(4)}, ${(wide * 0.4).toFixed(4)}, abs(vAt.x)) * smoothstep(${(long / 2).toFixed(4)}, ${(long * 0.45).toFixed(4)}, abs(vAt.y));
           gl_FragColor = vec4(mix(vec3(1.0), c, vFresh * edge), 1.0);
         }`,
     }), MOST);
@@ -61,11 +70,16 @@ export class Footprints {
   /** A foot comes down at `p`, the walker going toward `yaw`. `slope`: height of the ground around. */
   press(p: THREE.Vector3Like, yaw: number, height: (x: number, z: number) => number): void {
     this.side = -this.side;
-    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)]; const [x, z] = [p.x + Math.cos(yaw) * 0.095 * this.side, p.z - Math.sin(yaw) * 0.095 * this.side];
+    this.lay(p.x + Math.cos(yaw) * 0.095 * this.side, p.y + 0.028, p.z - Math.sin(yaw) * 0.095 * this.side, yaw, height);
+  }
+
+  /** One print, just there. */
+  lay(x: number, y: number, z: number, yaw: number, height: (x: number, z: number) => number): void {
+    const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
     const rise = (height(x + fx * 0.15, z + fz * 0.15) - height(x - fx * 0.15, z - fz * 0.15)) / 0.3; const tilt = (height(x + fz * 0.1, z - fx * 0.1) - height(x - fz * 0.1, z + fx * 0.1)) / 0.2;
     const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.atan(rise), yaw - this.side * 0.1, Math.atan(-tilt), 'YXZ'));
     if (this.side < 0) m.scale(new THREE.Vector3(-1, 1, 1));
-    m.setPosition(x, p.y + 0.028, z);
+    m.setPosition(x, y, z);
     this.mesh.setMatrixAt(this.next, m); this.mesh.instanceMatrix.needsUpdate = true;
     this.made.setX(this.next, ++this.count.value); this.made.needsUpdate = true;
     this.next = (this.next + 1) % MOST;

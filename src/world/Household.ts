@@ -10,7 +10,8 @@ import type { Assets, Reflections } from '../render/assets';
 import type { SceneSpec } from '../scenes';
 import { Boat } from './Boat';
 import { Book } from './Book';
-import { Cat, catSpot } from './Cat';
+import { BOARD_SNOW, Cat, catSpot } from './Cat';
+import { onBoards } from './CatWalk';
 import { CURTAINS, Curtain } from './Curtains';
 import { Footprints } from './Footprints';
 import { Kettle } from './Kettle';
@@ -22,16 +23,13 @@ import type { RoomId } from './rooms';
 
 /** Top of the chimney. */
 const FLUE = new THREE.Vector3(-5.5, 8.98, 0.3);
-/** How thick snow lies on boards (blender/snow.py). */
-const SNOW_DEEP = 0.07;
-
 /** What the lamps throw straight onto a drawn curtain; the reflections it is lit by hardly see so small a thing as a lamp. */
 const BY_LAMPS = new THREE.Color(0.075, 0.054, 0.03);
 
 /** The snow one walks on out there. */
 const snowHeight = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
 
-export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** Whether the lake may be in sight. */ outside: boolean }
+export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
 
 /** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
 export class Household {
@@ -44,6 +42,7 @@ export class Household {
   readonly boat: Boat;
   readonly wildlife: Wildlife;
   readonly prints = new Footprints();
+  readonly paws = new Footprints(true);
   /** The one that is being read, if any. */
   readonly books = [new Book(NOTES), new Book(FIELD_NOTES)];
   private readonly smoke = new Steam({ count: 30, up: 5.2, size: [0.13, 1.15], seconds: 11, lean: [2.3, 0.9], thick: 0.45, color: new THREE.Color() });
@@ -77,8 +76,9 @@ export class Household {
     this.kettle.onPour = () => this.play('pour', cup.at, 1);
     this.radio = new Radio(shelf.at, shelf.turn);
     this.cat = new Cat(extras['cat-asleep'], extras['cat-awake']);
-    this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8); };
-    this.cat.mind.onMeow = () => this.play('meow', this.cat.group.position, 0.55);
+    this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8, this.cat.mind.out); };
+    this.cat.mind.onMeow = () => this.play('meow', this.cat.group.position, 0.55, this.cat.mind.out);
+    this.cat.onPaw = (at, yaw) => this.paws.lay(at.x, at.y + 0.006, at.z, yaw, onBoards(at.x, at.z) ? () => 0 : snowHeight);
     this.boat = new Boat(extras.boat, extras.oar, extras['boat-cap'], surfaces.make('wicker'));
     this.boat.onStroke = () => this.play('oar', this.boat.seat.position, 0.8);
     this.boat.onBoard = (seat) => this.onBoard?.(seat);
@@ -88,7 +88,7 @@ export class Household {
     const table = place('coffee-table', 0.14, 0.43, -0.03); const wall = place('book-wall', 0.4, 1.25, 0);
     this.reads(this.books[0], hitbox([0.42, 0.12, 0.34], table.at, table.turn + THREE.MathUtils.degToRad(24)), '翻开湖边手记');
     this.reads(this.books[1], hitbox([3.4, 1.5, 0.36], wall.at, wall.turn), '抽一本书看看');
-    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
+    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.paws.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
     this.interactables.push(...this.curtains, this.kettle, this.radio, this.cat, this.boat);
   }
 
@@ -103,9 +103,9 @@ export class Household {
   private play(cue: Cue, at: THREE.Vector3Like | undefined, gain: number, outdoors = false): void { this.sound?.play(cue, { at, gain, outdoors }); }
 
   /** Not for the pictures that rooms reflect. */
-  get passing(): THREE.Object3D[] { return [this.cat.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, ...this.books.map((b) => b.group)]; }
+  get passing(): THREE.Object3D[] { return [this.cat.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, this.paws.mesh, ...this.books.map((b) => b.group)]; }
   /** Not for the lake's mirror: too small, or indoors. */
-  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.kettle.group, this.cat.group, ...this.books.map((b) => b.group)]; }
+  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.paws.mesh, this.kettle.group, this.cat.group, ...this.books.map((b) => b.group)]; }
 
   /** What is left of the daylight in a room. */
   daylight(room: RoomId): number { return this.curtains.find((c) => c.room === room)?.lets ?? 1; }
@@ -121,14 +121,15 @@ export class Household {
     if (winter && this.boat.aboard) this.onAshore?.();
     // Laid up for the winter.
     this.boat.group.visible = !winter; this.boat.tied.visible = !winter && !this.boat.aboard;
-    this.prints.clear();
-    const az = THREE.MathUtils.degToRad(spec.sun.azimuthDeg); this.prints.sunward.set(Math.sin(az), -Math.cos(az));
+    this.prints.clear(); this.paws.clear();
+    const az = THREE.MathUtils.degToRad(spec.sun.azimuthDeg); for (const p of [this.prints, this.paws]) p.sunward.set(Math.sin(az), -Math.cos(az));
   }
 
   private settleCat(reflections: Reflections | null): void {
     const { spec, cat, assets } = this;
     if (!spec) return;
-    cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null }));
+    cat.snow = spec.snow > 0; cat.sunny = spec.sun.intensity > 0;
+    cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null, snow: cat.snow }));
     for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) {
       const kept = list.filter((m) => !cat.materials.includes(m));
       if (room === cat.spot.room) kept.push(...cat.materials);
@@ -140,7 +141,7 @@ export class Household {
   /** A step taken in the snow, there where the feet are. */
   step(feet: THREE.Vector3, yaw: number): void {
     const ground = groundHeight(feet.x, feet.z); const onGround = Math.abs(feet.y - ground) < 0.12;
-    this.prints.press({ x: feet.x, y: onGround ? snowHeight(feet.x, feet.z) : feet.y + SNOW_DEEP, z: feet.z }, yaw, onGround ? snowHeight : () => 0);
+    this.prints.press({ x: feet.x, y: onGround ? snowHeight(feet.x, feet.z) : feet.y + BOARD_SNOW, z: feet.z }, yaw, onGround ? snowHeight : () => 0);
   }
 
   /** Returns whether the sun's shadows have changed. */
@@ -156,6 +157,7 @@ export class Household {
     this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
     this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12);
     const upstairs = this.cat.spot.room !== 'hall';
+    this.cat.mind.floor.open = o.wayOut;
     if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
     this.wildlife.group.visible = o.outside;
     if (this.boat.update(dt)) moved = true;

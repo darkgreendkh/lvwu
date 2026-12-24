@@ -65,8 +65,10 @@ export interface Motion {
   look: number; nod: number; time: number;
   /** 0..1: washing its face with the right paw. */
   wash: number;
+  /** How much higher the ground is under each foot than the level it stands on; in the order of `feet`. */
+  under: [number, number, number, number];
 }
-export const STILL: Motion = { phase: 0, period: 0.6, going: 0, speed: 0, turn: 0, look: 0, nod: 0, time: 0, wash: 0 };
+export const STILL: Motion = { under: [0, 0, 0, 0], phase: 0, period: 0.6, going: 0, speed: 0, turn: 0, look: 0, nod: 0, time: 0, wash: 0 };
 
 /** Order of the feet at a walk: right hind, right fore, left hind, left fore. */
 const BEAT = { fore: [0.25, 0.75], hind: [0, 0.5] };
@@ -123,14 +125,14 @@ export class CatBody {
       const mixBeat = (a: number[], b: number[]): number => { let d = b[k] - a[k]; if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return a[k] + d * trot; };
       // Fore: shoulder blade, elbow, wrist, paw.
       const f = step(p.foreX * s, p.foreZ, mixBeat(BEAT.fore, TROT.fore), 0.030); const washes = s > 0 ? m.wash : 0;
-      const paw = new THREE.Vector3(f.x, 0.014 + f.y, f.z); let down = p.foreDown + f.air * 0.75;
+      const paw = new THREE.Vector3(f.x, 0.014 + f.y + m.under[k * 2], f.z); let down = p.foreDown + f.air * 0.75;
       if (washes) { paw.lerp(new THREE.Vector3(0.020, 0.205 + 0.016 * Math.sin(m.time * 7), -0.135), washes); down += (-0.9 - down) * washes; }
       const wrist = paw.clone().add(new THREE.Vector3(0, Math.sin(down), Math.cos(down)).multiplyScalar(0.034));
       const shoulder = this.carry(2, REST[bone].a); const lean = f.z - p.foreZ; shoulder.z += lean * 0.24; shoulder.y += 0.007 * go * (f.air ? 0.3 : 1) - Math.abs(lean) * 0.05;
       const elbow = this.joint(shoulder, wrist, REST[bone].a.distanceTo(REST[bone].b), REST[bone + 1].a.distanceTo(REST[bone + 1].b), new THREE.Vector3(0.10 * s, -0.25, 1));
       this.span(bone, shoulder, elbow, X); this.span(bone + 1, elbow, wrist, X); this.span(bone + 2, wrist, paw, X); feet[k * 2].copy(paw);
       // Hind: hip, knee, hock, toes.
-      const h = step(p.hindX * s, p.hindZ, mixBeat(BEAT.hind, TROT.hind), 0.024); const toe = new THREE.Vector3(h.x, 0.014 + h.y, h.z); const push = (p.hindZ - h.z) * go;
+      const h = step(p.hindX * s, p.hindZ, mixBeat(BEAT.hind, TROT.hind), 0.024); const toe = new THREE.Vector3(h.x, 0.014 + h.y + m.under[k * 2 + 1], h.z); const push = (p.hindZ - h.z) * go;
       // The heel lifts as the leg is left behind.
       const heel = THREE.MathUtils.clamp(p.hindUp + h.air * 0.25 - push * 2.6, 0.1, 1.75);
       const hock = toe.clone().add(new THREE.Vector3(0, Math.sin(heel), Math.cos(heel)).multiplyScalar(0.0615)); const socket = this.carry(0, REST[bone + 3].a);

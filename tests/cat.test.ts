@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BONES, CatBody, POSES, type PoseName, STILL } from '../src/world/CatBody';
 import { CatMind, HAUNTS } from '../src/world/CatMind';
-import { BERTH, CatWalk } from '../src/world/CatWalk';
+import { BERTH, CatWalk, DOORWAY, footing, isOut } from '../src/world/CatWalk';
 
 const dice = (seed: number) => (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
@@ -58,17 +58,51 @@ describe('the cat', () => {
     expect(seen).toBeGreaterThan(600);
   });
 
-  it('strolls about all day: gets everywhere, rests in between, walks through nothing', () => {
-    const mind = new CatMind(floor, dice(5)); const seen = new Set<number>(); const time: Record<string, number> = {}; let far = 0; const steps = 60 * 60 * 20;
-    for (let i = 0; i < steps; i++) {
-      const [x, z, yaw] = [mind.at.x, mind.at.y, mind.yaw]; mind.update(1 / 60, null);
-      const moved = Math.hypot(mind.at.x - x, mind.at.y - z); far += moved; expect(moved * 60).toBeLessThan(1.3); expect(Math.abs(Math.atan2(Math.sin(mind.yaw - yaw), Math.cos(mind.yaw - yaw))) * 60).toBeLessThan(3);
-      const what = mind.way.length ? 'walk' : mind.doing; time[what] = (time[what] ?? 0) + 1 / steps;
-      if (i % 6 === 0) expect(floor.room(mind.at.x, mind.at.y), `${mind.at.x.toFixed(2)}, ${mind.at.y.toFixed(2)}`).toBeGreaterThan(0.08);
+  /** Lets it live for so many minutes; `look` is told of every step. */
+  const live = (mind: CatMind, minutes: number, look: (i: number, moved: number) => void): void => {
+    for (let i = 0; i < 3600 * minutes; i++) { const [x, z] = [mind.at.x, mind.at.y]; mind.update(1 / 60, null); look(i, Math.hypot(mind.at.x - x, mind.at.y - z)); }
+  };
+
+  it('strolls about all day, indoors and out: gets everywhere, rests in between, walks through nothing', () => {
+    const mind = new CatMind(floor, dice(5)); const seen = new Set<number>(); const time: Record<string, number> = {}; let far = 0; let out = 0; let trips = 0; let was = false; let yaw = mind.yaw; const steps = 3600 * 40;
+    live(mind, 40, (i, moved) => {
+      far += moved; expect(moved * 60).toBeLessThan(1.3); expect(Math.abs(Math.atan2(Math.sin(mind.yaw - yaw), Math.cos(mind.yaw - yaw))) * 60).toBeLessThan(3); yaw = mind.yaw;
+      const what = mind.way.length ? 'walk' : mind.doing; time[what] = (time[what] ?? 0) + 1 / steps; if (mind.out) out += 1 / steps; if (mind.out !== was) { was = mind.out; trips++; }
+      if (i % 6 === 0) { const at = `${mind.at.x.toFixed(2)}, ${mind.at.y.toFixed(2)}`; expect(floor.room(mind.at.x, mind.at.y), at).toBeGreaterThan(0.08); expect(footing(mind.at.x, mind.at.y), at).toBeGreaterThan(-0.86); expect(footing(mind.at.x, mind.at.y), at).toBeLessThan(0.31); }
       HAUNTS.forEach((h, k) => { if (Math.hypot(h.at[0] - mind.at.x, h.at[1] - mind.at.y) < 0.2) seen.add(k); });
+    });
+    expect(seen.size).toBeGreaterThanOrEqual(14); expect(far).toBeGreaterThan(200); expect(out).toBeGreaterThan(0.25); expect(out).toBeLessThan(0.75); expect(trips).toBeGreaterThan(6);
+    expect(time.walk).toBeGreaterThan(0.12); expect(time.walk).toBeLessThan(0.65); expect(time.sit).toBeGreaterThan(0.1); expect(time.lie).toBeGreaterThan(0.05); expect(time.stretch).toBeGreaterThan(0.001);
+  });
+
+  it('stays in when it rains', () => {
+    const mind = new CatMind(floor, dice(3)); mind.settle(true, 0); live(mind, 20, () => { if (mind.out) throw new Error('out in the rain'); });
+  });
+
+  it('does not go through a shut door: waits at the glass, and is off as soon as it opens', () => {
+    for (const outside of [false, true]) {
+      const own = new CatWalk(); const mind = new CatMind(own, dice(11)); let waited = 0;
+      if (outside) for (let i = 0; i < 3600 * 30 && !(mind.out && mind.at.y > 6); i++) mind.update(1 / 60, null);
+      expect(mind.out).toBe(outside); own.open = false;
+      const atDoor = (): boolean => !mind.way.length && Math.abs(mind.at.y - DOORWAY.z) < 0.8 && Math.abs(mind.at.x) < 1.2;
+      for (let i = 0; i < 3600 * 20; i++) { mind.update(1 / 60, null); expect(mind.out).toBe(outside); expect(Math.abs(mind.at.y - DOORWAY.z)).toBeGreaterThan(0.36); if (atDoor()) waited += 1 / 60; }
+      expect(waited).toBeGreaterThan(20);
+      for (let i = 0; i < 3600 * 10 && !atDoor(); i++) mind.update(1 / 60, null);
+      own.open = true; let t = 0; while (mind.out === outside && t < 60) { mind.update(1 / 60, null); t += 1 / 60; } expect(t).toBeLessThan(20);
     }
-    expect(seen.size).toBeGreaterThanOrEqual(8); expect(far).toBeGreaterThan(80);
-    expect(time.walk).toBeGreaterThan(0.12); expect(time.walk).toBeLessThan(0.6); expect(time.sit).toBeGreaterThan(0.1); expect(time.lie).toBeGreaterThan(0.05); expect(time.stretch).toBeGreaterThan(0.001);
+  });
+
+  it('keeps off the edges of deck and jetty, and out of the water', () => {
+    for (const p of [[-5.4, 6], [6.95, 6], [-4, 7.45], [2.15, 15], [3.85, 15], [0, 16.2], [8, 3.9], [-7, 2], [0, 19]] as const) expect(floor.free(p), p.join()).toBe(false);
+    for (const p of [[0, 3.9], [0, 5], [0, 7.7], [0, 9], [3, 14], [3, 18], [-6.5, 6]] as const) expect(floor.free(p), p.join()).toBe(true);
+    // Down the step a few centimetres at a time.
+    for (let z = 3.5; z < 18.5; z += 0.01) for (const x of [0, 3]) if (floor.free([x, z])) expect(Math.abs(footing(x, z + 0.01) - footing(x, z)), `${x}, ${z}`).toBeLessThan(0.045);
+    expect(isOut(3.5)).toBe(false); expect(isOut(4.5)).toBe(true);
+  });
+
+  it('sets its paws on uneven ground', () => {
+    const body = new CatBody(); const under: [number, number, number, number] = [0.07, -0.06, 0.06, -0.07]; body.solve(POSES.walk, { ...STILL, under });
+    body.feet.forEach((f, k) => expect(Math.abs(f.y - 0.014 - under[k])).toBeLessThan(0.012));
   });
 
   it('comes to see who is there, and gets out from under their feet', () => {

@@ -210,6 +210,30 @@ export function underCloth(s: THREE.WebGLProgramParametersWithUniforms): void {
     .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vMelted > 0.7) discard;');
 }
 
+/** The sky as something out of doors is lit by it, for what goes in and out of the house. */
+export const SKY_LIGHT = { value: null as THREE.Texture | null };
+
+/** Has something that belongs to a room take the light of the open air instead, as far as `out` (0..1) says; `open`: how much of the sky it sees there. */
+export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }; open: { value: number } }): void {
+  const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
+  m.onBeforeCompile = (s, r) => {
+    onBeforeCompile.call(m, s, r);
+    Object.assign(s.uniforms, { skyLight: SKY_LIGHT, outThere: u.out, openSky: u.open, nearLamps: NEAR_LAMPS });
+    s.fragmentShader = s.fragmentShader.replace('#include <envmap_common_pars_fragment>', `#include <envmap_common_pars_fragment>\nuniform samplerCube skyLight;\nuniform float outThere;\nuniform float openSky;\n${NEAR_LAMPS_GLSL}`)
+      .replace('#include <lights_fragment_end>', /* glsl */`
+        #ifdef ENVMAP_TYPE_PMREM
+          if (outThere > 0.0) {
+            vec3 skyward = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
+            vec3 skyRay = transformDirectionByInverseViewMatrix(normalize(mix(reflect(-geometryViewDir, geometryNormal), geometryNormal, pow4(material.roughness))), viewMatrix);
+            iblIrradiance = mix(iblIrradiance, PI * openSky * textureLod(skyLight, skyward, ENVMAP_MAX_LOD).rgb + lampsNear(vProbeWorld), outThere);
+            radiance = mix(radiance, openSky * textureLod(skyLight, skyRay, roughnessToMip(material.roughness)).rgb, outThere);
+          }
+        #endif
+        #include <lights_fragment_end>`);
+  };
+  m.customProgramCacheKey = () => `${key}-roams`;
+}
+
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
 function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
   const baked = light !== undefined;

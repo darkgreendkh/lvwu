@@ -19,6 +19,8 @@ npm test         # 测试
 npm run build    # 类型检查并打包到 dist/
 ```
 
+每套场景算好的光（`public/assets/scenes`）用 Git LFS 存，免得仓库越来越大；Git for Windows 自带 LFS，克隆时会自动取回。取回的如果只是几行字的小文件，运行一次 `git lfs install` 和 `git lfs pull`。
+
 ## 操作
 
 | 按键 | 作用 |

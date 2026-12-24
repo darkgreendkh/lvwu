@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# The baked light of the scenes is large and changes as a whole: Git keeps a note of each file, Git LFS the file itself.
+public/assets/scenes/**/*.exr filter=lfs diff=lfs merge=lfs -text
+public/assets/scenes/**/*.png filter=lfs diff=lfs merge=lfs -text

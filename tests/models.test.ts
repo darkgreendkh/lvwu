@@ -69,8 +69,10 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   });
 
   it('take at most 150 MB to download with any one scene', () => {
+    // Where Git LFS has not fetched a file there is a note in its place that says how big it is.
+    const size = (path: string): number => { const n = statSync(path).size as number; return n > 200 ? n : Number(/^version https:\/\/git-lfs[^]*\nsize (\d+)/.exec(readFileSync(path, 'utf8'))?.[1] ?? n); };
     const weigh = (dir: string, wanted: (file: string) => boolean = () => true): number =>
-      (readdirSync(dir) as string[]).filter((f) => !statSync(`${dir}/${f}`).isDirectory() && wanted(f)).reduce((sum, f) => sum + (statSync(`${dir}/${f}`).size as number), 0);
+      (readdirSync(dir) as string[]).filter((f) => !statSync(`${dir}/${f}`).isDirectory() && wanted(f)).reduce((sum, f) => sum + size(`${dir}/${f}`), 0);
     const steps = weigh('public/audio') + (readdirSync('public/audio') as string[]).filter((d) => statSync(`public/audio/${d}`).isDirectory()).reduce((sum, d) => sum + weigh(`public/audio/${d}`), 0);
     // Made along with the rest, asked for by no surface.
     const UNUSED = new Set(['forest-floor_arm.webp', 'forest-floor_normal.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);

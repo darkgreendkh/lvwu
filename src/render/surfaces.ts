@@ -255,7 +255,8 @@ export function wanders(m: THREE.MeshStandardMaterial, air: Air): void {
           roomLight = mix(vec3(dot(roomLight, vec3(0.3, 0.6, 0.1))) * vec3(1.05, 1.0, 0.92), roomLight, 0.45);
           vec3 roomSeen = mix(textureLod(roomFrom, wayRay, blurred).rgb, textureLod(roomTo, wayRay, blurred).rgb, roomGone);
           vec3 openLight = openSky * textureLod(skyLight, wayUp, ENVMAP_MAX_LOD).rgb; openLight = mix(vec3(dot(openLight, vec3(0.3, 0.6, 0.1))), openLight, 0.6);
-          iblIrradiance = PI * envMapIntensity * mix(roomLight, openLight, outThere) + lampsNear(vProbeWorld) * outThere;
+          // The pictures lose the brightest part of lamps and sunlit floors.
+          iblIrradiance = PI * envMapIntensity * mix(1.5 * roomLight, openLight, outThere) + lampsNear(vProbeWorld) * outThere;
           radiance = envMapIntensity * mix(roomSeen, openSky * textureLod(skyLight, wayRay, blurred).rgb, outThere);
         #endif
         #include <lights_fragment_end>`);

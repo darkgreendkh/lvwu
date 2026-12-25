@@ -63,7 +63,7 @@ export class World {
   readonly doors: Door[];
   /** Everything that would hide the rooms from above. */
   readonly surroundings = new THREE.Group();
-  private readonly sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  readonly sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
   private readonly toSun = new THREE.Vector3();
   private readonly ambient = new THREE.HemisphereLight(0xe9f0f3, 0xd3c8b8, 2.0);
   private readonly whitebox = new THREE.Group();

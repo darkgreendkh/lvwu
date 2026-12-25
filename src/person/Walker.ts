@@ -28,6 +28,8 @@ export class Walker {
     this.person.onBody = (b) => { b.gait.onStep = (k, weight) => { const { print } = b.gait.feet[k]; this.onStep?.(print.at, print.yaw, k ? 1 : -1, weight); }; };
   }
 
+  /** Whether there is a body in the world right now. */
+  get present(): boolean { return this.ready && !this.player.sitting; }
   get ready(): boolean { return this.person.body !== null; }
   /** From behind, or back into the walker's own eyes. Nothing while there is nobody to be seen. */
   toggle(): boolean { if (!this.ready) return false; this.follow.on = !this.follow.on; return true; }

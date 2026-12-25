@@ -141,10 +141,12 @@ export class Person {
     const drop = (d: Dressed): void => { for (const m of d.meshes) { m.removeFromParent(); m.geometry.dispose(); } for (const m of d.materials) m.dispose(); }; const next: Dressed = { who, wear, meshes, materials, pictures: used };
     if (mine !== this.order) { drop(next); return null; }
     return () => {
-      const was = this.dressed; this.dressed = next; if (was) drop(was); if (was?.who !== who) { this.body = new Body(new Build(who), clips, this.ground); this.skeleton.figure = this.body.figure; this.onBody?.(this.body); } this.body!.scarf = wear === 'cold'; this.group.add(...meshes);
+      const was = this.dressed; this.dressed = next; if (was) drop(was); if (was?.who !== who) { this.body = new Body(new Build(who), clips, this.ground); this.skeleton.figure = this.body.figure; this.onBody?.(this.body); } this.body!.scarf = wear === 'cold'; this.group.add(...meshes); this.onDress?.(meshes);
       for (const [k, t] of this.pictures) if (!used.has(k)) { this.pictures.delete(k); void t.then((p) => p.dispose()); }
     };
   }
+  /** Other clothes, or somebody else altogether. */
+  onDress?: (meshes: readonly THREE.SkinnedMesh[]) => void;
   /** A new body has taken over. */
   onBody?: (body: Body) => void;
 

@@ -12,6 +12,7 @@ import { World } from './world/World';
 import { loadAssets, loadScene, type Assets, type Loaded } from './render/assets';
 import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
+import { BodyShadow } from './render/bodyShadow';
 import { Finish } from './render/post';
 import { compileAll } from './render/twins';
 import { Pace, isWeak } from './render/pace';
@@ -19,7 +20,7 @@ import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { QUALITY, loadSettings, saveSettings } from './settings';
-import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick } from './scenes';
+import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
 import { RUGS } from './world/footing';
 import { HEAD_LAYER } from './person/people';
 import { WallSwitch } from './world/Circuit';
@@ -87,7 +88,7 @@ async function start(): Promise<void> {
   /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
   const embody = async (): Promise<void> => {
     if (!assets || viewId) return;
-    try { (await walker.dress(settings.person, settings.season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); } catch (err) { console.error(err); }
+    try { (await walker.dress(settings.person, world.sceneId!.split('-')[0] as Season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); } catch (err) { console.error(err); }
   };
   const change = async (): Promise<void> => {
     const mine = ++order;
@@ -240,6 +241,7 @@ async function start(): Promise<void> {
   resize();
 
   renderer.info.autoReset = false;
+  const shadow = new BodyShadow(renderer, world.sun); walker.person.onDress = (meshes) => shadow.wear(meshes);
   const finish = new Finish();
   let first = true;
   const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace'].includes(d.id));
@@ -273,6 +275,7 @@ async function start(): Promise<void> {
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
+    if (world.sceneAssets) shadow.update(world.scene, !still && !plan && walker.present ? walker.person.group.position : null);
     finish.shades = QUALITY[settings.quality].shades;
     // Whoever reads sees nothing else sharply, and brings the book close: a longer lens.
     const near = finish.focus; finish.focus = world.household?.held ?? 0;

@@ -3,6 +3,7 @@ import type { Season } from '../scenes';
 import { loadModel } from '../render/decode';
 import { wanders, type Air, type Surfaces } from '../render/surfaces';
 import { compileAll } from '../render/twins';
+import { LampsRound } from '../world/LampsRound';
 import { airAt, roomAt, type RoomId } from '../world/rooms';
 import { Body, type Doing } from './Body';
 import { Clips } from './Clips';
@@ -84,7 +85,8 @@ function shod(g: THREE.BufferGeometry, low: (i: number) => boolean): void { cons
 export class Person {
   readonly group = new THREE.Group();
   body: Body | null = null;
-  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 }, near: { value: 0 }, wet: { value: 0 }, snowed: { value: 0 } };
+  readonly lamps = new LampsRound();
+  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 }, near: { value: 0 }, wet: { value: 0 }, snowed: { value: 0 }, lamps: this.lamps.at };
   readonly weather = new Weathered();
   readonly shade = new Shade();
   readonly skeleton = new Bones();

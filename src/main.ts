@@ -294,7 +294,7 @@ async function start(): Promise<void> {
       const look = input.consumeMouseDelta();
       player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading && !walker.follow.on ? { dx: 0, dy: 0 } : look, active);
       if (reading && !apart) reading.tip(look.dx, look.dy);
-      walker.occupied = photo.on || !!reading; walker.person.weather.update(dt, world.fallsOn(player.position)); walker.update(dt, camera, (room) => world.roomLight(room));
+      walker.occupied = photo.on || !!reading; walker.person.weather.update(dt, world.fallsOn(player.position)); world.shineOn(dt, walker.person.lamps, player.position); walker.update(dt, camera, (room) => world.roomLight(room));
       const home = world.household; if (home) { home.outside = walker.follow.share; walker.person.air.near.value = home.foremost ? 1 : 0; if (home.kettle.mug.held !== drinks) { drinks = home.kettle.mug.held; hud.setHint(doing()); } }
       if (acts.pebbles && acts.pebbles.held !== carries) { carries = acts.pebbles.held; hud.setHint(doing()); }
       world.update(dt, player.position, camera, walker.from, eyes);

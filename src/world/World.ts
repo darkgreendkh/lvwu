@@ -41,6 +41,7 @@ import { Halos } from './Halos';
 import { Household } from './Household';
 import { GlowMixer, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
+import type { LampsRound } from './LampsRound';
 import { ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
@@ -444,6 +445,11 @@ export class World {
   /** Whoever walks about here: seen in mirrors, but never in the pictures rooms are lit by. */
   readonly company: THREE.Object3D[] = [];
   /** The picture of a room that lights what moves about in it. */
+  /** Which lamps shine on somebody at `feet`. */
+  shineOn(dt: number, lamps: LampsRound, feet: THREE.Vector3Like): void {
+    lamps.update(dt, this.chest.set(feet.x, feet.y + 1.2, feet.z), (id) => this.circuits.get(id).level, (a, b) => { const d = this.beam.subVectors(b, a); const far = d.length() - 0.2; return far <= 0 || this.physics.castRay(a, d, far, { throughGuards: true }) === null; });
+  }
+  private readonly chest = new THREE.Vector3(); private readonly beam = new THREE.Vector3();
   roomLight(room: RoomId): THREE.Texture | null { return this.reflections?.rooms[room] ?? null; }
 
   /** Runs something without glass, rain and the like in sight. */

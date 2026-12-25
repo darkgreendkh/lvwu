@@ -11,6 +11,8 @@ import { FRIDGE_COLOR, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth'
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
   sheen?: number; translucent?: number; vertexColor?: boolean; glass?: boolean; glow?: number[]; lamp?: number[];
+  /** 0..1: how much rain its paint keeps out. */
+  sealed?: number;
 }
 interface TextureDef { size: number | number[]; res?: number }
 
@@ -179,7 +181,7 @@ export function familyOf(name: string): string | null {
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
-/** Writes a surface's colour, roughness, metal and nap into every corner of a mesh, for its family's material. */
+/** Writes a surface's colour, roughness, metal, nap and seal into every corner of a mesh, for its family's material. */
 export function tint(g: THREE.BufferGeometry, name: string): void {
   const d = DEFS[name]; const n = g.getAttribute('position').count; const [r, gr, b] = d.color ?? [1, 1, 1];
   const own = d.vertexColor ? g.getAttribute('color') : null;
@@ -187,7 +189,7 @@ export function tint(g: THREE.BufferGeometry, name: string): void {
   const share = (v: number): number => Math.round((Math.min(v, TINT_MAX) / TINT_MAX) * 65535);
   for (let i = 0; i < n; i++) {
     colors.set([share(r * (own?.getX(i) ?? 1)), share(gr * (own?.getY(i) ?? 1)), share(b * (own?.getZ(i) ?? 1)), Math.round((d.rough ?? 1) * 65535)], i * 4);
-    gloss.set([Math.round((d.metal ?? 0) * 255), Math.round((d.sheen ?? 0) * 255)], i * 4);
+    gloss.set([Math.round((d.metal ?? 0) * 255), Math.round((d.sheen ?? 0) * 255), Math.round((d.sealed ?? 0) * 255)], i * 4);
   }
   g.setAttribute('tint', new THREE.BufferAttribute(colors, 4, true));
   g.setAttribute('gloss', new THREE.BufferAttribute(gloss, 4, true));
@@ -366,12 +368,12 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
-    if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards); }
+    if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
     // After the rain's own changes, so that these come first in the shader.
     if (family) {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 gloss;\nvarying vec4 vTint;\nvarying vec2 vGloss;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvTint = vec4(tint.rgb * ${TINT_MAX.toFixed(2)}, tint.a);\nvGloss = gloss.xy;`);
-      f = f.replace('#include <common>', '#include <common>\nvarying vec4 vTint;\nvarying vec2 vGloss;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 gloss;\nvarying vec4 vTint;\nvarying vec3 vGloss;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvTint = vec4(tint.rgb * ${TINT_MAX.toFixed(2)}, tint.a);\nvGloss = gloss.xyz;`);
+      f = f.replace('#include <common>', '#include <common>\nvarying vec4 vTint;\nvarying vec3 vGloss;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint.rgb;')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vTint.a;')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vGloss.x;')

@@ -57,7 +57,7 @@ describe('changes to three\'s shaders', () => {
     const surfaces = new Surfaces(new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
     const s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
     surfaces.make(familyOf('sofa')!, { map: new THREE.Texture() }).onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
-    expect(s.vertexShader).toContain('vGloss = gloss.xy;');
+    expect(s.vertexShader).toContain('vGloss = gloss.xyz;');
     for (const line of ['diffuseColor.rgb *= vTint.rgb;', 'roughnessFactor *= vTint.a;', 'metalnessFactor = vGloss.x;', 'material.sheenColor = mix(vTint.rgb']) expect(s.fragmentShader).toContain(line);
     // Dry colour and gloss first, then what rain makes of them.
     expect(s.fragmentShader.indexOf('roughnessFactor *= vTint.a;')).toBeLessThan(s.fragmentShader.indexOf('soaked = wet'));

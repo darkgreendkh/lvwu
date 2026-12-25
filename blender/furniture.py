@@ -30,10 +30,10 @@ def sofa(w, h, d):
         p += soft_box(cw - 0.006, 0.165, d - 0.25, (x, 0.285, -0.108), 'sofa', r=0.04, puff=(0.002, 0.026, 0.016), sag=(0.012, 0.02, 0.008)[i], seed=i + 11, rot=(0, rng.uniform(-0.5, 0.5), 0), weave=knit, wrinkle=0.0045)
         p += soft_box(cw - 0.016, 0.42, 0.155, (x, 0.585 + rng.uniform(-0.006, 0.006), d / 2 - 0.272), 'sofa', r=0.055, puff=(0.004, 0.016, 0.042), seed=i + 21, rot=(9 + rng.uniform(-2, 2), rng.uniform(-1.5, 1.5), rng.uniform(-1.2, 1.2)), weave=knit, wrinkle=0.006)
     # Scatter cushions, and a throw over the right arm.
-    for x, y, z, s, mat, r, seed, chop in ((-0.80, 0.585, 0.0, 0.46, 'linen-green', (20, 14, 5), 31, 0.35), (-0.48, 0.55, -0.075, 0.40, 'linen-rust', (24, -10, -7), 32, 0.15), (0.52, 0.585, 0.02, 0.46, 'linen-white', (19, 8, -4), 33, 0.45)):
+    for x, y, z, s, mat, r, seed, chop in ((-0.80, 0.585, 0.0, 0.46, 'wool-moss', (20, 14, 5), 31, 0.35), (-0.48, 0.55, -0.075, 0.40, 'linen-rust', (24, -10, -7), 32, 0.15), (0.52, 0.585, 0.02, 0.46, 'linen-white', (19, 8, -4), 33, 0.45)):
         p += pillow(s, 0.17, (x, y, z), mat, rot=r, chop=chop, seed=seed)
     a, t = w / 2 - arm / 2 - 0.006, arm / 2 + 0.014
-    p += throw_over([(a - t - 0.10, 0.405), (a - t - 0.03, 0.41), (a - t, 0.47), (a - t + 0.012, 0.555), (a - t + 0.05, 0.588), (a, 0.594), (a + t - 0.05, 0.588), (a + t - 0.012, 0.555), (a + t, 0.47), (a + t + 0.004, 0.36), (a + t + 0.006, 0.25)], 0.46, (0, 0, -0.14), 'wool-throw', seed=3)
+    p += throw_over([(a - t - 0.10, 0.405), (a - t - 0.03, 0.41), (a - t, 0.47), (a - t + 0.012, 0.555), (a - t + 0.05, 0.588), (a, 0.594), (a + t - 0.05, 0.588), (a + t - 0.012, 0.555), (a + t, 0.47), (a + t + 0.004, 0.36), (a + t + 0.006, 0.25)], 0.46, (0, 0, -0.14), 'wool-moss', seed=3)
     return p
 
 
@@ -254,6 +254,29 @@ def pot_plant(at, r=0.11, h=0.2, seed=5, n=22, reach=0.42):
     return p + [finish(bm, 'plant', 'leaf')]
 
 
+def leaf_pot(w, h, d):
+    """A tall plant with broad leaves in a glazed pot, for a corner."""
+    from terrace import Green
+    g = Green(63); g.paddles(0, 0.34, 0, 9, h - 0.36, 0.25, room=w / 2 + 0.05)
+    return [pot(0.19, 0.36, (0, 0, 0), 'ceramic-dark', wall=0.012, foot=0.7, lip=0.9), lathe([(0.17, 0), (0, 0.01)], (0, 0.325, 0), 'soil', segs=28), g.object('leaves', 'leaf')]
+
+
+def trailing_pot(at, r, h, seed, edge, strands=7, longest=0.62):
+    """A pot on top of a shelf, strands of small leaves hanging over its front, `edge` before the pot."""
+    from terrace import Green
+    g = Green(seed); q = g.q; x, y, z = at; top = y + h - 0.01
+    for i in range(strands):
+        u = (i + 0.5) / strands * 2 - 1; l = longest * q.uniform(0.35, 1) * (1 - 0.35 * u * u); out = z - edge - q.uniform(0.02, 0.05); dx = u * (r + 0.10)
+        path = [Vector((x + 0.5 * u * r, top, z - 0.4 * r)), Vector((x + 0.8 * dx, top + 0.035, z - r - 0.01)), Vector((x + dx, y + 0.04, out))]
+        path += [Vector((x + dx * (1 + 0.12 * t) + 0.012 * math.sin(9 * t + i), y + 0.04 - l * t, out - 0.012 * math.sin(6 * t + i))) for t in (0.33, 0.66, 1)]
+        g.strip(path, [0.004] * 5 + [0.002], Vector((1, 0, 0)), (.10, .17, .055))
+        for a, b in zip(path, path[1:]):
+            n = max(1, round((b - a).length / 0.042))
+            for k in range(n): g.leaf(a.lerp(b, (k + q.random()) / n), Vector((q.uniform(-1, 1), q.uniform(-0.9, 0.3), q.uniform(-0.7, 0.05))).normalized(), q.uniform(0.036, 0.056), (.10, .17, .055), 0.78, 0.08)
+    for k in range(16): a = k * 2.4; g.leaf(Vector((x, top, z)) + Vector((math.cos(a), 0, math.sin(a))) * r * 0.6, Vector((math.cos(a), q.uniform(0.2, 1.4), math.sin(a) * 0.8)).normalized(), q.uniform(0.045, 0.065), (.10, .17, .055), 0.78, 0.08)
+    return [pot(r, h, at, 'ceramic', wall=0.007, foot=0.72, lip=0.9), lathe([(r - 0.01, 0), (0, 0.006)], (x, top - 0.012, z), 'soil', segs=24), g.object('strands', 'leaf')]
+
+
 def basket(at, w, h, d):
     """Woven basket: stacked wavy rounds."""
     p = [slab((w - 0.03, 0.01, d - 0.03), (at[0], at[1] + 0.006, at[2]), 'wicker', radius=0.03)]
@@ -436,7 +459,7 @@ def pendant(w, h, d):
 
 MAKE = {
     'rug-living': rug, 'sofa': sofa, 'coffee-table': coffee_table, 'armchair-living': armchair, 'floor-lamp': floor_lamp, 'bookshelf-low': low_shelf, 'shoe-cabinet': shoe_cabinet,
-    'sideboard': sideboard, 'nook-bench': nook_bench,
+    'sideboard': sideboard, 'nook-bench': nook_bench, 'plant-living': leaf_pot,
 }
 # Shades light up in the game, so they are objects of their own.
 SHADES = {'floor-lamp': lambda w, h, d: lamp_shade(0.155, 0.195, 0.27, h - 0.275), 'dining-pendant': lambda w, h, d: slab((w - 0.06, 0.012, 0.036), (0, 0.116, 0), 'shade', radius=0.017, bevel=0.002)}

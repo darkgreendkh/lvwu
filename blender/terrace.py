@@ -225,14 +225,30 @@ class Green:
             at = Vector((x + o.x * 0.19 * r * size, y + (0.10 + 0.20 * r * max(0, o.y) + 0.05) * size, z + o.z * 0.18 * r * size))
             self.leaf(at, (o + Vector((q.uniform(-.7, .7), q.uniform(-.2, .8), q.uniform(-.7, .7)))).normalized(), q.uniform(0.024, 0.042), self.tint([v * (0.55 + 0.5 * r) for v in (.10, .17, .055)], 0.25), 0.62)
 
-    def object(self, name):
+    def paddles(self, x, y, z, n, tall, wide, rgb=((.075, .15, .035), (.05, .115, .03), (.10, .19, .045)), room=9):
+        """Big leaves on stalks: each a midrib and two halves that rise from it, its edge rippled. `room`: how far they may reach."""
+        q = self.q
+        for i in range(n):
+            a = i * 2.4 + q.uniform(-.4, .4); lean = q.uniform(0.12, 0.55); h = tall * q.uniform(0.6, 1.0) * (0.72 + 0.28 * ((i * 5) % n) / n); o = Vector((math.cos(a), 0, math.sin(a))); side = Vector((-o.z, 0, o.x)); c = self.tint(q.choice(rgb))
+            leaf = h * 0.52; reach = lean * h * 0.35 + leaf * (0.35 + lean); k = min(1, room / reach)
+            stalk = [Vector((x, y, z)) + o * (lean * h * 0.35 * k * t * t) + Vector((0, h * 0.62 * t, 0)) for t in (0, .35, .7, 1)]
+            for s in (side, o): self.strip(stalk, [0.020, 0.016, 0.013, 0.010], s, [v * 1.3 for v in c])
+            m, n0, ph = 12, len(self.v), q.uniform(0, 6)
+            for j in range(m + 1):
+                t = j / m; mid = stalk[-1] + o * (leaf * (0.35 + lean) * k * t) + Vector((0, leaf * (0.75 * t - (0.45 + lean) * t * t), 0)); w = wide * math.sin(math.pi * min(1, 0.05 + 0.95 * t)) ** 0.55 / 2
+                for u in (-1, -0.55, 0, 0.55, 1):
+                    r = 0.10 * wide * u * u * math.sin(t * 21 + ph + (u > 0) * 1.7); self.v.append(mid + side * (u * w) + Vector((0, abs(u) * w * 0.42 + r, 0))); self.c.append([v * (1.45 if u == 0 else 1.0) * (0.85 + 0.35 * t) for v in c])
+            for j in range(m):
+                for e in range(4): b = n0 + 5 * j + e; self.f.append((b, b + 1, b + 6, b + 5))
+
+    def object(self, name, mat='foliage'):
         me = bpy.data.meshes.new(name); me.from_pydata([V(*v) for v in self.v], [], self.f)
         a = me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER'); li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li)
         c = np.clip(np.concatenate([np.array(self.c, np.float32), np.ones((len(self.c), 1), np.float32)], 1), 0, 1)[li]
         a.data.foreach_set('color', c.ravel())
         me.uv_layers.new(name='UVMap')
         for p in me.polygons: p.use_smooth = True
-        me.materials.append(material('foliage'))
+        me.materials.append(material(mat))
         ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
         return ob
 

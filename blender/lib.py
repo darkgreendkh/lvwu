@@ -179,7 +179,7 @@ def box(size, at, mat, bevel=0.003, grain=None, rot=(0, 0, 0), seg=2, taper=None
     bm.normal_update()
     for f in bm.faces:
         # Tiles keep one grid across neighbouring pieces.
-        for lp in f.loops: lp[layer].uv = project(lp.vert.co + Vector(at), f.normal, 1) if mat in ('zellige', 'stone-tile') else project(lp.vert.co, f.normal, g, shift)
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co + Vector(at), f.normal, 1) if mat in ('zellige', 'celadon', 'stone-tile') else project(lp.vert.co, f.normal, g, shift)
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(rot[1]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[0]), 4, 'X') @ Matrix.Rotation(math.radians(rot[2]), 4, 'Z')
     bm.transform(m)
     return finish(bm, 'box', mat, uv=True)

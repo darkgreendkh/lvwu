@@ -34,7 +34,7 @@ def bed(w, h, d):
     half, foot = w / 2 + 0.012, foot - 0.012
     p += bedding(half, foot, 0.47, top + 0.008, 0.25, 'linen-white', thick=0.026, seed=81)
     p += bedding(half, 0.15, 0.485, top + 0.008, 0.25, 'linen-white', foot=False, lift=0.030, thick=0.022, seed=81)
-    p += bedding(half, -0.90, -0.40, top + 0.008, 0.29, 'wool-throw', foot=False, lift=0.030, thick=0.007, seed=81, skew=0.025, fringe=0.05)
+    p += bedding(half, -0.90, -0.40, top + 0.008, 0.29, 'wool-moss', foot=False, lift=0.030, thick=0.007, seed=81, skew=0.025, fringe=0.05)
     return p
 
 
@@ -215,6 +215,8 @@ def book_wall(w, h, d):
                 p += [slab((0.14, 0.08, 0.055), (q, y + 0.041, -0.02), 'black-metal', radius=0.015, bevel=0.006), lathe([(0.03, 0), (0.03, 0.035), (0.026, 0.037), (0.022, 0.02), (0, 0.022)], (q, y + 0.04, -0.045), 'black-metal', segs=28, rot=(-90, 0, 0)), box((0.05, 0.02, 0.04), (q, y + 0.088, -0.02), 'steel', bevel=0.004)]
     # On top, up to the ceiling's shadow: two leaning pictures and a long box.
     p += picture((-1.2, h, 0.10), 0.36, 0.27, WARM_HILLS, seed=1) + basket((1.3, h, 0.0), 0.5, 0.2, d - 0.08)
+    # And two pots whose strands hang down before the books.
+    for x, seed in ((-2.05, 51), (0.35, 52)): p += trailing_pot((x, h, -0.055), 0.075, 0.12, seed, edge=d / 2 - 0.055)
     return p
 
 

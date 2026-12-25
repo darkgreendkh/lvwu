@@ -29,6 +29,11 @@ vec2 ringLayer(vec2 at, float t, float cell, float every, float wide) {
 }
 vec2 rings(vec2 at, float t, float wide) { return ringLayer(at, t, 0.52, 1.9, wide) + ringLayer(at.yx + 7.7, t, 0.37, 1.45, wide).yx * 0.8; }`;
 
+/** How much darker water makes a bare surface that has soaked itself full, by colour. */
+const SOAK = [0.58, 0.59, 0.59];
+/** What is left of a colour in the rain. `sealed`, 0..1: how much of the water its paint keeps out. The shader below reckons the same. */
+export const wetShade = (soaked: number, sealed: number): number => 1 - SOAK[0] * soaked * (1 - sealed);
+
 const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
 ${SHELTER_GLSL}
@@ -43,8 +48,8 @@ export function bindWet(s: THREE.WebGLProgramParametersWithUniforms): void {
 }
 
 /** Rain on built surfaces under the open sky: darker, glossier, with shallow water where the noise dips. `at` holds the world position;
- *  `pools`: water can stand on it (boards, not cushions). */
-export function wetSurface(fragment: string, at: string, pools = true): string {
+ *  `pools`: water can stand on it (boards, not cushions). `sealed`: GLSL for how much its paint keeps out. */
+export function wetSurface(fragment: string, at: string, pools = true, sealed = '0.0'): string {
   return fragment.replace('#include <common>', `#include <common>\n${PARS}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (wet > 0.0) {
@@ -53,14 +58,15 @@ export function wetSurface(fragment: string, at: string, pools = true): string {
         vec3 plain = normalize(mix((viewMatrix * vec4(facing, 0.0)).xyz, nonPerturbedNormal, smoothstep(0.4, 0.7, dot((viewMatrix * vec4(facing, 0.0)).xyz, nonPerturbedNormal))));
         normal = normalize(normal + plain - nonPerturbedNormal);
         float level = smoothstep(0.75, 0.97, upward);
-        // Walls take only what the wind blows at them, most of it low down.
+        // Walls take only what the wind blows at them, most of it low down, and little of that under eaves or a porch.
         float under = openSky(${at} + vec3(0.0, 0.02, 0.0));
         float splashed = 1.0 - smoothstep(0.35, 1.3, ${at}.y);
-        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward), under, level);
+        float eaves = level < 0.5 ? mix(0.4, 1.0, openSky(${at} + vec3(facing.x, 0.0, facing.z) * 0.35)) : 1.0;
+        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward) * eaves, under, level);
         float dip = texture2D(patches, ${at}.xz / 3.1).b * 0.65 + texture2D(patches, ${at}.zx / 0.83).b * 0.35;
         puddle = ${pools ? '1.0' : '0.0'} * wet * level * under * smoothstep(0.52, 0.64, dip);
         float porous = 1.0 - metalnessFactor;
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.41, 0.41), soaked * porous);
+        diffuseColor.rgb *= 1.0 - vec3(${SOAK.map((v) => v.toFixed(2)).join(', ')}) * soaked * porous * (1.0 - ${sealed});
         roughnessFactor = mix(roughnessFactor, min(roughnessFactor, ${pools ? '0.22' : '0.48'}), soaked * 0.9);
         roughnessFactor = mix(roughnessFactor, 0.05, puddle);
         normal = normalize(mix(normal, plain, max(soaked * 0.45, puddle)));

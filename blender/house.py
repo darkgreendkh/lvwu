@@ -179,7 +179,7 @@ def deck():
             for k in range(5):      # cross beams between the posts
                 parts.append(box((z[0] - 0.1, 0.12, 0.08), (c[0], top - 0.23, z0 + 0.6 + k * 2.15), 'deck', bevel=0.004))
         else:
-            parts.append(box((z[0] - 0.03, z[1] - 0.04, z[2] - 0.03), (c[0], c[1] - 0.02, c[2]), 'cladding', bevel=0))
+            parts.append(box((z[0] - 0.03, z[1] - 0.04, z[2] - 0.03), (c[0], c[1] - 0.02, c[2]), 'deck-skirt', bevel=0))
     return parts
 
 
@@ -447,8 +447,8 @@ def upper_fixed():
     for room in ('bed', 'study', 'landing'):
         for side in 'nswe': run(room, side, 0, 0.09, 0.014, 'plaster', bevel=0)
     # Bathroom: tiles to shoulder height under an oak ledge, to the top round the shower.
-    for side in 'nswe': run('bath', side, 0, 1.2, 0.012, 'zellige', bevel=0); run('bath', side, 1.2, 1.222, 0.026, 'oak', bevel=0.004)
-    run('bath', 'n', 1.222, 2.3, 0.0125, 'zellige', cut=(2.98, X1), bevel=0.001); run('bath', 'e', 1.222, 2.3, 0.0125, 'zellige', cut=(Z0, -3.5), bevel=0.001)
+    for side in 'nswe': run('bath', side, 0, 1.2, 0.012, 'celadon', bevel=0); run('bath', side, 1.2, 1.222, 0.026, 'oak', bevel=0.004)
+    run('bath', 'n', 1.222, 2.3, 0.0125, 'celadon', cut=(2.98, X1), bevel=0.001); run('bath', 'e', 1.222, 2.3, 0.0125, 'celadon', cut=(Z0, -3.5), bevel=0.001)
     # Oak casings round the doors, both faces.
     for d in HOUSE['doors']:
         if d['id'] not in ('bedroom', 'bath', 'study'): continue

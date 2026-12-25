@@ -31,6 +31,12 @@ function somebody(who: Who = 'woman', ground: Ground = FLAT) {
   return { body, d, go, steps, at, sole, ground, figure };
 }
 
+describe('standing about', () => {
+  it('takes the weight from one leg to the other without swaying out over a foot', () => {
+    for (const who of ['woman', 'man'] as const) { const p = somebody(who); let left = 0; let right = 0; p.go(60, 0, 0, 1 / 30, () => { const x = p.figure.at[joint('hips')].x - (p.at('footL').x + p.at('footR').x) / 2; left = Math.min(left, x); right = Math.max(right, x); }); expect(right - left, who).toBeGreaterThan(0.05); expect(Math.max(right, -left), who).toBeLessThan(0.075); }
+  });
+});
+
 describe('a ponytail', () => {
   it('swings in one easy curve, never folded, walking, running and stopping', () => {
     const p = somebody(); let most = 0; const tails = [1, 2, 3, 4].map((n) => joint(`tail${n}`)); const a = V(0, 0, 0); const b = V(0, 0, 0);
@@ -109,6 +115,34 @@ describe('stairs', () => {
   // Like those in the house: treads 0.3 deep, 0.176 high; the walker himself is carried by a slope through their edges.
   const RISE = 0.17647; const tread = (z: number): number => Math.max(0, Math.min(9, Math.floor((-1 - z) / 0.3) + 1)); const stairs: Ground = { height: (_x, z) => tread(z) * RISE, tread: (_x, z) => { const n = tread(z); return n > 0 && n < 9 ? { y: n * RISE, z0: -1 - n * 0.3, z1: -1 - (n - 1) * 0.3, up: -1, rise: RISE } : null; } };
   const slope = (z: number): number => Math.max(0, Math.min(9 * RISE, (-1 - z + 0.3) / 0.3 * RISE));
+  it('are landed on with both feet after a fall, walking on at once', () => {
+    for (const drop of [0.35, 0.8, 1.4]) for (let start = 0; start < 0.6; start += 0.1) {
+      const edge = -2 - start; const p = somebody('man', { height: (_x, z) => (z < edge ? 0 : drop) }); const { d, body } = p; d.at.set(0, drop, 0); body.reset(d); let fall = 0; let high = -9; let since = 0;
+      for (let i = 0; i < 200; i++) {
+        const v = 1.7; d.velocity.set(0, 0, -v); d.at.z -= v / 60; const to = d.at.z < edge ? 0 : drop; if (d.at.y > to + 1e-6) { fall -= 9.8 / 60; d.at.y = Math.max(to, d.at.y + fall / 60); } d.grounded = d.at.y <= to + 1e-6; d.rise = d.grounded ? 0 : fall; if (d.grounded) fall = 0;
+        body.update(1 / 60, d); if (d.at.z < edge && d.grounded) { since++; if (since > 6) for (const s of 'LR') high = Math.max(high, p.at(`foot${s}`).y - p.at(`thigh${s}`).y); }
+      }
+      expect(high, `${drop} m, ${start.toFixed(1)}`).toBeLessThan(-0.35);
+    }
+  });
+
+  it('are set out on from any spot of the landing, up or down, with no foot flying up', () => {
+    for (const who of ['woman', 'man'] as const) for (const up of [true, false]) for (let from = 0.05; from < 1; from += 0.12) {
+      const p = somebody(who, stairs); const { d, body } = p; const way = up ? -1 : 1; d.at.set(0, up ? 0 : 9 * RISE, up ? -1 + from : -3.7 - from); d.look = up ? 0 : Math.PI; body.reset(d); let high = -9; let v = 0;
+      for (let i = 0; i < 140; i++) { v += (1.6 - v) * 0.12; if (i < 30) v = 0; const z = d.at.z + v * way / 60; d.velocity.set(0, 0, v * way); d.at.z = z; d.at.y = Math.max(0, Math.min(9 * RISE, (-0.85 - z) / 0.3 * RISE)); d.stairs = d.at.y > 0.02 && d.at.y < 9 * RISE - 0.02; body.update(1 / 60, d); for (const s of 'LR') high = Math.max(high, p.at(`foot${s}`).y - p.at(`thigh${s}`).y); }
+      expect(high, `${who} ${up ? 'up' : 'down'} from ${from.toFixed(2)}`).toBeLessThan(-0.11);
+    }
+  });
+
+  it('are gone down without pulling the feet up under the seat', () => {
+    for (const who of ['woman', 'man'] as const) {
+      const p = somebody(who, stairs); const { d, body } = p; d.at.set(0, 9 * RISE, -4.4); d.look = Math.PI; body.reset(d); let least = 9; let y = 9 * RISE;
+      for (let i = 0; i < 400; i++) { const z = d.at.z + 1.5 / 60; if (z > 0.6) break; d.velocity.set(0, 0, 1.5); d.at.z = z; y = Math.max(0, Math.min(9 * RISE, (-0.85 - z) / 0.3 * RISE)); d.at.y = y; d.stairs = y > 0.02 && y < 9 * RISE - 0.02; body.update(1 / 60, d); if (d.stairs) for (const s of 'LR') least = Math.min(least, p.at(`thigh${s}`).distanceTo(p.at(`foot${s}`))); }
+      // Two treads at a time leave at most 0.59 of the leg; folded up under the seat it was 0.33.
+      expect(least / (body.build.thigh + body.build.shin), who).toBeGreaterThan(0.53);
+    }
+  });
+
   for (const up of [true, false]) it(`climbs ${up ? 'up' : 'down'} two at a time, each foot whole on a tread`, () => {
     const p = somebody('woman', stairs); const { d, body } = p; d.at.set(0, up ? 0 : 9 * RISE, up ? 0.4 : -4.4); d.look = up ? 0 : Math.PI; body.reset(d); let deep = 0; const trod: number[] = []; const was = [true, true]; const way = up ? -1 : 1;
     for (let t = 0; t < 4.2; t += 1 / 60) {

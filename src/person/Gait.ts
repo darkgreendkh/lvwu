@@ -131,7 +131,9 @@ export class Gait {
       w.along += share * -f[2] * ahead / L * D; w.side += share * f[0] * leg; w.high += share * f[1] * leg * (0.45 + 0.55 * vigour); w.pitch += share * f[3] * (0.35 + 0.65 * vigour);
     }
     // Up stairs one steps farther ahead: the leg left behind lifts the body over the other one first.
-    w.along += 0.09 * Math.max(0, this.climb); return w;
+    w.along += 0.09 * Math.max(0, this.climb);
+    // Down stairs the foot left behind is already high up: it comes along low, its heel hardly raised.
+    const low = Math.max(0, -this.climb); w.high *= 1 - 0.75 * low; w.pitch *= 1 - 0.45 * low; return w;
   }
 
   /** Where a foot rests when one stands. */
@@ -162,7 +164,7 @@ export class Gait {
     // Down again: where the feet are; whoever goes fast lands on the one in front and goes on with the other.
     const front = this.speed > 1.2 ? (this.feet[0].ankle.clone().sub(this.feet[1].ankle).dot(this.way) > 0 ? 0 : 1) : -1;
     for (const k of [0, 1] as const) { const f = this.feet[k]; if (front >= 0 && k !== front) continue; f.next.at.set(f.ankle.x, o.root.y, f.ankle.z); f.next.yaw = f.yaw; this.settle(f.next, o.root); f.slip = f.pitch; this.drop(k, front >= 0 ? 1.4 : k ? 1.5 : 0); }
-    if (front >= 0) { this.phase = round(0.04 + 0.5 * front); this.moving = this.walking = true; const f = this.feet[1 - front]; this.launch((1 - front) as 0 | 1, o, 0.54); f.lifted = 0.5; }
+    if (front >= 0) { this.phase = round(0.04 + 0.5 * front); this.moving = this.walking = true; const f = this.feet[1 - front]; f.print.at.y = o.root.y; /* It left the ground up there, but goes on from down here. */ this.launch((1 - front) as 0 | 1, o, 0.54); f.lifted = 0.5; }
   }
 
   /** The foot leaves the ground with the gait, or goes on with it from wherever it is. */
@@ -202,7 +204,7 @@ export class Gait {
       const n = f.next; n.yaw = o.heading + turn - (k ? 1 : -1) * 6 * RAD; n.rise = 0; n.tip = 0; n.at.set(0, 0, 0); plant(build, k, n, end.pitch, a2, q2); n.at.set(x1 - a2.x, o.root.y, z1 - a2.z); this.settle(n, o.root); if (u > 0.8) f.fixed = true;
     }
     plant(build, k, f.next, pitch1, a2, q2); const y1 = a2.y - f.next.at.y - build.ankle - high1; const ex = a2.x - x1; const ez = a2.z - z1;
-    const n = this.wish(k, psi, f.lifted); const higher = f.next.at.y > f.y0; const ground = lerp(f.y0, f.next.at.y, higher ? ease(clamp(u / 0.62, 0, 1)) : ease(clamp((u - 0.12) / 0.80, 0, 1))); if (down) n.high *= 0.55;
+    const n = this.wish(k, psi, f.lifted); const higher = f.next.at.y > f.y0; const ground = lerp(f.y0, f.next.at.y, higher ? ease(clamp(u / 0.62, 0, 1)) : ease(clamp((u - 0.02) / 0.78, 0, 1)));
     f.ankle.set(o.root.x + way.x * n.along + c * n.side + lerp(f.off.x, ex, w), ground + build.ankle + n.high + f.off.y * (1 - ease(clamp(u / 0.45, 0, 1))) + y1 * ease(clamp(u * 2 - 1, 0, 1)), o.root.z + way.z * n.along - s * n.side + lerp(f.off.z, ez, w));
     f.pitch = n.pitch + f.pitch0 * (1 - ease(clamp(u * 2.5, 0, 1))) + (pitch1 - end.pitch) * ease(clamp(u * 1.6 - 0.6, 0, 1)); this.airy(k, f, w, u);
     if (f.next.at.y !== f.y0) this.over(k, f, u); this.clear(k, f, ground);
@@ -218,7 +220,8 @@ export class Gait {
   /** Over the edges of stairs, which lie on one slope. */
   private over(k: 0 | 1, f: Foot, u: number): void {
     const { ground } = this; const n = f.next.at; const p = f.print.at; const tread = ground.tread?.(n.x, n.z, n.y) ?? ground.tread?.(p.x, p.z, p.y); if (!tread) return; const up = tread.up ?? -1; const deep = tread.z1 - tread.z0; const edge = up > 0 ? tread.z0 : tread.z1; let lift = 0;
-    for (const q of this.sole(k, f)) lift = Math.max(lift, tread.y + 0.012 + (f.ankle.z + q.z - edge) * up * STEEP(tread, deep) - f.ankle.y - q.y); f.ankle.y += lift * smoothstep(u, 0, 0.2) * (1 - smoothstep(u, 0.8, 1));
+    const most = Math.max(n.y, p.y) + 0.03; // No edge on the way lies higher than both ends of it.
+    for (const q of this.sole(k, f)) lift = Math.max(lift, Math.min(most, tread.y + 0.012 + (f.ankle.z + q.z - edge) * up * STEEP(tread, deep)) - f.ankle.y - q.y); f.ankle.y += lift * smoothstep(u, 0, 0.2) * (1 - smoothstep(u, 0.8, 1));
   }
 
   /** A foot in the air: turned on the way from one print to the next, its toes easing back. */

@@ -94,7 +94,7 @@ def outfit(who, h, wear):
     out['top'] = pick(g, d['part'] == 0) if (d['part'] == 0).any() else g
     if (d['part'] == 1).any() and wear != 'warm': out['rib'] = pick(g, d['part'] == 1)
     elif wear == 'warm': out['top'] = g
-    t = arrays(load('trousers')); out['trousers'] = pick(t, t[0][t[5]][:, :, 1].min(1) < hem + 0.075)
+    t = arrays(load('trousers')); out['trousers'] = pick(t, t[0][t[5]][:, :, 1].min(1) < hem + 0.17)
     if wear == 'cold': out['scarf'] = arrays(load('scarf'))
     v, uv, c, stuff, f, w = S.pair(h, foot, SHOES[foot][who]); tri = np.array([(q[0], q[i], q[i + 1]) for q in f for i in range(1, len(q) - 1)]); cloth = stuff[tri[:, 0]] == 'canvas'
     # Creases stay sharp: corners are shared only where the drawing shared them.

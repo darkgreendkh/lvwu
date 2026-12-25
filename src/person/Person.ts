@@ -37,7 +37,7 @@ function lookOf(part: string, who: Who, wear: Wear): Look {
     case 'eyes': return { own: 'eye', rough: 0.05 };
     case 'top': return top;
     case 'rib': return { own: 'rib', size: 0.108, tint: top.tint, rough: 0.95, nap: top.nap };
-    case 'trousers': return { own: 'denim', size: 0.15, tint: [0.13, 0.18, 0.27], rough: 0.92 };
+    case 'trousers': return { own: 'denim', size: 0.15, tint: [0.19, 0.25, 0.35], rough: 0.92 };
     case 'scarf': return { house: 'wool', tint: SCARF[who], rough: 0.95, nap: 0.5 };
     case 'canvas': return { own: 'canvas', size: 0.064, rough: 0.9 };
     case 'socks': return { own: 'rib', size: 0.05, rough: 0.95 };

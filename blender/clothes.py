@@ -15,7 +15,7 @@ SIZE = 0.0125         # how finely cloth is woven, metres
 KEEP = os.path.join(H.ROOT, 'build', 'person')
 # How the tops are cut: how low they come, how long the sleeves are (upper arm 1, lower arm 2), the neck (wide, front, back), how loose, how stiff, how heavy.
 TOPS = {
-    'tee': dict(hem=0.80, sleeve=0.62, neck=(0.076, 0.082, 0.012), ease=0.011, slope=0.07, arm_ease=0.012, arm_slope=0.30, bend=1.6, mass=0.16),
+    'tee': dict(hem=0.80, sleeve=0.62, neck=(0.076, 0.082, 0.012), ease=0.014, slope=0.07, arm_ease=0.012, arm_slope=0.30, bend=1.6, mass=0.16),
     'knit': dict(hem=0.79, sleeve=1.97, neck=(0.074, 0.070, 0.010), ease=0.010, slope=0.08, arm_ease=0.008, arm_slope=0.30, bend=2.4, mass=0.26, cuff=0.004, band=0.009, ribs=0.05, drop=0.006),
     'jumper': dict(hem=0.775, sleeve=1.98, neck=(0.074, 0.070, 0.010), ease=0.014, slope=0.08, arm_ease=0.012, arm_slope=0.30, bend=4.0, mass=0.36, cuff=0.006, band=0.012, ribs=0.065, drop=0.010)}
 # How thick their edges are, and how wide the band at the neck.
@@ -337,6 +337,44 @@ def iron(ob, cut_, much, rounds, ends=()):
     place(ob, v)
 
 
+def ridge(x, wide):
+    return np.exp(-(x / wide) ** 2)
+
+
+# The soft folds of a top that hangs: where each begins and ends round the body (0 in front, half a turn at the back, for one side) and how high, how wide it is there (radians) and how far it stands out (metres).
+FALLS = [((1.50, 1.215), (0.62, 0.99), 0.10, 0.0050), ((1.62, 1.19), (0.98, 0.90), 0.11, 0.0055), ((0.80, 1.09), (0.52, 0.80), 0.11, 0.0045), ((1.72, 1.205), (2.42, 0.96), 0.11, 0.0055),
+         ((1.66, 1.10), (1.50, 0.80), 0.10, 0.0050), ((2.50, 1.12), (2.62, 0.79), 0.12, 0.0050), ((2.95, 1.05), (2.88, 0.86), 0.10, 0.0035)]
+
+
+def drape(h, v, on_arm, mid, hem, much, sleeve):
+    """How far cloth stands out in soft folds, for every corner `v` of a top: from under the arms to the waist, down from chest and shoulder blades, and inside the elbows. Never the same on both sides."""
+    out = np.zeros(len(v)); y = v[:, 1]; round_ = np.arctan2(v[:, 0], -(v[:, 2] - mid)); j = h.joint; body = np.clip(1 - on_arm * 2, 0, 1)
+    for k, side in enumerate((-1, 1)):
+        for i, ((a0, y0), (a1, y1), wide, high) in enumerate(FALLS):
+            odd = np.sin(i * 2.4 + k * 1.9); y0_, y1_ = y0 + 0.018 * odd, max(y1 - 0.02 * odd, hem - 0.02) if y1 > hem + 0.05 else hem - 0.02
+            f = (y0_ - y) / (y0_ - y1_); g = np.clip(f, 0, 1); at = a0 + (a1 - a0) * g ** 0.85 + 0.07 * odd * np.sin(np.pi * g); ends = np.clip(f / 0.30, 0, 1) * (1 if y1_ < hem else np.clip((1 - f) / 0.35, 0, 1)); ends = ends * ends * (3 - 2 * ends)
+            out += body * ends * high * (1 + 0.25 * np.cos(i * 1.7 + k)) * ridge(round_ * side - at, wide * (1 + 0.35 * g))
+        s = 'LR'[k]; a, b, c = j[f'arm{s}'], j[f'fore{s}'], j[f'hand{s}']; mine = on_arm * (v[:, 0] * side > 0)
+        if sleeve > 1:
+            d = (c - a) / np.linalg.norm(c - a); far = (v - b) @ d; across = v - b - far[:, None] * d; ahead = np.clip(-across[:, 2] / np.maximum(np.linalg.norm(across, axis=1), 1e-6) + 0.35, 0, 1)
+            for n, (at, high) in enumerate(((-0.075, 0.0025), (-0.036, 0.0040), (0.004, 0.0045), (0.044, 0.0035), (0.150, 0.0022))): out += mine * ahead * high * ridge(far - at - 0.010 * np.sin(k + n) - 0.25 * across[:, 0] * side, 0.013)
+        else:
+            d = (b - a) / np.linalg.norm(b - a); far = (v - a) @ d; across = v - a - far[:, None] * d; turn = np.arctan2(across[:, 2], across[:, 0] * side); start = np.clip((far - 0.03) / 0.08, 0, 1)
+            for at, high in ((-1.25, 0.0030), (1.35, 0.0035)): out += mine * start * high * ridge(turn - at - 1.2 * (far - 0.1), 0.30)
+    return out * much
+
+
+def creases(h, v, crotch, hem):
+    """The same for trousers: across the lap from the crotch, behind the knees, and where they rest on the shoes."""
+    out = np.zeros(len(v)); j = h.joint
+    for k, side in enumerate((-1, 1)):
+        s = 'LR'[k]; hip, knee, ankle = j[f'thigh{s}'], j[f'shin{s}'], j[f'foot{s}']; mine = np.clip(v[:, 0] * side / 0.02, 0, 1); f = np.clip((hip[1] - v[:, 1]) / (hip[1] - ankle[1]), 0, 1); mid = hip + (ankle - hip) * f[:, None]; to = v - mid; to[:, 1] = 0; r = np.maximum(np.linalg.norm(to, axis=1), 1e-6); front = np.clip(0.4 - to[:, 2] / r, 0, 1); back = np.clip(0.4 + to[:, 2] / r, 0, 1); aside = v[:, 0] * side
+        for at, high, tilt in ((0.035, 0.0032, 0.35), (-0.012, 0.0036, 0.10), (-0.060, 0.0026, -0.25)): out += mine * front * high * ridge(v[:, 1] - crotch - at - tilt * aside, 0.014) * np.clip((0.15 - aside) / 0.07, 0, 1)
+        for at, high in ((0.040, 0.0030), (0.004, 0.0040), (-0.034, 0.0034)): out += mine * back * high * ridge(v[:, 1] - knee[1] - at - 0.12 * (aside - hip[0] * side) * (1 if k else -1), 0.014)
+        for at, high in ((0.050, 0.0042), (0.092, 0.0036), (0.140, 0.0022)): out += mine * (0.35 + 0.65 * front) * high * ridge(v[:, 1] - hem - at - 0.22 * (aside - ankle[0] * side) * (-1 if k else 1), 0.015)
+    return out
+
+
 def off_from(ob, tree, gap, which):
     """No spot of the corners `which` closer than `gap` to what is worn under it, nor in it."""
     pairs = neighbours(ob)
@@ -412,7 +450,7 @@ def trousers(suit, body, waist, hem, ease, slope, foot, bend, mass, frames=36):
     for _ in range(45): soft = soft + (smooth(soft, pairs, 1, None, 0.6) - soft) * near[:, None]
     soft[np.abs(v[:, 0]) < 1e-3, 0] = 0; place(ob, soft); cut_ = corners(ob); pins = np.clip((v[:, 1] - (waist - 0.06)) / 0.04, 0, 1)
     settle(ob, [body], frames, mass=mass, tension=22, bend=bend, pins=pins, stiff=sewn(ob, 0.03), gap=0.0035, friction=6)
-    iron(ob, cut_, 0.75, 14, [(v[:, 1] - hem, np.array([0, 1.0, 0]))]); level(ob, lambda q: q[:, 1].mean() < 0.5, np.array([0, hem, 0]), np.array([0, 1.0, 0]))
+    iron(ob, cut_, 0.75, 14, [(v[:, 1] - hem, np.array([0, 1.0, 0]))]); level(ob, lambda q: q[:, 1].mean() < 0.5, np.array([0, hem, 0]), np.array([0, 1.0, 0])); place(ob, corners(ob) + normals(ob) * creases(h, corners(ob), crotch, hem)[:, None])
     # The ends hang on the shins, whatever the feet do.
     w = smooth(w, pairs, 4); low = np.clip((0.26 - v[:, 1]) / 0.06, 0, 1)
     for s_ in 'LR':
@@ -489,6 +527,7 @@ def top(suit, body, over, hem, sleeve, neck, ease, slope, arm_ease, arm_slope, b
         a, b, c = j[f'arm{s_}'], j[f'fore{s_}'], j[f'hand{s_}']; p, d_ = (a + (b - a) * sleeve, b - a) if sleeve <= 1 else (b + (c - b) * (sleeve - 1), c - b); d_ = d_ / np.linalg.norm(d_); cuffs[s_] = (p, d_); ends.append((np.where((on_arm >= 0.5) & (v[:, 0] * k > 0), (p - v) @ d_, 1.0), d_))
     iron(ob, cut_, 0.6, 16, ends); level(ob, lambda q: q[:, 1].mean() < 1.0 and np.ptp(q[:, 0]) > 0.2, np.array([0, hem, 0]), np.array([0, 1.0, 0]))
     for s_, k in SIDES.items(): level(ob, lambda q: q[:, 1].max() < 1.25 and np.ptp(q[:, 0]) < 0.2 and q[0, 0] * k > 0, *cuffs[s_])
+    place(ob, corners(ob) + normals(ob) * drape(h, v, on_arm, mid, hem, 1.0 if sleeve <= 1 else 0.85, sleeve)[:, None])
     off_from(ob, suit.trunk_tree(*over), 0.0055, share(w, *ARM) < 0.3); w = hangs_on(h, v, smooth(w, pairs, 6))
     ob.name = 'top'
     return ob, w, v

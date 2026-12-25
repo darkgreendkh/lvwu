@@ -247,7 +247,7 @@ export class Body {
   /** The recorded person looked about; ours looks where it is told to, and stands a little taller. */
   private quiet(): void {
     const { turn, hips } = this.pose; q0.copy(turn[0]).multiply(turn[1]).multiply(turn[2]).multiply(turn[3]); q1.copy(q0);
-    for (let i = 4; i < 7; i++) { q0.multiply(turn[i]); q2.copy(q0).slerp(EVEN[i - 4], 0.75); turn[i].copy(q1).invert().multiply(q2); q1.copy(q2); } hips.x *= 0.85; hips.y += 0.027; hips.z = -0.034 + (hips.z + 0.08) * 0.4;
+    for (let i = 4; i < 7; i++) { q0.multiply(turn[i]); q2.copy(q0).slerp(EVEN[i - 4], 0.75); turn[i].copy(q1).invert().multiply(q2); q1.copy(q2); } hips.x = 0.062 * Math.tanh(hips.x * 0.85 / 0.062); hips.y += 0.027; hips.z = -0.034 + (hips.z + 0.08) * 0.4;
   }
 
   /** Lays out hips, back, neck and head, looking `aside` of the hips and up or down by `pitch`. */
@@ -295,7 +295,7 @@ export class Body {
       }
       need = Math.max(need, (now + by) * (f.down ? 1 : smoothstep(f.s, 0.55, 1)));
     }
-    need = clamp(Math.max(need, (gait.climb < 0 ? 0.11 : 0.15) * gait.flight), 0, 0.34) * (1 - this.rested); const before = this.sunk; this.sunk = need > this.sunk ? Math.min(smooth(this.sunk, need, 0.03, dt), this.sunk + 1.4 * dt) : smooth(this.sunk, need, 0.10, dt); this.raise(before - this.sunk);
+    need = clamp(Math.max(need, (gait.climb < 0 ? 0.01 : 0.15) * gait.flight), 0, 0.34) * (1 - this.rested); const before = this.sunk; this.sunk = need > this.sunk ? Math.min(smooth(this.sunk, need, 0.03, dt), this.sunk + 1.4 * dt) : smooth(this.sunk, need, 0.10, dt); this.raise(before - this.sunk);
     for (const k of [0, 1] as const) {
       const s = SIDES[k]; const f = gait.feet[k]; const thigh = joint(`thigh${s}`); const shin = joint(`shin${s}`); const foot = joint(`foot${s}`); const toes = joint(`toes${s}`); figure.follow(thigh); const hip = figure.at[thigh];
       // Knees point between where the hips and where the foot points.

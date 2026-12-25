@@ -29,7 +29,7 @@ export const ON_DOORS: Partial<Record<RoomId, { value: THREE.Vector4 }>> = {
   landing: { value: new THREE.Vector4(0.031, 0, -0.02, 0) },
 };
 
-/** More circuits than one picture holds light the hall. The second picture has, in this order: nothing, the corridor's lamps shining down the stairwell, the floor lamp, the lamp over the table. */
+/** More circuits than one picture holds light the hall. The second picture has, in this order: the open fridge (src/world/Fridge.ts), the corridor's lamps shining down the stairwell, the floor lamp, the lamp over the table. */
 export const SPILL = levels();
 
 /** Lamps that stand or hang as furniture, by the item's id. Where their light sits: in the second picture of the hall, or in a channel their room has free. */

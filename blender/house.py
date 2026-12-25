@@ -368,6 +368,7 @@ def trims():
     for x0, x1, top in ((0.1, a, 1.47), (a, b, 1.085), (b, east, 1.47)): parts.append(box((x1 - x0, top - 0.9, 0.012), ((x0 + x1) / 2, F1 + (top + 0.9) / 2, Z0 + 0.006), 'zellige', bevel=0.001))
     z1 = fridge['base'][2] - fridge['size'][0] / 2
     parts.append(box((0.012, 0.57, z1 - Z0), (east - 0.006, F1 + 1.185, (Z0 + z1) / 2), 'zellige', bevel=0.001))
+    parts.append(box((0.012, 0.18, 0.66), (east - 0.006, F1 + 1.56, z1 - 0.33), 'zellige', bevel=0.001))      # up to the hood
     return parts
 
 
@@ -386,8 +387,10 @@ def window_boards(level):
     out = []
     for o, u, alongx, face, into in opening_list(level):
         if o['type'] != 'window' or o['sill'] < 0.1: continue
-        y, w, deep = HOUSE['levels'][level] + o['sill'], o['width'] + 0.06, 0.2 if alongx else 0.24
-        at = face - into * (deep / 2 - 0.09)
+        # Over the sink it ends short of the tap that rises before it.
+        y, w, over = HOUSE['levels'][level] + o['sill'], o['width'] + 0.06, 0.022 if o['id'] == 'f1-sink-window' else 0.09
+        deep = (0.11 if alongx else 0.15) + over
+        at = face - into * (deep / 2 - over)
         out.append(((u, face + into * 0.3) if alongx else (face + into * 0.3, u), box((w, 0.03, deep) if alongx else (deep, 0.03, w), (u, y, at) if alongx else (at, y, u), 'trim', bevel=0.005)))
     return out
 

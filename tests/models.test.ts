@@ -1,7 +1,7 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { OUTER, SWITCHES, expandHouse } from '../src/layout/house';
+import { OUTER, SWITCHES, expandHouse, rotate } from '../src/layout/house';
 import { openModel } from '../src/render/unpack';
 import { SCENES } from '../src/scenes';
 
@@ -140,6 +140,19 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
         + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdrz`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
       expect(bytes / 1e6, id).toBeLessThan(150);
     }
+  });
+
+  it('have a fridge whose doors and their insides turn about the same hinges', () => {
+    const room = readModel('room').nodes; const inside = readModel('fridge').nodes; const at = (list: typeof room, name: string): number[] => { const n = list.find((o) => o.name === name); expect(n, name).toBeDefined(); return n!.translation!; };
+    const body = items.get('fridge')!; const [dx, dz] = rotate(body.size[0] / 2 - 0.012, -body.size[2] / 2 + 0.004, body.rotY);
+    for (const id of ['fridge', 'freezer']) {
+      const hinge = [body.base[0] + dx, body.base[1], body.base[2] + dz];
+      for (const where of [at(room, `${id}-door`), at(inside, `${id}-door-inside`)]) where.forEach((v, i) => expect(v, `${id} ${i}`).toBeCloseTo(hinge[i], 3));
+      at(inside, `${id}-inside`).forEach((v, i) => expect(v).toBeCloseTo(body.base[i], 3));
+    }
+    const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
+    for (const n of inside) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest.fridge);
+    expect(existsSync(`${DIR}/fridge.exr`)).toBe(true);
   });
 
   it('come from the same bake as their light', () => {

@@ -47,6 +47,8 @@ export class PlayerController {
   private vx = 0;
   private vz = 0;
   private vy = 0;
+  /** What somebody else has them do besides, for one step. */
+  private readonly pushed = { x: 0, z: 0 };
   private grounded = false;
   private readonly foot = new THREE.Vector3();
   private spawn: SpawnPoint = { position: new THREE.Vector3(), yaw: 0 };
@@ -102,6 +104,9 @@ export class PlayerController {
     this.camPitch = pitch;
     this.syncCamera();
   }
+
+  /** Has them step aside this fast (m/s) during the next update, as far as there is room. */
+  nudge(x: number, z: number): void { this.pushed.x = x; this.pushed.z = z; }
 
   /** Gently lowers the player onto `seat`. Moving stands back up. */
   sit(seat: SeatSpec): void {
@@ -213,7 +218,8 @@ export class PlayerController {
     this.vy = integrateVertical(this.vy, this.grounded, dt);
 
     const wantY = this.vy * dt;
-    controller.computeColliderMovement(collider, { x: this.vx * dt, y: wantY, z: this.vz * dt });
+    controller.computeColliderMovement(collider, { x: (this.vx + this.pushed.x) * dt, y: wantY, z: (this.vz + this.pushed.z) * dt });
+    this.pushed.x = this.pushed.z = 0;
     const m = controller.computedMovement();
     this.grounded = controller.computedGrounded();
     if (this.vy > 0 && m.y < wantY - 1e-4) this.vy = 0; // bumped a ceiling

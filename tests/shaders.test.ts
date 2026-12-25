@@ -77,7 +77,7 @@ describe('changes to three\'s shaders', () => {
     expect(inside.fragmentShader).toContain('dot(texture2D(lampMap, vLightMapUv), lampLevels)');
     expect(inside.fragmentShader).not.toContain('spillMap');
     const spill = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.6, spill: { map, level: SPILL } } });
-    expect(spill.fragmentShader).toContain('dot(texture2D(spillMap, vLightMapUv), spillLevel)');
+    expect(spill.fragmentShader).toContain('dot(spilt.yzw, spillLevel.yzw)'); expect(spill.fragmentShader).toContain('vec3(0.86, 0.93, 1.00) * spilt.x * spillLevel.x');
     expect(spill.uniforms.spillLevel).toBe(SPILL);
     expect(inside.fragmentShader.indexOf('lampGlow.g')).toBeGreaterThan(inside.fragmentShader.indexOf('vec3 lampGlow'));
     expect(compiled('ceramic', { map, probe: room }).fragmentShader).not.toContain('lampMap');

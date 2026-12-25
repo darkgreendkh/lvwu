@@ -30,6 +30,8 @@ const POOLS = {
   knob: ['made/knob'],
   pour: ['made/pour'],
   shutter: ['made/shutter'],
+  fridgeOpen: ['made/fridge-open'],
+  fridgeClose: ['made/fridge-close'],
 } satisfies Record<string, string[]>;
 export type Cue = keyof typeof POOLS;
 
@@ -42,11 +44,12 @@ const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { rain: 0.62, rainIndoors:
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
   doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2, cricket: 0.1, frog: 0.16,
-  quack: 0.3, oar: 0.26, page: 0.2, meow: 0.26, knob: 0.2, pour: 0.3, shutter: 0.25,
+  quack: 0.3, oar: 0.26, page: 0.2, meow: 0.26, knob: 0.2, pour: 0.3, shutter: 0.25, fridgeOpen: 0.34, fridgeClose: 0.42,
 };
 /** What sounds from one spot for as long as something goes on. Fetched the first time it is wanted. */
 const HELD = {
   kettle: { files: ['made/kettle'], gain: 0.3 }, whistle: { files: ['made/whistle'], gain: 0.12 }, purr: { files: ['made/purr'], gain: 0.4 },
+  fridge: { files: ['made/fridge-hum'], gain: 0.07 },
   radio: { files: ['made/radio-lakeside', 'made/radio-after-rain', 'made/radio-by-the-fire'], gain: 0.55 },
 } as const;
 export type Held = keyof typeof HELD;

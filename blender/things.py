@@ -84,7 +84,7 @@ def led(w, at, along='x'):
 
 
 def hall():
-    """By the front door, and the shelf that lights the sink corner. Layout coordinates."""
+    """By the front door, and on the kitchen's walls. Layout coordinates."""
     f, wall = HOUSE['levels']['f1'], Z0
     # Coat rail over the shoe cabinet.
     p = [box((0.74, 0.085, 0.018), (-2.4, f + 1.68, wall + 0.0095), 'oak', bevel=0.004)]
@@ -101,16 +101,8 @@ def hall():
     y, w, h = f, 1.0, 2.15
     for e in (-1, 1): p.append(box((0.07, h + 0.065, 0.013), (-1.1 + e * (w / 2 + 0.03), y + (h + 0.065) / 2, wall + 0.006), 'oak', bevel=0.003, grain='y'))
     p.append(box((w - 0.01, 0.07, 0.013), (-1.1, y + h + 0.03, wall + 0.006), 'oak', bevel=0.003))
-    # Shelf right of the sink window, at the height of the open shelves round the corner.
-    y, x0, x1 = f + 1.55, 2.80, HX0 - 0.01
-    p += [box((x1 - x0, 0.032, 0.2), ((x0 + x1) / 2, y, wall + 0.1), 'oak', bevel=0.004)] + [box((0.02, 0.09, 0.15), (x, y - 0.06, wall + 0.075), 'black-metal') for x in (x0 + 0.12, x1 - 0.12)]
-    p += led(x1 - x0 - 0.34, ((x0 + x1) / 2, y - 0.021, wall + 0.14))
-    top = y + 0.016
-    p += [pot(0.07, 0.055, (2.96, top + i * 0.02, wall + 0.1), 'ceramic', foot=0.5) for i in range(3)]
-    p += pot_plant((3.20, top, wall + 0.1), 0.05, 0.085, seed=71, n=20, reach=0.15)
-    for i, (t, k, r) in enumerate(((0.03, 6, 92), (0.024, 2, 83), (0.028, 9, 97))): p += book((3.44, top + (0, 0.03, 0.054)[i], wall + 0.1), 0.17 - 0.008 * i, 0.22 - 0.012 * i, t, BOOK[k], rot=(0, r, 0))
-    for i, (r, k) in enumerate(((0.045, 0.14), (0.04, 0.10))): p += [lathe([(0, 0), (r, 0), (r + 0.002, 0.004), (r + 0.002, k), (0, k)], (3.70 + i * 0.12, top, wall + 0.1), 'ceramic-dark' if i else 'ceramic', segs=28), lathe([(r, 0), (r + 0.001, 0.016), (0, 0.018)], (3.70 + i * 0.12, top + k, wall + 0.1), 'oak', segs=28)]
-    return p
+    import kitchen
+    return p + kitchen.walls()
 
 
 def upstairs_things():

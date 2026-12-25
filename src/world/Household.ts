@@ -5,8 +5,9 @@ import { groundHeight } from '../layout/grounds';
 import { expandHouse, rotate } from '../layout/house';
 import { snowDepth } from '../outdoors/terrain';
 import { Wildlife } from '../outdoors/wildlife';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SeatSpec } from '../player/Seat';
-import type { Assets, Reflections } from '../render/assets';
+import type { Assets, Reflections, Rest as Furnishing } from '../render/assets';
 import type { SceneSpec } from '../scenes';
 import { Boat } from './Boat';
 import { Book, type Rest, restOnShelf, restOnTable } from './Book';
@@ -15,6 +16,8 @@ import { BOARD_SNOW, Cat, catSpot } from './Cat';
 import { onBoards } from './CatWalk';
 import { CURTAINS, Curtain } from './Curtains';
 import { Footprints } from './Footprints';
+import { FRIDGE_SPILL, Fridge } from './Fridge';
+import { SPILL } from './Circuit';
 import { Kettle } from './Kettle';
 import { Radio } from './Radio';
 import { Steam } from './Steam';
@@ -30,7 +33,7 @@ const BY_LAMPS = new THREE.Color(0.075, 0.054, 0.03);
 /** The snow one walks on out there. */
 const snowHeight = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
 
-export interface Around { eye: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
+export interface Around { eye: THREE.Vector3; feet: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
 
 /** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
 export class Household {
@@ -39,6 +42,7 @@ export class Household {
   readonly curtains: Curtain[];
   readonly kettle: Kettle;
   readonly radio: Radio;
+  readonly fridge: Fridge;
   readonly cat: Cat;
   readonly boat: Boat;
   readonly wildlife: Wildlife;
@@ -55,8 +59,10 @@ export class Household {
   onBoard?: (seat: SeatSpec) => void;
   onAshore?: () => void;
   onRead?: (book: Book) => void;
+  /** A door of the fridge wants room. */
+  onPush?: (x: number, z: number) => void;
 
-  constructor(private readonly assets: Assets) {
+  constructor(private readonly assets: Assets, rest: Pick<Furnishing, 'models' | 'fridge'>, physics: PhysicsWorld) {
     const { surfaces, extras, reflecting } = assets;
     this.books = [new Book(NOTES, { hand: true }, assets.blank), new Book(FIELD_NOTES, { hand: false }, assets.blank)];
     const items = expandHouse().furniture;
@@ -73,9 +79,13 @@ export class Household {
       made.onMove = () => this.play('cloth', { x: c.meet, y: c.top - 0.4, z: c.z }, 0.9);
       return made;
     });
-    const hob = place('counter-e', -0.56, 0.909, -0.14); const cup = place('counter-e', -0.18, 0.903, -0.1); const shelf = place('bookshelf-low', 0.34, 0.9, 0.02);
+    const hob = place('counter-e', -0.56, 0.931, -0.14); const cup = place('counter-e', -0.18, 0.903, -0.1); const shelf = place('bookshelf-low', 0.34, 0.9, 0.02);
     this.kettle = new Kettle(extras.kettle, extras.cup, hob.at, hob.turn + 0.5, cup.at);
     this.kettle.onPour = () => this.play('pour', cup.at, 1);
+    this.fridge = new Fridge(items.find((i) => i.id === 'fridge')!, physics);
+    this.fridge.fill((id) => rest.models.room.children.find((n) => n.name === id), rest.fridge);
+    for (const d of this.fridge.doors) d.onPush = (x, z) => this.onPush?.(x, z);
+    for (const d of this.fridge.doors) d.onMove = (what) => this.play(what === 'open' ? 'fridgeOpen' : 'fridgeClose', d.middle, d.leaf.id === 'fridge' ? 1 : 0.8);
     this.radio = new Radio(shelf.at, shelf.turn);
     this.cat = new Cat(extras['cat-asleep'], extras['cat-awake'], assets.coats);
     this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8, this.cat.mind.out); };
@@ -95,8 +105,8 @@ export class Household {
     const lying = place('coffee-table', 0.14, 0.4, -0.03); const shelves = place('book-wall', 0, 0, 0);
     this.books[0].stays = true; this.books[0].find = (): Rest => restOnTable(lying.at, lying.turn + THREE.MathUtils.degToRad(24), (frame, box) => pluckBox(assets.models.room, frame, box));
     this.books[1].find = (): Rest => restOnShelf(shelves.at, shelves.turn, this.eyes, (frame, ray) => pluckBook(assets.models.suite, frame, ray, -0.12, 2.7));
-    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.paws.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
-    this.interactables.push(...this.curtains, this.kettle, this.radio, this.cat, this.boat);
+    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.fridge.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.paws.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
+    this.interactables.push(...this.curtains, this.kettle, ...this.fridge.interactables, this.radio, this.cat, this.boat);
   }
 
   private reads(book: Book, object: THREE.Object3D, prompt: string): void {
@@ -168,6 +178,8 @@ export class Household {
     const away = o.eye.distanceTo(this.kettle.object.position);
     this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
     this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12);
+    if (this.fridge.update(dt, o.feet, o.exposure)) moved = true;
+    SPILL.value.x = this.fridge.spill * FRIDGE_SPILL;
     const upstairs = this.cat.spot.room !== 'hall';
     this.cat.mind.floor.open = o.wayOut;
     if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
@@ -180,7 +192,8 @@ export class Household {
     this.smoke.update(dt, o.outside ? o.fire * (spec?.fall ? 0.7 : 1) : 0);
     if (camera) { this.eyes = camera; this.books.forEach((b, i) => { b.update(dt, camera, o.exposure, i ? o.lit('study') : hall); }); }
     if (sound) {
-      const { kettle, radio, cat } = this;
+      const { kettle, radio, cat, fridge } = this;
+      sound.hold('fridge', fridge.openness, fridge.doors[0].object.position);
       sound.hold('kettle', kettle.hum, kettle.object.position);
       sound.hold('whistle', kettle.whistle, kettle.spout);
       sound.hold('radio', radio.on ? 1 : 0, radio.object.position, radio.take);

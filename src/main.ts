@@ -284,6 +284,7 @@ async function start(): Promise<void> {
       await world.furnish(await bring(), renderer, camera);
       const home = world.household!;
       home.sound = sound;
+      home.onPush = (x, z) => player.nudge(x, z);
       home.onRead = () => hud.setHint(doing());
       home.onBoard = (seat) => { player.sit(seat); hud.setHint(doing()); };
       home.onAshore = () => player.teleport(home.boat.seat.standPosition);

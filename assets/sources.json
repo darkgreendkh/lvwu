@@ -634,5 +634,243 @@
    "size": 3654915,
    "md5": "c87f87cc0cdf6c88fdc227b119f8a77b"
   }
+ ],
+ "makehuman": [
+  {
+   "file": "makehuman_system_assets_cc0.zip",
+   "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+   "size": 280737770,
+   "md5": "e7fb9e4760aae50c910045c74e7fce66"
+  }
+ ],
+ "mpfb2": [
+  {
+   "file": "asian-female-young.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/asian-female-young.target.gz",
+   "size": 135687,
+   "md5": "0287cb01d01f94aa04fa5500a70d7ccd"
+  },
+  {
+   "file": "asian-male-young.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/asian-male-young.target.gz",
+   "size": 130005,
+   "md5": "fb4ae0438119fcbe8fc94cd69e732ab1"
+  },
+  {
+   "file": "base.obj",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/3dobjs/base.obj",
+   "size": 1808470,
+   "md5": "a6beed2fc515ad14870422db9ba8e570"
+  },
+  {
+   "file": "basemesh_vertex_groups.json",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/mesh_metadata/basemesh_vertex_groups.json",
+   "size": 87722,
+   "md5": "3f05ea64ba31b5ac97c71052fdbdf52d"
+  },
+  {
+   "file": "chin-prominent-incr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/chin/chin-prominent-incr.target.gz",
+   "size": 565,
+   "md5": "fe46dc736269aca7a6d3ab1ed45c76e0"
+  },
+  {
+   "file": "chin-triangle.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/chin/chin-triangle.target.gz",
+   "size": 1657,
+   "md5": "41f2ddabe2579156beaa5ba55c5c97cd"
+  },
+  {
+   "file": "chin-width-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/chin/chin-width-decr.target.gz",
+   "size": 768,
+   "md5": "61a8b719c0295d8e883da9ab35eb407b"
+  },
+  {
+   "file": "eye-left-slit.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units/caucasian/eye-left-slit.target.gz",
+   "size": 1280,
+   "md5": "b3b6f27d51102c583284a131199b4aa8"
+  },
+  {
+   "file": "eye-right-slit.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units/caucasian/eye-right-slit.target.gz",
+   "size": 713,
+   "md5": "a7f9d7c1818f0f3d4023808b18b4a824"
+  },
+  {
+   "file": "eyebrows-left-inner-up.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units/caucasian/eyebrows-left-inner-up.target.gz",
+   "size": 291,
+   "md5": "d4a70b2e0c6db399788159280c97c8c5"
+  },
+  {
+   "file": "eyebrows-right-inner-up.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units/caucasian/eyebrows-right-inner-up.target.gz",
+   "size": 278,
+   "md5": "6d423cb848ac1d4f2a63e52f41e6770f"
+  },
+  {
+   "file": "female-young-averagemuscle-averageweight-idealproportions.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions.target.gz",
+   "size": 90112,
+   "md5": "1dcd22526752f6bc811bbd536dbc7e8c"
+  },
+  {
+   "file": "head-oval.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/head/head-oval.target.gz",
+   "size": 9625,
+   "md5": "a7d10fabf67b1c64440ee8c9d1e55921"
+  },
+  {
+   "file": "head-rectangular.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/head/head-rectangular.target.gz",
+   "size": 2936,
+   "md5": "b4e4d858f011b5616e33b2907835c4d7"
+  },
+  {
+   "file": "l-cheek-bones-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/cheek/l-cheek-bones-decr.target.gz",
+   "size": 492,
+   "md5": "994cc1db6d38935b019c31a8261cdc96"
+  },
+  {
+   "file": "l-eye-scale-incr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/eyes/l-eye-scale-incr.target.gz",
+   "size": 3270,
+   "md5": "f664afea1806aac0b10dd1655d1b240f"
+  },
+  {
+   "file": "male-young-averagemuscle-averageweight-idealproportions.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/proportions/male-young-averagemuscle-averageweight-idealproportions.target.gz",
+   "size": 39334,
+   "md5": "23c38de56e6fcd59d03c98a09f9213e3"
+  },
+  {
+   "file": "mouth-corner-puller.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/expression/units/caucasian/mouth-corner-puller.target.gz",
+   "size": 4152,
+   "md5": "e3c08feb15b6ec0462d289f68b2c8cfb"
+  },
+  {
+   "file": "mouth-lowerlip-height-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/mouth/mouth-lowerlip-height-decr.target.gz",
+   "size": 507,
+   "md5": "9fdf4c41603d3c92b154ce48dfa84bcd"
+  },
+  {
+   "file": "mouth-lowerlip-volume-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/mouth/mouth-lowerlip-volume-decr.target.gz",
+   "size": 391,
+   "md5": "9c6d9554931f25b43dd154f027e9bdec"
+  },
+  {
+   "file": "mouth-scale-horiz-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/mouth/mouth-scale-horiz-decr.target.gz",
+   "size": 3038,
+   "md5": "ec75c5a26db6bdaa9585ef780a512f62"
+  },
+  {
+   "file": "mouth-upperlip-height-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/mouth/mouth-upperlip-height-decr.target.gz",
+   "size": 870,
+   "md5": "f516cbac7603d6b651a30e7ee9aacb8f"
+  },
+  {
+   "file": "mouth-upperlip-volume-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/mouth/mouth-upperlip-volume-decr.target.gz",
+   "size": 580,
+   "md5": "c4f44646d33bb3d43ec924065dc31409"
+  },
+  {
+   "file": "nose-point-width-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/nose/nose-point-width-decr.target.gz",
+   "size": 416,
+   "md5": "a55940a9ae33890f6f9811f493495808"
+  },
+  {
+   "file": "nose-scale-horiz-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/nose/nose-scale-horiz-decr.target.gz",
+   "size": 1234,
+   "md5": "acd316fcd5f77904cff6ad38b0a8ce2a"
+  },
+  {
+   "file": "nose-volume-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/nose/nose-volume-decr.target.gz",
+   "size": 251,
+   "md5": "7a8ec8c609c0a3be07fb1c1df98a73d5"
+  },
+  {
+   "file": "r-cheek-bones-decr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/cheek/r-cheek-bones-decr.target.gz",
+   "size": 483,
+   "md5": "e274ed2e78dd9fd7a8dd9e73541ca77a"
+  },
+  {
+   "file": "r-eye-scale-incr.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/eyes/r-eye-scale-incr.target.gz",
+   "size": 3070,
+   "md5": "7ac3fea5f768ddf58b6e60beffbad4f1"
+  },
+  {
+   "file": "rig.default.json",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/rigs/standard/rig.default.json",
+   "size": 130835,
+   "md5": "1fe13761e5ff9038f0b1d218b0e9033f"
+  },
+  {
+   "file": "universal-female-young-averagemuscle-averageweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-female-young-averagemuscle-averageweight.target.gz",
+   "size": 78,
+   "md5": "cb93d335ddc11f5101cdb64ca01d061e"
+  },
+  {
+   "file": "universal-female-young-averagemuscle-minweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-female-young-averagemuscle-minweight.target.gz",
+   "size": 44735,
+   "md5": "1272f9642eb9d1dcaf2dfbdc5a499996"
+  },
+  {
+   "file": "universal-female-young-minmuscle-averageweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-female-young-minmuscle-averageweight.target.gz",
+   "size": 27488,
+   "md5": "4b8a89d69517bdefd4fc823ea3ff3129"
+  },
+  {
+   "file": "universal-female-young-minmuscle-minweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-female-young-minmuscle-minweight.target.gz",
+   "size": 99371,
+   "md5": "3893d5383ae5d1e84fcb30a75b709ee8"
+  },
+  {
+   "file": "universal-male-young-averagemuscle-averageweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-male-young-averagemuscle-averageweight.target.gz",
+   "size": 76,
+   "md5": "4954c70454e29bfd2b2ba5abbfae93e0"
+  },
+  {
+   "file": "universal-male-young-averagemuscle-minweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-male-young-averagemuscle-minweight.target.gz",
+   "size": 42696,
+   "md5": "0cb6f4f288df77fb9b702d0da300aa3b"
+  },
+  {
+   "file": "universal-male-young-maxmuscle-averageweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-male-young-maxmuscle-averageweight.target.gz",
+   "size": 45597,
+   "md5": "42f2bb08fe46b0b00d64aa9997ea60c3"
+  },
+  {
+   "file": "universal-male-young-maxmuscle-minweight.target.gz",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/targets/macrodetails/universal-male-young-maxmuscle-minweight.target.gz",
+   "size": 47278,
+   "md5": "2121ad26ac6a999b39b6a7589adac19b"
+  },
+  {
+   "file": "weights.default.json",
+   "url": "https://raw.githubusercontent.com/makehumancommunity/mpfb2/30c159e4632ce72a6c0c6ec9650987cf432608cc/src/mpfb/data/rigs/standard/weights.default.json",
+   "size": 5268843,
+   "md5": "ced81d6e2a3ce8bf31c5ca30eb3361f4"
+  }
  ]
 }

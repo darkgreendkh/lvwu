@@ -4,6 +4,11 @@
 
 房屋、家具、树木、灌木、石头等模型全部由本仓库 `blender/` 里的脚本生成。
 
+走动的两个人另有三处来源：
+
+- 头、手、脚的形状和皮肤：[MakeHuman](https://static.makehumancommunity.org) 的系统素材包，以及 [MPFB2](https://github.com/makehumancommunity/mpfb2) 里的底模、体型和骨架数据，都以 CC0 发布。没有用 MPFB2 的程序。衣服、鞋、头发由本仓库的脚本做成。
+- 动作：[CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu)，从 [una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap) 取得 B. Hahne 转成的 BVH。The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
 | 名称 | 用途 |
 | --- | --- |
 | [autumn_field_puresky](https://polyhaven.com/a/autumn_field_puresky) | 天空照片（秋晴，待用） |

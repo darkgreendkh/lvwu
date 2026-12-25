@@ -92,7 +92,6 @@ async function start(): Promise<void> {
     manager.onProgress = (_url, done, total) => { if (mine === order) hud.setProgress(done / total); };
     return manager;
   };
-  /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
   /** The stones of the beach that can be picked up: they are lit like whoever carries them. */
   const scatter = async (assets: Assets): Promise<void> => {
     const m = new THREE.MeshStandardMaterial({ color: 0xb8b2a8, map: grain(), roughness: 0.62, envMap: assets.blank }); wanders(m, walker.person.air); const stones = new Pebbles({ ground: groundHeight, ice: (x, z) => world.iceAt(x, z) }, Math.random, m); acts.pebbles = stones;
@@ -102,6 +101,7 @@ async function start(): Promise<void> {
       if (kind === 'ice') sound.play('stone', { at, gain: 0.10 + 0.25 * force, pitch: 1.9, outdoors: true }); else sound.play(wet ? 'oar' : 'gravel', { at, gain: (kind === 'sink' ? 0.5 : 0.28) * (0.4 + 0.6 * force), pitch: kind === 'skip' ? 1.9 : 1.25, outdoors: true });
     };
   };
+  /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
   const embody = async (): Promise<void> => {
     if (!assets || viewId) return;
     try { (await walker.dress(settings.person, world.sceneId!.split('-')[0] as Season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); if (!acts.pebbles) await scatter(assets); } catch (err) { console.error(err); }

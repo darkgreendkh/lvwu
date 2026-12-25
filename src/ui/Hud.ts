@@ -72,7 +72,7 @@ export class Hud {
     this.blink.className = 'blink';
     const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
     this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p><div class="bar"><i></i></div>
-      <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>数字键直接到达：${places}</p>
+      <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>C 蹲下　空格 跳　Z 就地坐下　V 从身后看自己</p><p>数字键直接到达：${places}</p>
       <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 ${Object.entries(TIMES).map(([id, name]) => `<button data-time="${id}">${name}</button>`).join('')}</div></div>
       <div class="set play"><div role="group" aria-label="人物">人物 ${PEOPLE.map((w) => `<button data-person="${w}">${NAMES[w]}</button>`).join('')}</div><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>`;
     this.wireScene(onChange);

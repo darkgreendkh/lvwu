@@ -58,7 +58,9 @@ describe('changes to three\'s shaders', () => {
       m.onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
       for (const part of ['vMapUv = painted;', 'transformed *= swell;', 'attribute vec4 grown;']) expect(s.vertexShader).toContain(part);
       expect(s.fragmentShader).toContain('diffuseColor.a = vStalk > 0.5'); expect(s.fragmentShader).not.toContain('#include <map_fragment>');
-      if (lib === THREE.ShaderLib.physical) { expect(s.vertexShader).toContain('modelMatrix * instanceMatrix * vec4(transformed, 1.0)'); expect(s.fragmentShader).toContain('diffuseColor.rgb = stalks;'); }
+      if (lib === THREE.ShaderLib.physical) { expect(s.vertexShader).toContain('modelMatrix * instanceMatrix * vec4(transformed, 1.0)'); expect(s.fragmentShader).toContain('diffuseColor.rgb = stalks;');
+        // A leaf far along the wall gets the porch lamp from the side, as the boards behind it do.
+        expect(s.fragmentShader).toContain('lampsNear(vProbeWorld, transformNormalByInverseViewMatrix(geometryNormal, viewMatrix))'); expect(s.fragmentShader).not.toContain('lampsNear(vProbeWorld);'); }
     }
   });
 

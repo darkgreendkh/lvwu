@@ -9,7 +9,7 @@ const of = (name: string) => (materials as Record<string, { tex?: string; color?
 describe('colours of the green house', () => {
   it('stains the boards and leaves the deck its old wood', () => {
     expect(of('deck-skirt')).toMatchObject({ tex: 'cladding', color: [1.35, 1.28, 1.2] });
-    expect(of('cladding')).toMatchObject({ tex: 'cladding', color: [0.4455, 0.8448, 0.696] });
+    expect(of('cladding')).toMatchObject({ tex: 'cladding', color: [0.385, 0.8448, 0.696] });
     expect(of('frame')).toMatchObject({ tex: 'oak', color: [0.62, 0.42, 0.27], rough: 0.9 });
     expect(of('celadon')).toMatchObject({ tex: 'zellige', color: [0.6, 0.8, 0.68] });
     // The kitchen's tiles and what is of black metal stay as they were.

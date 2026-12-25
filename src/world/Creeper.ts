@@ -91,6 +91,9 @@ const PAINT: Record<Exclude<Plants, 'winter'>, { vein: number[]; rim: number[]; 
   autumn: { vein: [0.44, 0.23, 0.045, 0.45], rim: [0.15, 0.012, 0.018, 0.65], stalk: [0.15, 0.018, 0.014] },
 };
 
+/** A lamp on the wall lights what grows there by the side it comes from, as it does the boards behind: far along the wall next to nothing. */
+const sideways = (f: string): string => f.replace('lampsNear(vProbeWorld);', 'lampsNear(vProbeWorld, transformNormalByInverseViewMatrix(geometryNormal, viewMatrix));');
+
 /** The shoots as half-round ribs on the wall. */
 function ribs(shoots: Shoot[]): THREE.BufferGeometry {
   const at: number[] = []; const normal: number[] = []; const index: number[] = [];
@@ -138,6 +141,7 @@ export class Creeper {
           // From below a leaf is paler and dull.
           if (!gl_FrontFacing) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.0, 1.25, 0.8), 0.35) * 1.15;
           if (vStalk > 0.5) diffuseColor.rgb = stalks;`);
+      s.fragmentShader = sideways(s.fragmentShader);
     };
     m.customProgramCacheKey = () => `${key}-creeper`;
     this.leaves = new THREE.InstancedMesh(this.blades[0], m, leaves.length);
@@ -152,7 +156,9 @@ export class Creeper {
       grown.set([way.dot(x), way.dot(y), way.dot(z), kind + ((l.tone * 53.1) % 1 < 0.5 ? 4 : 0) + 0.02 + 0.96 * ((l.shade * 77.7) % 1)], i * 4);
     });
     for (const b of this.blades) b.setAttribute('grown', new THREE.InstancedBufferAttribute(grown, 4));
-    const wood = new THREE.Mesh(ribs(shoots), surfaces.make('vine'));
+    const bark = surfaces.make('vine'); const plain = bark.onBeforeCompile; const barkKey = bark.customProgramCacheKey();
+    bark.onBeforeCompile = (s, r) => { plain.call(bark, s, r); s.fragmentShader = sideways(s.fragmentShader); }; bark.customProgramCacheKey = () => `${barkKey}-creeper`;
+    const wood = new THREE.Mesh(ribs(shoots), bark);
     for (const o of [this.leaves, wood]) { o.castShadow = o.receiveShadow = true; this.group.add(o); }
     this.group.name = 'creeper';
     this.wear('summer');

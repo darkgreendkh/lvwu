@@ -3,8 +3,8 @@ import type { Clips } from './Clips';
 import { Face } from './Face';
 import { Gait, plant, wrap, type Ground, type Stride } from './Gait';
 import { reach } from './ik';
-import { ARMS, CHEST, Figure, HAND, HEAD, HIPS, LEG, Pose, SIDES, TOLD_JOINT, TOLD_ON, joint, type Build } from './rig';
-import { down, outOf, over, type Posture } from '../player/Posture';
+import { ARMS, CHEST, Figure, HAND, HANDS, HEAD, HIPS, LEG, Pose, SIDES, TOLD_JOINT, TOLD_ON, framed, joint, type Build } from './rig';
+import { down, outOf, over, type Posture, type Rests } from '../player/Posture';
 import { Life } from './Life';
 import { BRACING, COIL, FALL, HANGING, LANDING, LEAP, RESTING, SQUAT, WAVE, limb, stroll } from './stances';
 
@@ -41,8 +41,13 @@ export interface Resting { seat: { position: V3; yaw: number }; from: Posture | 
 /** Where a hand is to be. */
 export interface Grasp { share: number; readonly at: V3; readonly turn: Q; readonly fingers: Float64Array; /** How far the elbow stands off the side: 0 it hangs, 1 it is lifted. */ out: number }
 /** What the trunk does for the hands: turned to the left, tipped forward, the head bowed (radians). */
-export interface Bow { turn: number; tip: number; nod: number }
+export interface Bow { turn: number; tip: number; nod: number; /** The weight sinks into the knees, metres. */ low: number }
 
+/** How far along the thighs the hands of whoever rests lie, left and right. */
+const LAPS: Partial<Record<Rests, readonly [number, number]>> = { chair: [0.60, 0.80], sofa: [0, 0.58], side: [0.72, 0.62], squat: [0.97, 0] };
+const LYING = [15, 19, 23, 28, 3, 12].map((a) => a * RAD);
+/** How far shoulders come down when the arms hang, degrees; the clothes are cut for that (blender/clothes.py). */
+const SLOPE = 8;
 /** How a look to the side, down and up is shared by hips, belly, waist, chest, neck and head. */
 const ASIDE = [0, 0.08, 0.20, 0.38, 0.55, 0.74, 1]; const DOWN = [0, 0, 0.02, 0.05, 0.30, 0.54, 0.86]; const UPWARD = [0, 0, 0.03, 0.08, 0.35, 0.60, 0.95];
 /** How far the trunk is turned before the feet follow, and how far aside of the look the hips turn when going sideways. */
@@ -69,7 +74,7 @@ export class Body {
   readonly eyes = new THREE.Vector3(); readonly peek = new THREE.Vector3();
   readonly hands: readonly [Grasp, Grasp] = [0, 1].map(() => ({ share: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: new Float64Array(HAND), out: 0.5 })) as unknown as [Grasp, Grasp];
   /** Asked for by whatever the hands are at, afresh in every frame; the trunk follows a little later. */
-  readonly bow: Bow = { turn: 0, tip: 0, nod: 0 }; private readonly bowed: Bow = { turn: 0, tip: 0, nod: 0 };
+  readonly bow: Bow = { turn: 0, tip: 0, nod: 0, low: 0 }; private readonly bowed: Bow = { turn: 0, tip: 0, nod: 0, low: 0 };
   /** How far the shoulders are held out ahead of the chest, for arms whose shoulders nobody sees. */
   readonly shrug = new THREE.Vector3();
   /** Called when trunk and legs are laid out and the arms are not: says where the hands go. */
@@ -210,7 +215,7 @@ export class Body {
 
   /** The trunk goes along with the hands. */
   private bowing(dt: number, d: Doing): void {
-    const { bow, bowed, pose: { turn } } = this; for (const w of ['turn', 'tip', 'nod'] as const) bowed[w] = smooth(bowed[w], bow[w], 0.075, dt); const seen = 1 - 0.8 * d.own; const tip = bowed.tip * seen; if (Math.abs(bowed.turn) + Math.abs(tip) + Math.abs(bowed.nod) < 1e-4) return;
+    const { bow, bowed, pose: { turn } } = this; for (const w of ['turn', 'tip', 'nod', 'low'] as const) bowed[w] = smooth(bowed[w], bow[w], 0.075, dt); const seen = 1 - 0.8 * d.own; const tip = bowed.tip * seen; if (Math.abs(bowed.turn) + Math.abs(tip) + Math.abs(bowed.nod) + bowed.low < 1e-4) return; this.pose.hips.y -= bowed.low * seen / this.build.leg;
     for (let i = 1; i < 4; i++) turn[i].multiply(q0.setFromAxisAngle(Y, bowed.turn / 3)).multiply(q0.setFromAxisAngle(X, -tip / 3)); for (const i of [4, 5]) turn[i].multiply(q0.setFromAxisAngle(Y, -bowed.turn * 0.45)); turn[6].multiply(q0.setFromAxisAngle(X, -bowed.nod * seen));
   }
 
@@ -290,7 +295,7 @@ export class Body {
       }
       need = Math.max(need, (now + by) * (f.down ? 1 : smoothstep(f.s, 0.55, 1)));
     }
-    need = clamp(Math.max(need, 0.15 * gait.flight), 0, 0.34) * (1 - this.rested); const before = this.sunk; this.sunk = need > this.sunk ? Math.min(smooth(this.sunk, need, 0.03, dt), this.sunk + 1.4 * dt) : smooth(this.sunk, need, 0.10, dt); this.raise(before - this.sunk);
+    need = clamp(Math.max(need, (gait.climb < 0 ? 0.11 : 0.15) * gait.flight), 0, 0.34) * (1 - this.rested); const before = this.sunk; this.sunk = need > this.sunk ? Math.min(smooth(this.sunk, need, 0.03, dt), this.sunk + 1.4 * dt) : smooth(this.sunk, need, 0.10, dt); this.raise(before - this.sunk);
     for (const k of [0, 1] as const) {
       const s = SIDES[k]; const f = gait.feet[k]; const thigh = joint(`thigh${s}`); const shin = joint(`shin${s}`); const foot = joint(`foot${s}`); const toes = joint(`toes${s}`); figure.follow(thigh); const hip = figure.at[thigh];
       // Knees point between where the hips and where the foot points.
@@ -308,12 +313,29 @@ export class Body {
     out.set(lerp(aside * side, x * radial, w), 0, lerp(0, z * radial, w)).multiplyScalar(share).applyQuaternion(figure.skin[HIPS]);
   }
 
+  /** Hands that lie on the legs of whoever sits, or on the knee one has put up: how far along the thigh, left and right, 0 where they do something else. */
+  private onLap(k: 0 | 1): boolean {
+    const r = this.resting; if (!r) return false; const along = LAPS[r.to.kind]?.[k] ?? 0; const before = r.from ? LAPS[r.from.kind]?.[k] ?? 0 : 0; const far = along || before; if (!far) return false; const { figure, lap: g } = this;
+    g.share = (along ? (before ? 1 : smoothstep(r.u, 0.58, 1)) : 1 - smoothstep(r.u, 0, 0.35)); if (g.share < 0.002) return false; const s = SIDES[k]; const hip = figure.at[joint(`thigh${s}`)]; const kn = figure.at[joint(`shin${s}`)]; a1.copy(kn).sub(hip).normalize(); a3.set(0, 1, 0).addScaledVector(a1, -a1.y).normalize();
+    // The palm on the thigh, the fingers toward the knee and a little inward; over the knee they hang down.
+    a2.copy(hip).lerp(kn, far).addScaledVector(a3, lerp(0.092, 0.080, far)); axis.set(k ? 1 : -1, 0, 0).applyQuaternion(figure.full[HIPS]); a0.copy(a1).addScaledVector(axis, -0.30).addScaledVector(Y, -0.9 * smoothstep(far, 0.8, 1)).normalize(); g.at.copy(a2).addScaledVector(a0, -0.055).addScaledVector(axis, 0.012);
+    a3.negate(); a3.addScaledVector(a0, -a3.dot(a0)).normalize(); framed(a0, a3, HANDS[k], g.turn); g.out = 0.42; for (let i = 0; i < HAND; i++) g.fingers[i] = LYING[i]; return true;
+  }
+  private readonly lap: Grasp = { share: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: new Float64Array(HAND), out: 0.4 };
+
+  /** Brings a hand to where it is wanted, as far as it is wanted; `turn`: how the hand is turned, and will be. */
+  private take(k: 0 | 1, g: Grasp, turn: Q): void {
+    const { figure, build } = this; const s = SIDES[k]; const arm = joint(`arm${s}`); const fore = joint(`fore${s}`); const hand = joint(`hand${s}`);
+    a2.copy(figure.at[hand]).lerp(g.at, g.share); a1.set((k ? 1 : -1) * lerp(0.12, 0.98, g.out), lerp(-0.95, -0.45, g.out), lerp(0.30, 0.60, g.out)).applyQuaternion(figure.full[CHEST]); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.negate(); limb(a0, a3, a1, ARMS[k], false, q0, q2);
+    figure.turn(arm, q0); figure.turn(fore, q2); figure.follow(fore); figure.follow(hand); figure.turn(hand, turn.slerp(g.turn, g.share)); for (let i = 0; i < HAND; i++) fingers[i] += (g.fingers[i] - fingers[i]) * g.share;
+  }
+
   private arms(): void {
     const { figure, pose, build } = this;
     for (const k of [0, 1] as const) {
       const s = SIDES[k]; const o = k ? 11 : 7; const clav = joint(`clav${s}`); const arm = joint(`arm${s}`); const fore = joint(`fore${s}`); const hand = joint(`hand${s}`); const g = this.hands[k];
-      // A raised arm takes its shoulder along.
-      q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = smoothstep(a0.y, -0.2, 1) * 26 * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.at[clav].add(this.shrug); figure.turn(arm, q1); figure.follow(arm);
+      // A raised arm takes its shoulder along; over a hanging one it slopes.
+      q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = (smoothstep(a0.y, -0.2, 1) * 26 - (1 - smoothstep(a0.y, -0.95, -0.05)) * SLOPE) * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.at[clav].add(this.shrug); figure.turn(arm, q1); figure.follow(arm);
       q2.copy(q1).multiply(pose.turn[o + 2]); q1.copy(q2).multiply(pose.turn[o + 3]); figure.turn(fore, q2); figure.follow(fore); figure.turn(hand, q1); figure.follow(hand); for (let i = 0; i < HAND; i++) fingers[i] = pose.hands[k * HAND + i];
       // The recorded arms belonged to people slimmer than these clothes: they swing past them, not through.
       a0.set(0, 0, 0); for (const j of CLEARS[k]) { a1.copy(build.rest[j]).sub(build.rest[hand]).applyQuaternion(figure.skin[hand]).add(figure.at[hand]); this.clear(a1, k ? 1 : -1, a2); if (a2.lengthSq() > a0.lengthSq()) a0.copy(a2); }
@@ -321,10 +343,7 @@ export class Body {
         a2.copy(figure.at[hand]).add(a0); a1.copy(figure.at[fore]).sub(figure.at[arm]).add(a0); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.set((k ? 1 : -1) * 0.2, 0, -1).applyQuaternion(figure.full[CHEST]);
         q3.copy(figure.full[arm]); figure.turn(arm, q3.premultiply(q0.setFromUnitVectors(a1.copy(figure.at[fore]).sub(figure.at[arm]).normalize(), a0.normalize()))); a1.copy(figure.at[hand]).sub(figure.at[fore]).normalize(); figure.follow(fore); q3.copy(q2); figure.turn(fore, q2.premultiply(q0.setFromUnitVectors(a1, a3.normalize()))); figure.follow(fore); figure.follow(hand);
       }
-      if (g.share > 0.001) {
-        a2.copy(figure.at[hand]).lerp(g.at, g.share); a1.set((k ? 1 : -1) * lerp(0.12, 0.98, g.out), lerp(-0.95, -0.45, g.out), lerp(0.30, 0.60, g.out)).applyQuaternion(figure.full[CHEST]); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.negate(); limb(a0, a3, a1, ARMS[k], false, q0, q2);
-        figure.turn(arm, q0); figure.turn(fore, q2); figure.follow(fore); figure.follow(hand); figure.turn(hand, q1.slerp(g.turn, g.share)); for (let i = 0; i < HAND; i++) fingers[i] += (g.fingers[i] - fingers[i]) * g.share;
-      }
+      if (this.onLap(k)) this.take(k, this.lap, q1); if (g.share > 0.001) this.take(k, g, q1);
       figure.fingers(k, fingers, 0);
     }
   }

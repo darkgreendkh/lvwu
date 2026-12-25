@@ -15,9 +15,9 @@ SIZE = 0.0125         # how finely cloth is woven, metres
 KEEP = os.path.join(H.ROOT, 'build', 'person')
 # How the tops are cut: how low they come, how long the sleeves are (upper arm 1, lower arm 2), the neck (wide, front, back), how loose, how stiff, how heavy.
 TOPS = {
-    'tee': dict(hem=0.80, sleeve=0.66, neck=(0.078, 0.088, 0.012), ease=0.012, slope=0.12, arm_ease=0.013, arm_slope=0.08, bend=0.7, mass=0.16),
-    'knit': dict(hem=0.79, sleeve=1.97, neck=(0.074, 0.072, 0.010), ease=0.009, slope=0.10, arm_ease=0.008, arm_slope=0.04, bend=1.2, mass=0.28, cuff=0.003, band=0.007, ribs=0.05, drop=0.014),
-    'jumper': dict(hem=0.775, sleeve=1.98, neck=(0.074, 0.072, 0.010), ease=0.018, slope=0.12, arm_ease=0.015, arm_slope=0.05, bend=3.0, mass=0.42, cuff=0.005, band=0.010, ribs=0.065, drop=0.022)}
+    'tee': dict(hem=0.80, sleeve=0.62, neck=(0.076, 0.082, 0.012), ease=0.011, slope=0.07, arm_ease=0.012, arm_slope=0.30, bend=1.6, mass=0.16),
+    'knit': dict(hem=0.79, sleeve=1.97, neck=(0.074, 0.070, 0.010), ease=0.010, slope=0.08, arm_ease=0.008, arm_slope=0.30, bend=2.4, mass=0.26, cuff=0.004, band=0.009, ribs=0.05, drop=0.006),
+    'jumper': dict(hem=0.775, sleeve=1.98, neck=(0.074, 0.070, 0.010), ease=0.014, slope=0.08, arm_ease=0.012, arm_slope=0.30, bend=4.0, mass=0.36, cuff=0.006, band=0.012, ribs=0.065, drop=0.010)}
 # How thick their edges are, and how wide the band at the neck.
 EDGES = {'tee': (0.0016, 0.016), 'knit': (0.0030, 0.022), 'jumper': (0.0050, 0.032)}
 
@@ -52,6 +52,29 @@ def bake_modifiers(ob):
     dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
     old = ob.data; ob.modifiers.clear(); ob.data = me; bpy.data.meshes.remove(old)
     return ob
+
+
+SLOPE = 8.0           # how far shoulders come down when the arms hang, degrees: src/person/Body.ts
+
+
+class Hung:
+    """The person as one stands about: arms down beside the body. Clothes are cut on that, for that is how they are mostly seen; `back` takes them to the rest everything else is made in."""
+
+    def __init__(self, h, side=(11.0, 6.0), ahead=(1.0, 12.0)):
+        self.h = h; self.who = h.who; turn = {}; j = h.joint
+        for s, k in SIDES.items():
+            up, low = j[f'fore{s}'] - j[f'arm{s}'], j[f'hand{s}'] - j[f'fore{s}']; want = lambda out, fore: np.array([k * math.sin(math.radians(out)), -math.cos(math.radians(out)), -math.tan(math.radians(fore))])
+            a, b = want(side[0], ahead[0]), want(side[1], ahead[1]); turn[f'arm{s}'] = H.frame(a, b) @ H.frame(up, low).T; turn[f'fore{s}'] = H.frame(b, -a) @ H.frame(low, -up).T; turn[f'hand{s}'] = turn[f'fore{s}']; turn[f'clav{s}'] = H.about([0, 0, 1], k * -SLOPE)
+        self.W, self.at = h.spread(turn); self.weights = h.weights; self.v = h.posed(turn, h.v); self.joint = {n: self.at.get(n, j[n]) for n in j}; self.scale = h.scale; self.eyes = h.eyes
+
+    def back(self, v, w, n=None):
+        """Corners (and which way they face) from here to the rest, each the way its own joints go."""
+        w = w / w.sum(1, keepdims=True); M = np.zeros((len(v), 3, 3)); t = np.zeros((len(v), 3))
+        for i, name in enumerate(H.JOINTS):
+            if name in self.W: M += w[:, i, None, None] * self.W[name]; t += w[:, i, None] * (self.at[name] - self.W[name] @ self.h.joint[name])
+        out = np.linalg.solve(M, (v - t)[..., None])[..., 0]
+        if n is None: return out
+        nn = np.einsum('kji,kj->ki', M, n); return out, nn / np.linalg.norm(nn, axis=1, keepdims=True)
 
 
 class Suit:
@@ -237,7 +260,7 @@ def normals(ob):
 class Hang:
     """How far from its axis a tube of cloth stands all round a trunk or a limb when it falls straight from the widest place above. `tree`: what it falls over, measured from outside."""
 
-    def __init__(self, tree, start, end, side, ahead, steps, limit, slope, least, turns=72):
+    def __init__(self, tree, start, end, side, ahead, steps, limit, slope, least, turns=72, even_=0):
         self.start, self.end = np.array(start, float), np.array(end, float); d = self.end - self.start; self.long = np.linalg.norm(d); self.d = d / self.long
         self.a = np.array(side, float); self.a -= self.d * (self.a @ self.d); self.a /= np.linalg.norm(self.a); self.b = np.cross(self.d, self.a)
         if self.b @ np.array(ahead, float) < 0: self.b = -self.b
@@ -257,6 +280,9 @@ class Hang:
         # Cloth bridges hollows round the body as well.
         for _ in range(6): r = np.maximum(r, (np.roll(r, 1, 1) + np.roll(r, -1, 1)) / 2 * 0.999)
         for _ in range(3): r = (np.roll(r, 1, 1) + np.roll(r, -1, 1) + 2 * r) / 4
+        # And from one height to the next it goes over smoothly, never into the body.
+        if even_:
+            for _ in range(even_): q = np.concatenate([r[:1], r, r[-1:]]); r = np.maximum((q[:-2] + q[2:] + 2 * r) / 4, self.body)
         self.r = r
 
     def where(self, p):
@@ -299,6 +325,53 @@ def settle(ob, colliders, frames, mass=0.2, tension=15, bend=0.5, gap=0.003, pin
 
 # ---------------------------------------------------------------- the garments
 
+def iron(ob, cut_, much, rounds, ends=()):
+    """Takes the crumples out of settled cloth: of what it moved since it was cut only the wide, soft swings stay, `much` of them. `ends`: for every hem how far each corner is from it and which way it runs; there the cloth stays as it was cut, level."""
+    pairs = neighbours(ob); d = smooth(corners(ob) - cut_, pairs, rounds) * much
+    for far, way in ends: near = np.clip(far / 0.10, 0, 1); near = near * near * (3 - 2 * near); d = d - way * ((d @ way) * (1 - near))[:, None]
+    v = cut_ + d
+    # Even all over, without drawing in.
+    hold = np.zeros(len(v), bool)
+    for loop in rims(ob): hold[loop] = True
+    for _ in range(5): v = smooth(v, pairs, 1, hold, 0.55); v = smooth(v, pairs, 1, hold, -0.57)
+    place(ob, v)
+
+
+def off_from(ob, tree, gap, which):
+    """No spot of the corners `which` closer than `gap` to what is worn under it, nor in it."""
+    pairs = neighbours(ob)
+    for _ in range(3):
+        v = corners(ob); d = np.zeros((len(v), 3))
+        for i in np.flatnonzero(which):
+            at, normal, _, _ = tree.find_nearest(v[i].tolist())
+            if at is None: continue
+            n = np.array(normal); far = (v[i] - np.array(at)) @ n
+            if far < gap: d[i] = n * (gap - far)
+        # What lies beside comes along, so that no dents are left.
+        size = np.linalg.norm(d, axis=1); wide = smooth(d, pairs, 4) * 1.4; keep = np.linalg.norm(wide, axis=1) > size; place(ob, v + np.where(keep[:, None], wide, d))
+
+
+def hangs_on(h, v, w):
+    """What a top hangs on, evened out: in front the hem lies on the lap of whoever sits."""
+    J = H.JOINTS.index; w = w.copy(); j = h.joint
+    hip = j['thighL'][1]; lap = np.clip((hip + 0.05 - v[:, 1]) / 0.09, 0, 1) * np.clip((j['thighL'][2] + 0.02 - v[:, 2]) / 0.05, 0, 1) * (share(w, *ARM) < 0.2) * 0.6; legs = [J(f'{n}{s}') for s in 'LR' for n in ('thigh', 'thighb')]; had = w[:, legs].sum(1); more = np.maximum(lap - had, 0)
+    right = np.clip(0.5 + v[:, 0] / 0.14, 0, 1); rest = np.maximum(1 - had, 1e-6)
+    for k in range(w.shape[1]):
+        if k not in legs: w[:, k] *= (1 - had - more) / rest
+    for s, part in (('L', 1 - right), ('R', right)): w[:, J(f'thigh{s}')] += more * part
+    return w / w.sum(1, keepdims=True)
+
+
+def level(ob, picked, at, way):
+    """A hem lies in one plane: `at` a place in it, `way` across it. The cloth above comes along a little."""
+    v = corners(ob); near = np.zeros(len(v)); off = np.zeros(len(v))
+    for loop in rims(ob):
+        q = v[loop]
+        if not picked(q): continue
+        d = np.sqrt(((v[:, None] - q[None]) ** 2).sum(2)); k = d.argmin(1); need = -((q - at) @ way); share = np.clip(1 - d.min(1) / 0.06, 0, 1); near = share * share * (3 - 2 * share); off = off + need[k] * near
+    place(ob, v + off[:, None] * way)
+
+
 def sewn(ob, deep, only=None):
     """How firm each corner is made by the hem beside it: 1 at an open edge, nothing `deep` metres in."""
     v = corners(ob); out = np.zeros(len(v))
@@ -334,8 +407,16 @@ def trousers(suit, body, waist, hem, ease, slope, foot, bend, mass, frames=36):
         # The two legs of it do not run into each other.
         new[:, 0] = np.where(mine & (v[:, 1] < crotch + 0.02), k * np.maximum(new[:, 0] * k, 0.009), new[:, 0])
     pairs = neighbours(ob); d = smooth(new - v, pairs, 6); d[np.abs(v[:, 0]) < 1e-3, 0] = 0
-    place(ob, v + d); pins = np.clip((v[:, 1] - (waist - 0.06)) / 0.04, 0, 1)
+    place(ob, v + d); near = np.clip(1.5 - np.hypot(v[:, 0] / 0.11, (v[:, 1] - crotch) / 0.11), 0, 1) * (v[:, 1] > crotch - 0.10); soft = v + d
+    # Seat and crotch are one easy curve, not a ledge.
+    for _ in range(45): soft = soft + (smooth(soft, pairs, 1, None, 0.6) - soft) * near[:, None]
+    soft[np.abs(v[:, 0]) < 1e-3, 0] = 0; place(ob, soft); cut_ = corners(ob); pins = np.clip((v[:, 1] - (waist - 0.06)) / 0.04, 0, 1)
     settle(ob, [body], frames, mass=mass, tension=22, bend=bend, pins=pins, stiff=sewn(ob, 0.03), gap=0.0035, friction=6)
+    iron(ob, cut_, 0.75, 14, [(v[:, 1] - hem, np.array([0, 1.0, 0]))]); level(ob, lambda q: q[:, 1].mean() < 0.5, np.array([0, hem, 0]), np.array([0, 1.0, 0]))
+    # The ends hang on the shins, whatever the feet do.
+    w = smooth(w, pairs, 4); low = np.clip((0.26 - v[:, 1]) / 0.06, 0, 1)
+    for s_ in 'LR':
+        i, j_ = H.JOINTS.index(f'shin{s_}'), [H.JOINTS.index(f'{n}{s_}') for n in ('foot', 'toes')]; t = w[:, j_].sum(1) * low; w[:, j_] *= (1 - low)[:, None]; w[:, i] += t
     ob.name = 'trousers'
     return ob, w
 
@@ -385,7 +466,7 @@ def top(suit, body, over, hem, sleeve, neck, ease, slope, arm_ease, arm_slope, b
         for k in range(2): ob.data.materials.append(bpy.data.materials.new(f'part{k}'))
         ob.data.polygons.foreach_set('material_index', part)
     v = corners(ob); n = normals(ob); w = suit.weights(v); new = v + n * ease * 0.5
-    trunk = Hang(suit.trunk_tree(*over), (0, 1.27, mid), (0, hem, mid), (1, 0, 0), (0, 0, -1), 50, 0.34, slope, 0.1)
+    trunk = Hang(suit.trunk_tree(*over), (0, 1.27, mid), (0, hem, mid), (1, 0, 0), (0, 0, -1), 50, 0.34, slope, 0.1, even_=24)
     s, t, r = trunk.where(v); wide = trunk.look(trunk.r, s, t) + ease
     if band is not None: near = trunk.look(trunk.body, s, t) + band; wide = near + (wide - near) * np.clip((v[:, 1] - hem - 0.045) / 0.05, 0, 1) ** 0.7
     on_arm = np.clip(share(w, *ARM) * 1.3 - 0.1, 0, 1); under = np.clip((1.25 - v[:, 1]) / 0.10, 0, 1) * (1 - on_arm); new = new + (trunk.out(v, wide) - new) * under[:, None]
@@ -393,16 +474,22 @@ def top(suit, body, over, hem, sleeve, neck, ease, slope, arm_ease, arm_slope, b
         a, b, c = j[f'arm{sd}'], j[f'fore{sd}'], j[f'hand{sd}']; mine = (v[:, 0] * k > 0) * on_arm
         for (p, q), first in (((a, b), True), ((b, c), False)):
             if not first and sleeve <= 1: continue
-            tube = Hang(suit.arm_tree, p, q, (k, 0, 0), (0, 0, -1), 30, 0.10, arm_slope, 0.045); s, t, r = tube.where(v); full = np.maximum(tube.look(tube.r, s, t), np.minimum(r, 0.09)) + arm_ease
+            tube = Hang(suit.arm_tree, p, q, (k, 0, 0), (0, 0, -1), 30, 0.10, arm_slope, 0.045, even_=6); s, t, r = tube.where(v); full = np.maximum(tube.look(tube.r, s, t), np.minimum(r, 0.09)) + arm_ease
             if cuff is not None and not first: near = r + cuff; end = np.linalg.norm(c - b) * (sleeve - 1); full = near + (full - near) * np.clip((end - 0.045 - s) / 0.05, 0, 1) ** 0.7
             half = np.linalg.norm(b - a); along = (v - a) @ ((b - a) / half); upper = np.clip((half + 0.03 - along) / 0.06, 0, 1); part = mine * (upper if first else 1 - upper); start = np.clip((along - 0.02) / 0.09, 0, 1) if first else 1.0
             new = new + (tube.out(v, full) - new) * (part * start)[:, None]
-    pairs = neighbours(ob); d = smooth(new - v, pairs, 5); d[np.abs(v[:, 0]) < 1e-3, 0] = 0; place(ob, v + d)
+    pairs = neighbours(ob); d = smooth(new - v, pairs, 5); d[np.abs(v[:, 0]) < 1e-3, 0] = 0; place(ob, v + d); cut_ = corners(ob)
     # The neckline is sewn to its band and stays where it is.
     rim = np.zeros(len(v)); high = {i for loop in rims(ob) for i in loop if v[loop, 1].min() > 1.2}; rim[list(high)] = 1.0; pins = np.minimum(1, smooth(rim, pairs, 2) * 1.6 + rim)
     # It hangs from the shoulders.
     pins = np.maximum(pins, smooth(np.where((n[:, 1] > 0.5) & (v[:, 1] > 1.22) & (np.abs(v[:, 0]) < abs(j['armL'][0])), 0.9, 0.0), pairs, 3))
-    settle(ob, [body, *over], frames, mass=mass, tension=tension, bend=bend, pins=pins, stiff=sewn(ob, 0.025), gap=0.004, friction=16, shrink=-0.02)
+    settle(ob, [body, *over], frames, mass=mass, tension=tension, bend=bend, pins=pins, stiff=sewn(ob, 0.025), gap=0.004, friction=16)
+    ends = [(np.where(on_arm < 0.5, v[:, 1] - hem, 1.0), np.array([0, 1.0, 0]))]; cuffs = {}
+    for s_, k in SIDES.items():
+        a, b, c = j[f'arm{s_}'], j[f'fore{s_}'], j[f'hand{s_}']; p, d_ = (a + (b - a) * sleeve, b - a) if sleeve <= 1 else (b + (c - b) * (sleeve - 1), c - b); d_ = d_ / np.linalg.norm(d_); cuffs[s_] = (p, d_); ends.append((np.where((on_arm >= 0.5) & (v[:, 0] * k > 0), (p - v) @ d_, 1.0), d_))
+    iron(ob, cut_, 0.6, 16, ends); level(ob, lambda q: q[:, 1].mean() < 1.0 and np.ptp(q[:, 0]) > 0.2, np.array([0, hem, 0]), np.array([0, 1.0, 0]))
+    for s_, k in SIDES.items(): level(ob, lambda q: q[:, 1].max() < 1.25 and np.ptp(q[:, 0]) < 0.2 and q[0, 0] * k > 0, *cuffs[s_])
+    off_from(ob, suit.trunk_tree(*over), 0.0055, share(w, *ARM) < 0.3); w = hangs_on(h, v, smooth(w, pairs, 6))
     ob.name = 'top'
     return ob, w, v
 
@@ -551,7 +638,7 @@ def finish(ob, w, up, edges):
             for k in range(1, steps + 1):
                 s = k / steps; way = out * math.cos(lean_in * s) - nn * math.sin(lean_in * s) * (1 if lean_in >= 0 else 1); base = base + way / np.linalg.norm(way, axis=1, keepdims=True) * wide / steps; face_n = nn * math.cos(lean_in * s) + out * math.sin(lean_in * s); lean = way; rows.append((base, face_n, s * wide, 1.0))
         r = thick / 2; far = band[0] if band else 0.0
-        rows += [(base + lean * r * 0.7 - face_n * r * 0.3, lean * 0.7 + face_n * 0.7, far + r, 1.0), (base + lean * r * 0.7 - face_n * r * 1.7, lean * 0.7 - face_n * 0.7, far + 2 * r, 0.85), (base - face_n * thick, -face_n, far + 3 * r, 0.6), (base - face_n * (thick + 0.001) - lean * deep, -face_n, far + 3 * r + deep, 0.25)]
+        rows += [(base + lean * r * 0.7 - face_n * r * 0.3, lean * 0.7 + face_n * 0.7, far + r, 1.0), (base + lean * r * 0.7 - face_n * r * 1.7, lean * 0.7 - face_n * 0.7, far + 2 * r, 0.85), (base - face_n * thick, -face_n, far + 3 * r, 0.6), (base - face_n * (thick + 0.0022) - lean * deep, -face_n, far + 3 * r + deep, 0.25)]
         long = np.concatenate([[0], np.cumsum(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1))])
         # Along the edge the picture goes on from the cloth's own corners.
         for k in range(m):
@@ -578,17 +665,17 @@ def settled(name):
 
 def make(who, what):
     """Cuts one garment, lets it settle, and keeps it."""
-    bpy.ops.wm.read_factory_settings(use_empty=True); h = H.Human(who); suit = Suit(h); os.makedirs(KEEP, exist_ok=True); file = os.path.join(KEEP, f'{who}-{what}'); up = lambda ob: np.tile([0, 1.0, 0], (len(ob.data.polygons), 1)); keep = lambda ob: np.savez(f'{file}-raw.npz', v=corners(ob), f=[list(p.vertices) for p in ob.data.polygons])
+    bpy.ops.wm.read_factory_settings(use_empty=True); h = H.Human(who); hung = Hung(h) if what in TOPS else None; suit = Suit(hung or h); os.makedirs(KEEP, exist_ok=True); file = os.path.join(KEEP, f'{who}-{what}'); up = lambda ob: np.tile([0, 1.0, 0], (len(ob.data.polygons), 1)); keep = lambda ob, w: np.savez(f'{file}-raw.npz', v=hung.back(corners(ob), w) if hung else corners(ob), f=[list(p.vertices) for p in ob.data.polygons])
     if what == 'scarf': return scarf_finish(h, suit, *scarf(h, [settled(f'{who}-jumper')], -1 if who == 'woman' else 1)).save(f'{file}.npz')
     body = ankles_up(suit, 0.10)
     if what == 'trousers':
-        ob, w = trousers(suit, body, 0.985, 0.105, 0.010, 0.10, 0.092, 1.2, 0.22); keep(ob); return finish(ob, w, up(ob), lambda q: (0.0022, 0.018, None) if q[:, 1].mean() < 0.5 else None).save(f'{file}.npz')
+        ob, w = trousers(suit, body, 0.985, 0.084, 0.010, 0.24, 0.070, 2.6, 0.22); keep(ob, w); return finish(ob, w, up(ob), lambda q: (0.0022, 0.018, None) if q[:, 1].mean() < 0.5 else None).save(f'{file}.npz')
     k = TOPS[what]; under = settled(f'{who}-trousers'); ob, w, rest = top(suit, body, [under], **k)
-    if k.get('ribs'): draw_in(suit, ob, w, rest, [under], k['hem'], k['sleeve'], k['ribs'], k['cuff'], k['band'])
-    keep(ob); v = corners(ob); face = np.array([v[list(p.vertices)].mean(0) for p in ob.data.polygons]); arm = np.array([share(w[list(p.vertices)], *ARM).mean() for p in ob.data.polygons]); lie = up(ob)
+    if k.get('ribs'): draw_in(suit, ob, w, rest, [under], k['hem'], k['sleeve'], k['ribs'], k['cuff'], k['band']); off_from(ob, suit.trunk_tree(under), 0.005, share(w, *ARM) < 0.3)
+    keep(ob, w); v = corners(ob); face = np.array([v[list(p.vertices)].mean(0) for p in ob.data.polygons]); arm = np.array([share(w[list(p.vertices)], *ARM).mean() for p in ob.data.polygons]); lie = up(ob)
     # On the sleeves the weave runs along the arm.
-    for s, side in SIDES.items(): d = h.joint[f'arm{s}'] - h.joint[f'hand{s}']; lie[(arm > 0.5) & (face[:, 0] * side > 0)] = d / np.linalg.norm(d)
-    thick, wide = EDGES[what]; finish(ob, w, lie, lambda q: (thick, 0.018, (wide, 0.35)) if q[:, 1].min() > 1.2 else (thick, 0.018, None)).save(f'{file}.npz')
+    for s, side in SIDES.items(): d = suit.h.joint[f'arm{s}'] - suit.h.joint[f'hand{s}']; lie[(arm > 0.5) & (face[:, 0] * side > 0)] = d / np.linalg.norm(d)
+    thick, wide = EDGES[what]; g = finish(ob, w, lie, lambda q: (thick, 0.018, (wide, 0.35)) if q[:, 1].min() > 1.2 else (thick, 0.009, None)); g.v, g.n = hung.back(g.v, g.w, g.n); g.save(f'{file}.npz')
 
 
 if __name__ == '__main__':

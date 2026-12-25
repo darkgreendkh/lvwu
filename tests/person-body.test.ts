@@ -28,8 +28,16 @@ function somebody(who: Who = 'woman', ground: Ground = FLAT) {
   const { figure, build } = body; const at = (n: string): THREE.Vector3 => figure.at[joint(n)];
   /** Heel, ball and tip of a shoe, on its sole. */
   const sole = (k: 0 | 1): THREE.Vector3[] => { const s = 'LR'[k]; const side = k ? -1 : 1; const foot = at(`foot${s}`); const q = figure.full[joint(`foot${s}`)]; const toes = figure.full[joint(`toes${s}`)]; const ball = V(build.ball.x * side, build.ball.y, build.ball.z); const joined = ball.clone().applyQuaternion(q).add(foot); return [V(build.heel.x * side, build.heel.y, build.heel.z).applyQuaternion(q).add(foot), V(0, -(build.ankle + build.ball.y), 0).applyQuaternion(toes).add(joined), V(build.toe.x * side - ball.x, build.toe.y - ball.y, build.toe.z - ball.z).applyQuaternion(toes).add(joined)]; };
-  return { body, d, go, steps, at, sole, ground };
+  return { body, d, go, steps, at, sole, ground, figure };
 }
+
+describe('a ponytail', () => {
+  it('swings in one easy curve, never folded, walking, running and stopping', () => {
+    const p = somebody(); let most = 0; const tails = [1, 2, 3, 4].map((n) => joint(`tail${n}`)); const a = V(0, 0, 0); const b = V(0, 0, 0);
+    const see = (): void => { const at = tails.map((j) => p.figure.at[j]); for (let i = 1; i < 3; i++) most = Math.max(most, a.copy(at[i]).sub(at[i - 1]).angleTo(b.copy(at[i + 1]).sub(at[i])) * 180 / Math.PI); };
+    p.go(0.5, 0, 0); p.go(4, 0, -1.9, 1 / 60, see); p.go(3, 0, -4, 1 / 60, see); p.go(2, 0, 0, 1 / 60, see); expect(most).toBeLessThan(38);
+  });
+});
 
 describe('a limb of two pieces', () => {
   it('gets where it can, and stretches out where it cannot', () => {

@@ -23,7 +23,7 @@ async function setup(o: { cat?: THREE.Vector3; at?: THREE.Vector3; body?: boolea
   const eyes = (player as unknown as { camera: THREE.PerspectiveCamera }).camera; const kettle = new Kettle(new THREE.Object3D(), new THREE.Object3D(), V(3.8, 1.2, -3.3), 0, COUNTER.clone()); const cat = new StillCat(o.cat ?? V(0, 0.3, 1));
   const home = { kettle, cat, boat: { aboard: false, grip: () => {} }, reading: null } as unknown as Things; const acts = new Acts(w.physics, player, eyes); acts.home = home; const said: string[] = []; acts.say = (t) => { said.push(t); }; acts.hands.body = o.body === false ? null : body; body.onArms = () => acts.hands.aim();
   const d: Doing = { at: V(), velocity: V(), look: 0, pitch: 0, grounded: true, rise: 0, crouch: 0, own: 1, eyes: 1.5 };
-  const go = (s: number, forward = 0, dt = 1 / 60): void => { for (let t = 0; t < s - 1e-9; t += dt) { const was = player.position.clone(); w.tick(forward, false, dt); acts.update(dt); d.velocity.copy(player.position).sub(was).divideScalar(dt).setY(0); d.at.copy(player.position); d.look = player.yaw; d.pitch = player.pitch; d.rest = player.rest; body.update(dt, d); kettle.update(dt, 1); } };
+  const go = (s: number, forward = 0, dt = 1 / 60): void => { for (let t = 0; t < s - 1e-9; t += dt) { const was = player.position.clone(); w.tick(forward, false, dt); acts.update(dt); d.velocity.copy(player.position).sub(was).divideScalar(dt).setY(0); d.at.copy(player.position); d.look = player.yaw; d.pitch = player.pitch; d.rest = player.rest; body.update(dt, d); acts.carried(); kettle.update(dt, 1); } };
   /** Boils water and pours; takes the cup. */
   const brew = (): void => { kettle.interact(); go(21, 0, 0.1); kettle.interact(); }; const take = (): void => { acts.use(kettle.mug, COUNTER.clone(), () => kettle.mug.interact()); go(0.8); };
   return { ...w, body, acts, kettle, cat, said, go, brew, take, home, eyes };
@@ -87,6 +87,10 @@ describe('a stone from the beach', () => {
     s.player.setAngles(0, 0); s.go(0.1); expect(s.acts.press('Mouse0')).toBe(false); expect(s.pebbles.held).toBe(true);
     s.player.setAngles(Math.PI, -0.05); s.go(0.1); expect(s.acts.press('Mouse0')).toBe(true); expect(s.acts.press('Mouse0')).toBe(true); s.go(1.2); expect(s.pebbles.held).toBe(false); s.go(6); expect(seen.filter((k) => k === 'skip').length).toBeGreaterThanOrEqual(3); expect(seen.filter((k) => k === 'sink')).toHaveLength(1);
     expect(s.acts.busy).toBe(false); expect(s.acts.press('Mouse0')).toBe(false);
+  });
+  it('stays in the hand however fast the hand goes', async () => {
+    const s = await ashore(); s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(5); s.player.setAngles(Math.PI, -0.05); s.go(0.1); s.acts.press('Mouse0'); let far = 0; let n = 0;
+    for (let i = 0; i < 60 && s.pebbles.held; i++) { s.go(1 / 60); if (s.pebbles.held) { n++; far = Math.max(far, s.pebbles.stone.position.distanceTo(s.body.figure.at[joint('handR')])); } } expect(n).toBeGreaterThan(10); expect(far).toBeLessThan(0.115);
   });
   it('is let go of for the cup, for the scene to change, and lies on the ground then', async () => {
     const s = await ashore(); s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(5); const two = { hands: 2, object: new THREE.Object3D(), prompt: () => '', interact: () => {} } as unknown as Interactable; let used = 0;

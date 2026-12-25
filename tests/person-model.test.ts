@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import skeleton from '../layout/person.json';
 import { openModel } from '../src/render/unpack';
+import { hemOf } from '../src/person/Person';
+import { BufferAttribute, BufferGeometry } from 'three';
 
 const DIR = 'public/assets/person'; const WHO = ['woman', 'man'] as const; const WEAR = ['warm', 'mild', 'cold'] as const;
 interface Gltf { nodes: { name: string; mesh: number }[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[]; accessors: { componentType: number; bufferView: number; count: number }[]; bufferViews: { byteOffset: number; byteLength: number; byteStride?: number }[] }
@@ -20,6 +22,14 @@ const spots = function* (p: Piece): Generator<[number, number, number]> { for (l
 
 describe.skipIf(!existsSync(`${DIR}/woman.glbz`))('the two people', () => {
   const { joints, parent, people } = skeleton; const J = (n: string): number => { const i = joints.indexOf(n); expect(i, n).toBeGreaterThanOrEqual(0); return i; };
+
+  it('wear tops that hang below the waist, with a hem that is level all round', async () => {
+    for (const who of WHO) for (const wear of WEAR) {
+      const m = await read(`${who}-${wear}`); const tops = ['top', 'rib'].filter((n) => m.has(n)).map((n) => new BufferGeometry().setAttribute('position', new BufferAttribute(m.get(n)!.at, 3))); const hem = hemOf(tops); expect(hem, `${who} ${wear}`).toBeGreaterThan(0.66); expect(hem, `${who} ${wear}`).toBeLessThan(0.86);
+      // The lowest spot of every eighth of the way round.
+      const low = new Array<number>(8).fill(9); for (const n of ['top', 'rib']) for (const [x, y, z] of m.has(n) ? spots(m.get(n)!) : []) if (Math.abs(x) < 0.22 && y < 1.2) { const k = Math.floor((Math.atan2(z, x) / Math.PI + 1) * 4) % 8; low[k] = Math.min(low[k], y); } for (const y of low) expect(y - hem, `${who} ${wear}`).toBeLessThan(0.03);
+    }
+  });
 
   it('see from 1.5 m and stand on the floor', async () => {
     for (const who of WHO) {

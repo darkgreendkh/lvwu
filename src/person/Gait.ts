@@ -202,7 +202,7 @@ export class Gait {
       const n = f.next; n.yaw = o.heading + turn - (k ? 1 : -1) * 6 * RAD; n.rise = 0; n.tip = 0; n.at.set(0, 0, 0); plant(build, k, n, end.pitch, a2, q2); n.at.set(x1 - a2.x, o.root.y, z1 - a2.z); this.settle(n, o.root); if (u > 0.8) f.fixed = true;
     }
     plant(build, k, f.next, pitch1, a2, q2); const y1 = a2.y - f.next.at.y - build.ankle - high1; const ex = a2.x - x1; const ez = a2.z - z1;
-    const n = this.wish(k, psi, f.lifted); const higher = f.next.at.y > f.y0; const ground = lerp(f.y0, f.next.at.y, higher ? ease(clamp(u / 0.62, 0, 1)) : ease(clamp((u - 0.36) / 0.64, 0, 1)));
+    const n = this.wish(k, psi, f.lifted); const higher = f.next.at.y > f.y0; const ground = lerp(f.y0, f.next.at.y, higher ? ease(clamp(u / 0.62, 0, 1)) : ease(clamp((u - 0.12) / 0.80, 0, 1))); if (down) n.high *= 0.55;
     f.ankle.set(o.root.x + way.x * n.along + c * n.side + lerp(f.off.x, ex, w), ground + build.ankle + n.high + f.off.y * (1 - ease(clamp(u / 0.45, 0, 1))) + y1 * ease(clamp(u * 2 - 1, 0, 1)), o.root.z + way.z * n.along - s * n.side + lerp(f.off.z, ez, w));
     f.pitch = n.pitch + f.pitch0 * (1 - ease(clamp(u * 2.5, 0, 1))) + (pitch1 - end.pitch) * ease(clamp(u * 1.6 - 0.6, 0, 1)); this.airy(k, f, w, u);
     if (f.next.at.y !== f.y0) this.over(k, f, u); this.clear(k, f, ground);

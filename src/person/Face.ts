@@ -9,6 +9,8 @@ const SHUT = 0.62;
 /** How long a blink takes to fall and to rise, seconds. */
 const FALL = 0.07; const RISE = 0.14;
 const STEP = 1 / 120;
+/** The most a ponytail bends from one piece to the next. */
+const FOLD = 0.44;
 /** The head as a ball for the hair to lie on: its radius, and its middle from where the hair is tied, metres. */
 const SKULL = 0.112; const MIDDLE = new THREE.Vector3(0, 0.055, -0.105);
 
@@ -40,7 +42,7 @@ export class Face {
     const rise = (root.y - points[0].y) * 0.6; for (let i = 0; i < 5; i++) { points[i].y += rise; before[i].y += rise; }
     q1.copy(skin[CHEST]).conjugate(); from.copy(points[0]); figure.carry(HEAD, a1.copy(rest[0]).add(MIDDLE), skull);
     for (let left = Math.min(dt, 0.1), all = left; left > 1e-6;) {
-      const h = Math.min(left, STEP); left -= h; points[0].copy(from).lerp(root, 1 - left / all); const keep = Math.exp(-h * 4.5);
+      const h = Math.min(left, STEP); left -= h; points[0].copy(from).lerp(root, 1 - left / all); const keep = Math.exp(-h * 6);
       for (let i = 1; i < 5; i++) {
         const p = points[i]; const w = before[i]; a1.copy(p).sub(w).multiplyScalar(keep); w.copy(p); p.add(a1); p.y -= 9.8 * h * h;
         // Tied hair stands away from the head a little before it hangs.
@@ -51,9 +53,11 @@ export class Face {
         // It lies on the head when that is bent.
         a1.copy(p).sub(skull); if (a1.length() < SKULL) { a1.setLength(SKULL); p.copy(skull).add(a1); }
         a1.copy(p).sub(points[i - 1]); a1.setLength(long); p.copy(points[i - 1]).add(a1);
+        // So much hair together bends in one curve and does not fold.
+        if (i > 1) { a2.copy(points[i - 1]).sub(points[i - 2]).normalize(); a1.normalize(); const bent = a2.angleTo(a1); if (bent > FOLD) { axis.crossVectors(a2, a1); if (axis.lengthSq() > 1e-10) { a1.copy(a2).applyAxisAngle(axis.normalize(), FOLD); p.copy(points[i - 1]).addScaledVector(a1, long); } } }
       }
     }
     TAIL.forEach((j, i) => { a1.copy(rest[i + 1]).sub(rest[i]).normalize().applyQuaternion(skin[HEAD]); a2.copy(points[i + 1]).sub(points[i]).normalize(); skin[j].setFromUnitVectors(a1, a2).multiply(skin[HEAD]); at[j].copy(points[i]); });
   }
 }
-const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const from = new THREE.Vector3(); const skull = new THREE.Vector3();
+const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const from = new THREE.Vector3(); const axis = new THREE.Vector3(); const skull = new THREE.Vector3();

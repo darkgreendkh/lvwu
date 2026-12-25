@@ -23,7 +23,7 @@ const SHOE = 0.125;
 type Rgb = readonly [number, number, number];
 interface Look { /** Picture among the person's own, or one of the house's surfaces. */ own?: string; house?: string; /** Metres one round of the picture covers; 0: it is laid out once. */ size?: number; tint?: Rgb; rough: number; bump?: number; /** 0..1: how woolly. */ nap?: number }
 const TOPS: Record<Wear, Record<Who, Look>> = {
-  warm: { woman: { house: 'linen', tint: [0.72, 0.68, 0.60], rough: 0.95 }, man: { house: 'linen', tint: [0.72, 0.68, 0.60], rough: 0.95 } },
+  warm: { woman: { own: 'jersey', size: 0.0704, tint: [0.84, 0.81, 0.75], rough: 0.92, bump: 0.7, nap: 0.18 }, man: { own: 'jersey', size: 0.0704, tint: [0.40, 0.49, 0.53], rough: 0.92, bump: 0.7, nap: 0.18 } },
   mild: { woman: { own: 'knit', size: 0.216, tint: [0.62, 0.66, 0.56], rough: 0.95, nap: 0.4 }, man: { own: 'knit', size: 0.216, tint: [0.20, 0.27, 0.36], rough: 0.95, nap: 0.4 } },
   cold: { woman: { own: 'cable', size: 0.252, tint: [0.80, 0.72, 0.58], rough: 0.95, nap: 0.5 }, man: { own: 'cable', size: 0.252, tint: [0.16, 0.19, 0.24], rough: 0.95, nap: 0.5 } },
 };
@@ -37,7 +37,7 @@ function lookOf(part: string, who: Who, wear: Wear): Look {
     case 'eyes': return { own: 'eye', rough: 0.05 };
     case 'top': return top;
     case 'rib': return { own: 'rib', size: 0.108, tint: top.tint, rough: 0.95, nap: top.nap };
-    case 'trousers': return { own: 'denim', size: 0.15, tint: [0.16, 0.20, 0.27], rough: 0.92 };
+    case 'trousers': return { own: 'denim', size: 0.15, tint: [0.13, 0.18, 0.27], rough: 0.92 };
     case 'scarf': return { house: 'wool', tint: SCARF[who], rough: 0.95, nap: 0.5 };
     case 'canvas': return { own: 'canvas', size: 0.064, rough: 0.9 };
     case 'socks': return { own: 'rib', size: 0.05, rough: 0.95 };
@@ -135,6 +135,7 @@ export class Person {
     const [clips, body, clothes] = await Promise.all([this.clips, loadModel(`${DIR}${who}.glbz`), loadModel(`${DIR}${who}-${wear}.glbz`)]);
     const parts: THREE.Mesh[] = []; for (const g of [body, clothes]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.name !== 'arms' || wear === 'warm')) parts.push(m); });
     const materials = await Promise.all(parts.map((p) => this.material(p.name, who, wear, stage, used))); const meshes: THREE.SkinnedMesh[] = []; const box = new THREE.Group();
+    const hem = hemOf(parts.filter((p) => p.name === 'top' || p.name === 'rib').map((p) => p.geometry)); parts.forEach((p, i) => { if (p.name === 'trousers') beneath(materials[i], hem); });
     parts.forEach((p, i) => {
       const g = p.geometry; for (const [from, to] of [['_joints', 'skinIndex'], ['_weights', 'skinWeight']]) { g.setAttribute(to, g.getAttribute(from)); g.deleteAttribute(from); }
       const joints = g.getAttribute('skinIndex'); const weights = g.getAttribute('skinWeight'); const main = (v: number): number => { let k = 0; for (let n = 1; n < 4; n++) if (weights.getComponent(v, n) > weights.getComponent(v, k)) k = n; return joints.getComponent(v, k); };
@@ -202,6 +203,23 @@ function weathers(m: THREE.MeshStandardMaterial, air: Air, part: string): void {
       }` : ''}`);
   };
   m.customProgramCacheKey = () => `${key}-weathers-${part}`;
+}
+
+/** How far down a top hangs about the hips; sleeves do not count. */
+export function hemOf(tops: readonly THREE.BufferGeometry[]): number {
+  let low = Infinity; for (const g of tops) { const at = g.getAttribute('position'); for (let v = 0; v < at.count; v++) if (Math.abs(at.getX(v)) < 0.22 && at.getY(v) < 1.2) low = Math.min(low, at.getY(v)); } return low;
+}
+
+/** What is worn under a top stays under it: as far as the hem it is drawn this much farther off, so that no thigh that is raised comes through the cloth. */
+const UNDER = 0.07;
+function beneath(m: THREE.MeshStandardMaterial, hem: number): void {
+  const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m); const hangs = { value: hem };
+  m.onBeforeCompile = (s, r) => {
+    onBeforeCompile.call(m, s, r); s.uniforms.hangs = hangs;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float hangs;').replace('#include <project_vertex>', `#include <project_vertex>
+      mvPosition.xyz *= 1.0 + ${UNDER.toFixed(3)} * smoothstep(hangs - 0.07, hangs, position.y) / max(0.2, length(mvPosition.xyz)); gl_Position = projectionMatrix * mvPosition;`);
+  };
+  m.customProgramCacheKey = () => `${key}-beneath`;
 }
 
 /** Light goes a little way into skin and comes out redder round the edge of a shadow. */

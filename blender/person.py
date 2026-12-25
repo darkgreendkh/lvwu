@@ -100,7 +100,7 @@ def outfit(who, h, wear):
     # Creases stay sharp: corners are shared only where the drawing shared them.
     n = smooth_normals(v, tri); shoe = (v, n, uv, c, w, tri); out['shoes'] = pick(shoe, ~cloth) if cloth.any() else shoe
     if cloth.any(): out['canvas'] = pick(shoe, cloth)
-    if wear != 'cold': out['socks'] = socks(h)
+    out['socks'] = socks(h)
     return out
 
 
@@ -116,7 +116,8 @@ def shade(parts, others, reach=0.05, rays=20):
                 h = tree.ray_cast(o.tolist(), way.tolist(), reach)
                 if h[0] is not None: hit += (1 - h[3] / reach) * z[q]
             open_[i] = 1 - hit / z.sum()
-        p[3][:] = p[3] * (0.35 + 0.65 * np.clip(open_, 0, 1) ** 1.3)[:, None]
+        # Cloth moves: what is dark under an arm that hangs would look soiled once it is raised.
+        least = 0.74 if name in ('top', 'rib', 'trousers') else 0.35; p[3][:] = p[3] * (least + (1 - least) * np.clip(open_, 0, 1) ** 1.3)[:, None]
 
 
 def glb(parts, file):

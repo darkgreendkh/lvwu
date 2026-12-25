@@ -72,6 +72,14 @@ def knit():
     y.finish('knit')
 
 
+def jersey():
+    """What T-shirts are made of: cotton knitted very fine, 1.1 mm a stitch, washed soft."""
+    y = Yarn(1024, 0.0704, 8); nx, ny = 64, 88; w, h = 0.0704 / nx, 0.0704 / ny
+    for j in range(ny):
+        for i in range(nx): y.stitch((i + 0.5) * w, j * h, w, h, thick=1.06, high=0.0010)
+    y.finish('jersey', tone=0.93, fuzz=0.025, rough=0.88, deep=0.00055, floor=0.62)
+
+
 def rib():
     """Ribs: every other column stands back."""
     y = Yarn(512, 0.108, 4); nx, ny = 20, 36; w, h = 0.108 / nx, 0.108 / ny
@@ -109,7 +117,7 @@ def denim():
     streak = np.fft.ifft2(np.fft.fft2(rng.standard_normal((n, n))) * np.exp(-(np.abs(np.fft.fftfreq(n) * n)[:, None] / 5) ** 2)).real; streak /= streak.std()
     h = blue * 0.00022 + (1 - blue) * 0.00004; h = blur(h, 0.6); step = size / n; nor = np.stack([-(np.roll(h, -1, 1) - np.roll(h, 1, 1)) / (2 * step), -(np.roll(h, -1, 0) - np.roll(h, 1, 0)) / (2 * step), np.ones_like(h)], -1); nor /= np.linalg.norm(nor, axis=2, keepdims=True)
     # Dyed thread worn pale on its ridges; white where the other thread shows.
-    dyed = 0.62 + 0.10 * cols + 0.09 * streak + 0.05 * slub; tone = blur(np.where(blue > 0.35, dyed, 1.0 + 0.05 * slub), 0.5); tone = np.clip(tone, 0.3, 1.1)
+    dyed = 0.64 + 0.045 * cols + 0.018 * streak + 0.035 * slub; tone = blur(np.where(blue > 0.35, dyed, 1.0 + 0.05 * slub), 0.5); tone = np.clip(tone, 0.3, 1.1)
     write('denim', np.clip(tone * 0.86, 0, 1), nor, 0.75 + 0.25 * blur(blue, 0.6), np.full((n, n), 0.9))
 
 
@@ -207,7 +215,7 @@ def woman_skin(): skin('woman')
 def man_skin(): skin('man')
 
 
-JOBS = {'cloth': (knit, rib, cable, denim, canvas), 'skin': (woman_skin, man_skin), 'hair': (hair, eye)}
+JOBS = {'cloth': (knit, jersey, rib, cable, denim, canvas), 'skin': (woman_skin, man_skin), 'hair': (hair, eye)}
 
 if __name__ == '__main__':
     jobs = [f for k in (sys.argv[1:] or JOBS) for f in JOBS[k]]

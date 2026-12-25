@@ -101,7 +101,7 @@ export class Acts {
     if (u >= 0) { const at = u % 1; const go = scratches(u) ? 0.1 : at < ON ? smootherstep(at, 0, ON) : 1 - smootherstep(at, ON, 1); const came = smoothstep(u, 0, 0.35); bow.turn = came * lerp(11, 3, go) * RAD; bow.tip = came * lerp(4, 7, go) * RAD; bow.nod = came * lerp(7, 10, go) * RAD; }
     if (this.sipping > 0) { const s = this.sipping; bow.nod = (6 * smoothstep(s, 0.05, 0.28) * (1 - smoothstep(s, 0.30, 0.44)) - 9 * smoothstep(s, 0.30, 0.46) * (1 - smoothstep(s, 0.58, 0.80))) * RAD; bow.tip = -3 * smoothstep(s, 0.28, 0.46) * (1 - smoothstep(s, 0.58, 0.80)) * RAD; }
     // Wound up to the right, then thrown out of the hips.
-    if (this.throwing > 0) { const t = this.throwing; const back = smootherstep(t, 0, 0.36); const out = smootherstep(t, 0.34, 0.58); const home = 1 - smootherstep(t, 0.68, 1); bow.turn = (-30 * back + 62 * out) * home * RAD; bow.tip = (2 * back + 10 * out) * home * RAD; }
+    if (this.throwing > 0) { const t = this.throwing; const back = smootherstep(t, 0, 0.36); const out = smootherstep(t, 0.34, 0.58); const home = 1 - smootherstep(t, 0.68, 1); bow.turn = (-30 * back + 62 * out) * home * RAD; bow.tip = (3 * back + 11 * out) * home * RAD; bow.low = (0.045 * back - 0.012 * out) * home; }
     if (this.picking > 0) { bow.turn = 12 * RAD; bow.tip = 6 * RAD; bow.nod = 6 * RAD; }
   }
 
@@ -120,6 +120,12 @@ export class Acts {
     hands.hold(1, both?.[1] ?? (mug.held ? this.cup : stone ?? (this.stroking >= 0 ? this.strokes[1] : null))); hands.hold(0, both?.[0] ?? (this.stroking >= 0 && free === 0 ? this.strokes[0] : null));
   }
 
+  /** After the body is laid out: what it carries is where the hand is now. */
+  carried(): void {
+    const { pebbles } = this; const { body } = this.hands;
+    if (body && pebbles?.held) { const { figure } = body; const g = body.hands[1]; if (g.share > 0.02) { q.copy(figure.full[HAND_R]); const { stone } = pebbles; stone.position.copy(figure.at[HAND_R]).add(to.set(0.098, -0.046, -0.022).applyQuaternion(q)); stone.quaternion.copy(q); } }
+  }
+
   /** The stones of the beach. */
   pebbles: Pebbles | null = null;
   /** Going down for one, 0..1 once down there; throwing one, 0..1. */
@@ -134,7 +140,6 @@ export class Acts {
     }
     if (this.throwing > 0) { const was = this.throwing; this.throwing += dt / FLING; if (was < LETS_GO && this.throwing >= LETS_GO) { eyes.getWorldDirection(way); pebbles.throw(way); } if (this.throwing >= 1) this.throwing = 0; }
     pebbles.look(eyes.position, body && player.afoot && !this.mug?.held ? eyes.getWorldDirection(way) : null, player.position.y);
-    if (body && pebbles.held) { const { figure } = body; const g = body.hands[1]; if (g.share > 0.02) { q.copy(figure.full[HAND_R]); const { stone } = pebbles; stone.position.copy(figure.at[HAND_R]).add(to.set(0.098, -0.046, -0.022).applyQuaternion(q)); stone.quaternion.copy(q); } }
     pebbles.update(dt);
   }
 
@@ -207,10 +212,11 @@ export class Acts {
   }) as unknown as readonly [Hold, Hold];
 
   /** A stone between thumb and fingers, flat: carried before one's right side; taken off the ground; thrown from the side, low over the water. */
-  private readonly carry: Hold = (body, g) => { this.flat(body, g, lerp(0.20, 0.21, this.own), lerp(-0.12, 0.05, this.own), lerp(0.27, 0.40, this.own), -0.25, 0); };
+  private readonly carry: Hold = (body, g) => { g.out = lerp(0.05, 0.3, this.own); this.flat(body, g, lerp(0.17, 0.21, this.own), lerp(-0.13, 0.05, this.own), lerp(0.27, 0.40, this.own), lerp(-0.12, -0.25, this.own), lerp(0.06, 0, this.own)); };
   private readonly fling: Hold = (body, g) => {
-    const u = this.throwing; const back = smootherstep(u, 0, 0.42); const out = smootherstep(u, 0.40, 0.66); const home = smootherstep(u, 0.72, 1); const mix = (a: number, b: number, c: number): number => lerp(lerp(a, b, back), c, out);
-    this.flat(body, g, mix(0.21, 0.50, -0.02), mix(-0.02, -0.02, 0.06) - 0.2 * home, mix(0.34, -0.12, 0.46) - 0.12 * home, mix(-0.25, 1.15, -0.75), mix(0, 0.1, -0.1));
+    // Back and down, then low past the hip and out, the elbow ahead of the hand; the arm runs out across the body.
+    const u = this.throwing; const { own } = this; const back = smootherstep(u, 0, 0.40); const out = smootherstep(u, 0.38, 0.62); const home = smootherstep(u, 0.70, 1); const mix = (a: number, b: number, c: number): number => lerp(lerp(a, b, back), c, out); const dip = Math.sin(Math.PI * smoothstep(u, 0.30, 0.66)); g.out = lerp(0.2, 0.75, back) * (1 - 0.7 * home);
+    this.flat(body, g, mix(lerp(0.17, 0.21, own), 0.46, 0.02), mix(lerp(-0.13, 0, own), lerp(-0.16, -0.04, own), lerp(-0.02, 0.06, own)) - lerp(0.16, 0.04, own) * dip - 0.22 * home, mix(lerp(0.27, 0.38, own), -0.20, 0.47) - 0.18 * home, mix(-0.25, 1.35, -0.75), mix(0, 0.1, 0.05));
   };
   private readonly grab: Hold = (body, g) => { point(body, 1, this.pick, g); for (let i = 0; i < HAND; i++) g.fingers[i] = PINCH[i]; };
   /** The hand at a place beside the chest, its fingers `aside` to the right of straight ahead (radians), palm down and inward. */

@@ -264,6 +264,9 @@ class Human:
         for bone, rows in table.items():
             r = np.array(rows, float).reshape(-1, 2)
             if len(r): w[r[:, 0].astype(int), own.get(bone, JOINTS.index('head'))] += r[:, 1]
+        # Beside the neck the skin goes with the chest, and only farther out with the shoulder: else a raised arm pushes up a hump there.
+        j = self.joint; far = np.clip((np.hypot(self.v[:, 0], (self.v[:, 2] - j['neck'][2]) * 0.8) - 0.065) / 0.10, 0, 1); far = far * far * (3 - 2 * far)
+        for s in SIDES: i = JOINTS.index(f'clav{s}'); w[:, JOINTS.index('chest')] += w[:, i] * (1 - far); w[:, i] *= far
         return w / np.maximum(w.sum(1, keepdims=True), 1e-9)
 
 

@@ -49,7 +49,7 @@ const STROLL = Array.from({ length: ROUND }, (_, i) => {
   for (const k of [0, 1] as const) {
     const at = 2 * Math.PI * (i / ROUND + (k ? 0 : 0.5)); const up = (1 + 23 * Math.cos(at - 0.12)) * RAD; const bend = (19 + 14 * Math.cos(at - 0.62)) * RAD; const wrist = 9 * Math.cos(at - 1.5) * RAD; const go = 0.5 + 0.5 * Math.cos(at - 0.3);
     const down = (a: number, aside: number): Dir => [aside, -Math.cos(a), -Math.sin(a)];
-    s.arm(down(up, 0.125), down(up + bend, 0.02 - 0.13 * go), down(up + bend - wrist, -0.02 - 0.10 * go), [-1, 0, 0.42], { sides: [k], hinge: [0, 0, -1] });
+    s.arm(down(up, 0.125), down(up + bend, 0.045 - 0.085 * go), down(up + bend - wrist, 0.01 - 0.07 * go), [-1, 0, 0.42], { sides: [k], hinge: [0, 0, -1] });
   }
   return s.fingers(...HANG).done();
 });

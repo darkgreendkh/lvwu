@@ -62,7 +62,7 @@ export class Walker {
     // After standing about for a while one stretches; whoever goes on drops their arms.
     const still = player.afoot && !player.crouching && player.onGround && d.velocity.lengthSq() < 0.01; if (!still && body.busy && !d.rest) body.stop(); if (this.habits.update(dt, still && !this.occupied && !this.acts?.busy && !body.busy)) body.play('stretch');
     follow.update(dt, this.lead.copy(eyes.position).setY(eyes.position.y + this.up), eyes.rotation.y, eyes.rotation.x);
-    const seen = this.spy ? 1 : follow.share > 0 ? follow.clear : 1; person.update(dt, d, light, seen);
+    const seen = this.spy ? 1 : follow.share > 0 ? follow.clear : 1; person.update(dt, d, light, seen); this.acts?.carried();
     camera.quaternion.copy(eyes.quaternion); // Looking at one's own feet one leans a little farther than the neck alone bends.
     camera.position.copy(follow.at).addScaledVector(body.peek, follow.own); const bow = 0.13 * follow.own * THREE.MathUtils.smoothstep(-d.pitch, 0.7, 1.4); camera.position.x -= Math.sin(d.look) * bow; camera.position.z -= Math.cos(d.look) * bow; this.spy?.(camera);
     if (this.outside) camera.layers.enable(HEAD_LAYER); else camera.layers.disable(HEAD_LAYER);

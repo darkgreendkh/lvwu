@@ -12,8 +12,8 @@ async function setup() {
   await initPhysics();
   const physics = new PhysicsWorld();
   const player: { c: PlayerController | null } = { c: null };
-  const world = new World(physics, { sit: (s) => player.c!.sit(s), isSitting: () => player.c!.sitting });
   const camera = new THREE.PerspectiveCamera(65, 1.6, 0.05, 100);
+  const world = new World(physics, { sit: (s) => player.c!.sit(s), isSitting: () => player.c!.sitting, feet: () => player.c!.position, eyes: () => camera });
   player.c = new PlayerController(camera);
   player.c.attach(physics, { position: new THREE.Vector3(0, 0.3, 6), yaw: 0 });
   world.scene.updateMatrixWorld(true);
@@ -60,9 +60,10 @@ describe('things to use', () => {
       const stand = new THREE.Vector3(...s.stand);
       if (w.aim(stand, new THREE.Vector3(...s.position), true) !== '坐一会儿') { missing.push(s.id); continue; }
       expect(w.player.currentSeatId).toBe(s.id);
-      for (let i = 0; i < 60; i++) w.tick();
-      for (let i = 0; i < 60 && w.player.sitting; i++) w.tick(1);
-      expect(w.player.sitting, s.id).toBe(false);
+      for (let i = 0; i < 300 && !w.player.settled; i++) w.tick();
+      expect(w.player.settled, s.id).toBe(true);
+      w.tick(1); expect(w.player.sitting, s.id).toBe(false);
+      for (let i = 0; i < 150 && !w.player.afoot; i++) w.tick(1);
       expect(w.player.position.distanceTo(stand), s.id).toBeLessThan(0.3);
     }
     expect(missing).toEqual([]);
@@ -97,5 +98,15 @@ describe('things to use', () => {
     expect(w.aim(new THREE.Vector3(0.1, 3.3, 1.3), new THREE.Vector3(-0.24, 4.4, 0.06))).toBeNull();
     // The same door from the corridor, with nothing in between.
     expect(w.aim(new THREE.Vector3(0.9, 3.3, 0.06), new THREE.Vector3(-0.24, 4.4, 0.06))).toBe('打开卧室门');
+  });
+});
+
+describe('looked at from behind the walker', () => {
+  it('things are reached by the walker, however far the eye is', () => {
+    const thing = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial()); thing.updateMatrixWorld(true); let used = 0;
+    let prompt: string | null = null; const sees = new InteractionSystem({ setPrompt: (t) => { prompt = t; } }); const items = [{ object: thing, prompt: () => 'x', interact: () => { used++; } }]; const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 4.2);
+    sees.update(camera, null, items, true, true); expect(prompt).toBeNull();
+    sees.update(camera, null, items, true, true, new THREE.Vector3(0.4, 0, 1.9)); expect(prompt).toBe('x'); expect(used).toBe(1); expect(sees.spot.z).toBeCloseTo(0.2);
+    sees.update(camera, null, items, true, true, new THREE.Vector3(0.4, 0, 3.2)); expect(prompt).toBeNull(); expect(used).toBe(1);
   });
 });

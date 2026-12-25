@@ -1,5 +1,7 @@
 export const PLAYER = {
   walkSpeed: 2.1, runSpeed: 4.6, gravity: -18, eyeHeight: 1.5,
+  /** Squatting: how high the eyes are, how fast one creeps, half the height of the capsule's straight part. */ crouchEye: 0.95, crouchSpeed: 0.9, crouchHalfHeight: 0.3,
+  /** How high one jumps, and how long the knees bend first. */ jumpHeight: 0.35, jumpDip: 0.12, stairSpeed: 1.5, stairDrop: 0.10,
   accelTime: 0.24, decelTime: 0.22, lookSmooth: 0.04,
   capsuleRadius: 0.25, capsuleHalfHeight: 0.6, stepHeight: 0.25, maxSlopeDeg: 40,
   mouseSensitivity: 0.002, pitchLimitDeg: 85, fovDeg: 65, fallResetY: -20,

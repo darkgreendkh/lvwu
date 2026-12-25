@@ -32,4 +32,21 @@ vec3 lampsNear(vec3 p) {
   float sum = 0.0;
   for (int i = 0; i < ${SPOT_COUNT}; i++) { vec3 d = p - nearLamps[i].xyz; sum += nearLamps[i].w / (1.0 + dot(d, d)); }
   return vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * sum;
+}
+// The same on something that faces n: more from the lamps before it, some from all round.
+vec3 lampsNear(vec3 p, vec3 n) {
+  float sum = 0.0;
+  for (int i = 0; i < ${SPOT_COUNT}; i++) { vec3 d = nearLamps[i].xyz - p; float r2 = dot(d, d); sum += nearLamps[i].w / (1.0 + r2) * (0.22 + 0.95 * max(0.0, dot(n, d) / sqrt(r2 + 1e-6))); }
+  return vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * sum;
+}`;
+
+/** So many lamps of the house light somebody at a time; closer than this to a bulb it gets no brighter, metres squared. */
+export const ROUND = 6; export const NEAR = 0.15;
+/** `lampsRoundAt(p, n)`: irradiance on a surface facing n, eased off close by as on the walls. */
+export const LAMPS_ROUND_GLSL = /* glsl */`
+uniform vec4 lampsRound[${ROUND}];
+float lampsRoundAt(vec3 p, vec3 n) {
+  float sum = 0.0;
+  for (int i = 0; i < ${ROUND}; i++) { vec3 d = lampsRound[i].xyz - p; float r2 = dot(d, d); sum += lampsRound[i].w / (${NEAR} + r2) * max(0.0, (dot(n, d) / sqrt(r2 + 1e-6) + 0.2) / 1.2); }
+  return sum / (1.0 + 1.6 * sum);
 }`;

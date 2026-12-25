@@ -68,7 +68,9 @@ export class Footprints {
   }
 
   /** A foot comes down at `p`, the walker going toward `yaw`. `slope`: height of the ground around. */
-  press(p: THREE.Vector3Like, yaw: number, height: (x: number, z: number) => number): void {
+  press(p: THREE.Vector3Like, yaw: number, height: (x: number, z: number) => number, side?: 1 | -1): void {
+    // The very foot: right or left.
+    if (side) { this.side = side; this.lay(p.x, p.y + 0.028, p.z, yaw + side * 0.1, height); return; }
     this.side = -this.side;
     this.lay(p.x + Math.cos(yaw) * 0.095 * this.side, p.y + 0.028, p.z - Math.sin(yaw) * 0.095 * this.side, yaw, height);
   }

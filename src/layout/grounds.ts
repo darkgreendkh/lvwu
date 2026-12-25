@@ -124,6 +124,10 @@ const patch = ([px, pz, r]: number[], x: number, z: number): number => 1 - smoot
 /** What the shore is like near a spot, 0..1 each: pebble beach, or the rocky headland. Elsewhere grass grows down to the water. */
 export const beach = (x: number, z: number): number => data.lake.beaches.reduce((m, b) => Math.max(m, patch(b, x, z)), 0);
 export const headland = (x: number, z: number): number => patch(data.lake.headland, x, z);
+/** Where pebbles lie, 0..1: on the beaches, a few between the headland's rocks; they stop just past the waterline. */
+export function pebbly(x: number, z: number): number {
+  const d = shoreDistance(x, z); return Math.max(beach(x, z), 0.6 * headland(x, z)) * (1 - smoothstep(0.25, 1.5, d)) * smoothstep(-1.5, -0.7, d);
+}
 
 /** Metres from a rectangle [x0, z0, x1, z1]; 0 inside it. */
 export function rectDistance([x0, z0, x1, z1]: number[], x: number, z: number): number {

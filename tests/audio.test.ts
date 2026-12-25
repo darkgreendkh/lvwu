@@ -148,15 +148,15 @@ describe('settings', () => {
   it('are remembered, and survive nonsense or forbidden storage', () => {
     const kept = new Map<string, string>();
     const store = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } });
-    const picked = { quality: 'medium', volume: 0.25, look: 1.4, fov: 72, season: 'summer', weather: 'wet', time: 'night' } as const;
+    const picked = { quality: 'medium', volume: 0.25, look: 1.4, fov: 72, season: 'summer', weather: 'wet', time: 'night', person: 'man' } as const;
     saveSettings(picked, store);
     expect(loadSettings(store)).toEqual(picked);
-    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7,"look":0,"fov":170}', '{"season":"monsoon","weather":"wet"}', '{"season":"toString","weather":"clear"}', '{"weather":"wet"}', '{"time":"night"}', '{"season":"summer","weather":"clear","time":"noon"}']) {
+    for (const bad of ['{', 'null', '{"quality":"ultra","volume":7,"look":0,"fov":170}', '{"season":"monsoon","weather":"wet"}', '{"season":"toString","weather":"clear"}', '{"weather":"wet"}', '{"time":"night"}', '{"season":"summer","weather":"clear","time":"noon"}', '{"person":"cat"}', '{"person":7}']) {
       kept.set('lvwu.settings', bad);
-      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day' });
+      expect(loadSettings(store)).toEqual({ quality: 'high', volume: 0.8, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day', person: 'woman' });
     }
     const forbidden = () => { throw new Error('SecurityError'); };
     expect(loadSettings(forbidden).quality).toBe('high');
-    expect(() => saveSettings({ quality: 'high', volume: 1, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day' }, forbidden)).not.toThrow();
+    expect(() => saveSettings({ quality: 'high', volume: 1, look: 1, fov: 65, season: 'summer', weather: 'clear', time: 'day', person: 'woman' }, forbidden)).not.toThrow();
   });
 });

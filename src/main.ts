@@ -4,6 +4,8 @@ import { Input } from './core/Input';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { Acts } from './person/Acts';
+import { Walker } from './person/Walker';
 import { Hud } from './ui/Hud';
 import { Photo, pictureName } from './ui/Photo';
 import { STILLS, VIEWS, type View } from './views';
@@ -11,6 +13,7 @@ import { World } from './world/World';
 import { loadAssets, loadScene, type Assets, type Loaded } from './render/assets';
 import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
+import { BodyShadow } from './render/bodyShadow';
 import { Finish } from './render/post';
 import { compileAll } from './render/twins';
 import { Pace, isWeak } from './render/pace';
@@ -18,9 +21,14 @@ import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { inGlasshouse } from './layout/glasshouse';
-import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
-import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick } from './scenes';
+import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
+import { RUGS } from './world/footing';
+import { HEAD_LAYER } from './person/people';
+import { Pebbles, grain } from './world/Pebbles';
+import { groundSeat } from './world/places';
+import { WATER_Y, groundHeight } from './layout/grounds';
+import { wanders } from './render/surfaces';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 import { insideness, roomAt } from './world/rooms';
@@ -51,8 +59,15 @@ async function start(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(viewId ? PLAYER.fovDeg : settings.fov, 1, 0.05, 1200);
   const physics = new PhysicsWorld();
-  const player = new PlayerController(camera);
-  const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
+  // The walker's own eyes; `camera` looks through them, or from behind.
+  const eyes = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 1200);
+  const player = new PlayerController(eyes);
+  const walker = new Walker(physics, player, eyes);
+  const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting, feet: () => player.position, eyes: () => eyes });
+  const acts = new Acts(physics, player, eyes); walker.acts = acts; walker.onDip = (at) => { if (!world.iceAt(at.x, at.z)) world.strike(at.x, at.z, 0.13); };
+  player.stairs = () => walker.footing.tread(player.position.x, player.position.z, player.position.y) !== null;
+  walker.footing.snow = (x, y, z) => world.snowLies(x, y, z);
+  world.scene.add(walker.person.group); world.company.push(walker.person.group);
   const input = new Input(canvas);
   input.sensitivity = settings.look;
   const sound = new Sound(settings.volume);
@@ -61,6 +76,7 @@ async function start(): Promise<void> {
     else if (what === 'look') input.sensitivity = settings.look;
     else if (what === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
     else if (what === 'season') { void change(); return; }
+    else if (what === 'person') void embody();
     else { renderer.setPixelRatio(sharpness()); world.setQuality(settings.quality); }
     saveSettings(settings);
   });
@@ -77,6 +93,20 @@ async function start(): Promise<void> {
     manager.onProgress = (_url, done, total) => { if (mine === order) hud.setProgress(done / total); };
     return manager;
   };
+  /** The stones of the beach that can be picked up: they are lit like whoever carries them. */
+  const scatter = async (assets: Assets): Promise<void> => {
+    const m = new THREE.MeshStandardMaterial({ color: 0xb8b2a8, map: grain(), roughness: 0.62, envMap: assets.blank }); wanders(m, walker.person.air); const stones = new Pebbles({ ground: groundHeight, ice: (x, z) => world.iceAt(x, z) }, Math.random, m); acts.pebbles = stones;
+    await compileAll(renderer, stones.group, camera, world.scene); world.scene.add(stones.group); world.company.push(stones.group); world.interactables.push(stones);
+    stones.onTouch = ({ kind, x, z, force }) => {
+      const at = { x, y: WATER_Y, z }; const wet = kind === 'skip' || kind === 'sink'; if (wet) world.strike(x, z, 0.35 + 0.65 * force);
+      if (kind === 'ice') sound.play('stone', { at, gain: 0.10 + 0.25 * force, pitch: 1.9, outdoors: true }); else sound.play(wet ? 'oar' : 'gravel', { at, gain: (kind === 'sink' ? 0.5 : 0.28) * (0.4 + 0.6 * force), pitch: kind === 'skip' ? 1.9 : 1.25, outdoors: true });
+    };
+  };
+  /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
+  const embody = async (): Promise<void> => {
+    if (!assets || viewId) return;
+    try { (await walker.dress(settings.person, world.sceneId!.split('-')[0] as Season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); if (!acts.pebbles) await scatter(assets); } catch (err) { console.error(err); }
+  };
   const change = async (): Promise<void> => {
     const mine = ++order;
     if (!assets) return;
@@ -90,10 +120,11 @@ async function start(): Promise<void> {
       await new Promise((r) => setTimeout(r, 30));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       getting = true;
-      world.enter(next, renderer);
+      acts.reset(); walker.person.weather.reset(); world.enter(next, renderer);
       await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
+      void embody();
       hud.setHint(null);
     } catch (err) {
       if (mine !== order) return;
@@ -108,6 +139,7 @@ async function start(): Promise<void> {
   world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
   world.awning.onMove = () => { for (const [delay, gain] of [[0, 1], [900, 0.7], [2100, 0.6]]) setTimeout(() => sound.play('cloth', { at: { x: -1.4, y: 8.7, z: 2 }, gain }), delay); };
   const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp || item instanceof WallSwitch) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
+  interaction.use = (item, spot, then) => acts.use(item, spot, then); acts.say = (text) => hud.flash(text);
   for (const d of world.doors) {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
     d.onMove = (what) => {
@@ -115,26 +147,27 @@ async function start(): Promise<void> {
       else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', { at });
     };
   }
-  player.onSitChange = ({ sitting, seatId }) => {
+  player.onSitChange = ({ sitting }) => {
     if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
-    const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
-    sound.play(cue, { gain: sitting ? 1 : 0.6 });
+    if (!sitting) sound.play('cloth', { gain: 0.6 });
   };
-  const rugs = [
-    ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
-    // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
-    { x: 3.7, y: 3.3, z: 2.35, w: 2.9, d: 1.7 }, { x: 2.8, y: 3.3, z: -0.16, w: 4.4, d: 0.8 },
-  ];
+  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' || id === 'cat' ? 0.4 : 1 }); };
   const steps = new Footsteps((weight) => {
-    const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position));
+    const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
     sound.step(surface, soft, weight);
     if (surface === 'snow') world.household?.step(player.position, player.yaw);
   });
+  walker.onStep = (at, yaw, side, weight) => {
+    const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
+    sound.step(surface, soft, weight);
+    if (surface === 'snow') world.household?.step({ x: at.x - Math.sin(yaw) * 0.075, y: player.position.y, z: at.z - Math.cos(yaw) * 0.075 }, yaw, side);
+  };
   const photo = new Photo(camera, hud, () => settings.fov);
   let shutter = false;
   input.onWheel = (turns) => { if (photo.on) photo.zoom(turns); };
   input.onPress = (code) => {
     const home = world.household; const book = home?.reading;
+    if (code === 'KeyV') { if (book && !walker.outside) facing = { yaw: player.yaw, pitch: player.pitch }; return walker.toggle(); }
     if (book) {
       if (code === 'KeyE' || code === 'KeyW' || code === 'KeyS') book.close();
       else if (['Mouse0', 'KeyD', 'ArrowRight', 'Space'].includes(code)) book.turn(1);
@@ -142,6 +175,14 @@ async function start(): Promise<void> {
       if (!book.open) hud.setHint(null);
       return true;
     }
+    if (!photo.on && acts.press(code)) return true;
+    if (code === 'KeyH') return walker.wave();
+    if (code === 'KeyC' && !player.sitting) { const down = player.crouch(); if (!down && player.crouching) hud.flash('上面太低，站不起来'); return true; }
+    if (code === 'KeyZ') {
+      if (player.sitting) { if (!home?.boat.aboard) player.standUp(); return true; }
+      if (!player.afoot || !player.onGround) return true; const at = groundSeat(physics, player.position, player.yaw); if (at) player.sit(at); else hud.flash('这里坐不下'); return true;
+    }
+    if (code === 'Space' && !player.sitting) { player.jump(); return true; }
     if (code === 'KeyP') { photo.toggle(); return true; }
     if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
     if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {
@@ -152,7 +193,9 @@ async function start(): Promise<void> {
   };
   addEventListener('contextmenu', (e) => { if (input.active) e.preventDefault(); });
   /** How to go on with what one is at, where that is not plain. */
-  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : null);
+  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : world.household?.kettle.mug.held ? '左键 喝一口　E 对着桌面放下' : acts.pebbles?.held ? '左键 朝湖面扔出去' : null);
+  /** The way one faced when one went to look at oneself reading. */
+  let facing = { yaw: 0, pitch: 0 }; let drinks = false; let carries = false;
   input.onLockChange((on) => {
     hud.setPaused(!on);
     sound.setPaused(!on);
@@ -160,6 +203,7 @@ async function start(): Promise<void> {
   });
 
   const go = (v: View): void => {
+    if (world.household?.reading) world.household.reading.close(); acts.reset();
     player.teleport(new THREE.Vector3(...v.feet), rad(v.yaw));
     player.setAngles(rad(v.yaw), rad(v.pitch ?? 0));
   };
@@ -214,7 +258,7 @@ async function start(): Promise<void> {
     const h = innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    camera.updateProjectionMatrix(); eyes.aspect = camera.aspect;
     if (shot instanceof THREE.OrthographicCamera) {
       const half = Math.max(8.8, (6.2 * w) / h);
       shot.left = -half; shot.right = half;
@@ -226,6 +270,7 @@ async function start(): Promise<void> {
   resize();
 
   renderer.info.autoReset = false;
+  const shadow = new BodyShadow(renderer, world.sun); walker.person.onDress = (meshes) => shadow.wear(meshes);
   const finish = new Finish();
   let first = true;
   const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace', 'glasshouse', 'glasshouse-west'].includes(d.id));
@@ -233,6 +278,7 @@ async function start(): Promise<void> {
     // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
     renderer.info.reset();
     const active = input.active;
+    if (still || plan) { walker.person.group.visible = false; camera.layers.disable(HEAD_LAYER); }
     if (still) {
       camera.position.set(still.feet[0], Math.max(still.feet[1], -50) + PLAYER.eyeHeight, still.feet[2]);
       camera.rotation.set(rad(still.pitch ?? 0), rad(still.yaw), 0, 'YXZ');
@@ -241,23 +287,28 @@ async function start(): Promise<void> {
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
-      const reading = world.household?.reading ?? null;
+      const reading = world.household?.reading ?? null; const apart = walker.outside; const beside = reading !== null && apart; walker.gaze = beside ? facing : null;
+      if (beside && !walker.follow.on) { const k = Math.exp(-dt / 0.1); player.setAngles(facing.yaw + Math.atan2(Math.sin(player.yaw - facing.yaw), Math.cos(player.yaw - facing.yaw)) * k, facing.pitch + (player.pitch - facing.pitch) * k); }
       hud.aim(!reading);
       input.sensitivity = settings.look * photo.calm;
       photo.update(dt);
       const look = input.consumeMouseDelta();
-      player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
-      if (reading) reading.tip(look.dx, look.dy);
-      world.update(dt, player.position, camera);
+      player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading && !walker.follow.on ? { dx: 0, dy: 0 } : look, active);
+      if (reading && !apart) reading.tip(look.dx, look.dy);
+      walker.occupied = photo.on || !!reading; walker.person.weather.update(dt, world.fallsOn(player.position)); world.shineOn(dt, walker.person.lamps, player.position); walker.update(dt, camera, (room) => world.roomLight(room));
+      const home = world.household; if (home) { home.outside = walker.follow.share; walker.person.air.near.value = home.foremost ? 1 : 0; if (home.kettle.mug.held !== drinks) { drinks = home.kettle.mug.held; hud.setHint(doing()); } }
+      if (acts.pebbles && acts.pebbles.held !== carries) { carries = acts.pebbles.held; hud.setHint(doing()); }
+      world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
-      if (!player.sitting) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness, ...(d.id === 'glasshouse' && { glass: true as const }) })), world.airs), camera,
+      if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness, ...(d.id === 'glasshouse' && { glass: true as const }) })), world.airs), eyes,
         inGlasshouse(player.position) ? 'glasshouse' : insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on);
+      interaction.update(camera, physics, player.sitting ? [acts.place] : world.interactables, input.consumeInteract(), active && (!player.sitting || drinks) && !reading && !photo.on, walker.outside ? eyes.position : undefined);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
+    if (world.sceneAssets) shadow.update(world.scene, !still && !plan && walker.present ? walker.person.group.position : null);
     finish.shades = QUALITY[settings.quality].shades;
     // Whoever reads sees nothing else sharply, and brings the book close: a longer lens.
     const near = finish.focus; finish.focus = world.household?.held ?? 0;
@@ -285,7 +336,7 @@ async function start(): Promise<void> {
     try {
       await world.furnish(await bring(), renderer, camera);
       const home = world.household!;
-      home.sound = sound;
+      home.sound = sound; acts.home = home; acts.topAt = (at) => home.topAt(at); world.interactables.push(acts.place);
       home.onPush = (x, z) => player.nudge(x, z);
       home.onRead = () => hud.setHint(doing());
       home.onBoard = (seat) => { player.sit(seat); hud.setHint(doing()); };
@@ -298,7 +349,7 @@ async function start(): Promise<void> {
   }
   if (assets) await lookRound();
   hud.setLoading(null);
-  const settled = furnish ? moveIn(furnish) : Promise.resolve();
+  const settled = furnish ? Promise.all([moveIn(furnish), embody()]) : Promise.resolve();
   // A fixed picture shows the finished house or nothing.
   if (still) { await settled; world.unveil(); }
   // Another scene may have been picked while the first one came in.
@@ -324,7 +375,7 @@ async function start(): Promise<void> {
     if (!params.has('early')) { await settled; world.unveil(); if (!still && !plan) await lookRound(); }
     const { installTools } = await import('./tools');
     installTools({
-      surfaces: assets?.surfaces, player, world, camera, sound, renderer, canvas, frame, sharpness, resize,
+      surfaces: assets?.surfaces, player, walker, input, world, camera, sound, renderer, canvas, frame, sharpness, resize,
       show: (v) => { still = v; first = true; },
       step: (v) => { still = v; },
       showing: () => still,

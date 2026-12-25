@@ -4,6 +4,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { GROUNDS, WATER_Y, groundHeight, shoreDistance } from '../layout/grounds';
 import { WEATHER } from '../weather/state';
 import { RINGS_GLSL } from '../weather/wet';
+import { HEAD_LAYER } from '../person/people';
 import { withTwins } from '../render/twins';
 import { FIELD, type OutdoorUniforms } from './shared';
 import { RIPPLE_GLSL, Waves } from './waves';
@@ -43,6 +44,30 @@ class Nearness {
     renderer.setRenderTarget(this.target); this.quad.render(renderer); renderer.setRenderTarget(before);
   }
 }
+
+/** So many places where something struck the water spread rings at a time, for so many seconds. */
+const STRUCK = 8; const SPREADS = 7;
+/** Each: place, when, and how hard; and whether any rings are about at all. */
+export class Struck {
+  readonly at = { value: Array.from({ length: STRUCK }, () => new THREE.Vector4(0, 0, -1e3, 0)) }; readonly any = { value: 0 };
+  private next = 0; private last = -1e3;
+  add(x: number, z: number, time: number, force: number): void { this.at.value[this.next++ % STRUCK].set(x, z, time, force); this.last = time; }
+  update(time: number): void { this.any.value = time - this.last < SPREADS ? 1 : 0; }
+}
+const STRUCK_GLSL = /* glsl */`
+uniform vec4 struck[${STRUCK}]; uniform float struckAny;
+vec2 struckRings(vec2 at, float t, float wide) {
+  vec2 sum = vec2(0.0);
+  for (int i = 0; i < ${STRUCK}; i++) {
+    vec4 s = struck[i]; float age = t - s.z; if (age < 0.0 || age > ${SPREADS.toFixed(1)} || s.w <= 0.0) continue;
+    vec2 d = at - s.xy; float r = length(d); float front = 0.10 + 0.46 * age - 0.012 * age * age; float behind = front - r; if (behind < -0.03) continue;
+    // Few rings and close together at first, wider apart the longer they travel; the water calms down from the middle.
+    float gap = 0.10 + 0.030 * age; float x = max(behind, 0.0);
+    float size = smoothstep(-0.03, gap * 0.4, behind) * exp(-x * 2.4 / (0.25 + 0.45 * front)) * smoothstep(0.0, 0.05, r) * smoothstep(0.0, 0.08, age) * pow(1.0 - age / ${SPREADS.toFixed(1)}, 1.6) / (1.0 + 0.9 * front);
+    sum += d / max(r, 1e-4) * sin(6.2832 * x / gap) * size * s.w * (1.0 - smoothstep(0.5, 1.6, wide / gap));
+  }
+  return sum;
+}`;
 
 /** The lake: a live mirror at half size, broken by small ripples, clear at the shore and dark farther out. */
 export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THREE.Vector3, sun: THREE.Color, hide: () => THREE.Object3D[]): THREE.Mesh {
@@ -98,6 +123,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
       #include <fog_pars_fragment>
       ${RINGS_GLSL}
       ${RIPPLE_GLSL}
+      ${STRUCK_GLSL}
       // Places are counted from the middle of the lake here, as the mirror does: east, north, up.
       vec2 seenAt(vec3 p) { vec4 q = textureMatrix * vec4(p, 1.0); return q.xy / q.w; }
       // How far beyond the water (itself far metres from the eye) the thing is that the mirror picture shows at uv.
@@ -120,6 +146,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
           }
           lost += 0.0016 * max(1.0 - near, smoothstep(0.010, 0.040, wide)) * rainfall;
         }
+        if (struckAny > 0.5) { vec2 ring = struckRings(vAt.xz, time, wide) * 0.9; s += ring; ringed = clamp(ringed + dot(ring, normalize(v.xz + 1e-4)) * 3.0, -0.5, 0.9); }
         vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
         // Uneven water never quite lies edge on.
         float f = 0.02 + 0.98 * pow(1.0 - min(1.0, sqrt(pow2(max(dot(n, v), 0.0)) + lost)), 5.0);
@@ -173,7 +200,8 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   const picture = water.getRenderTarget(); const waves = new Waves(); const mirrorSize = new THREE.Vector2();
   picture.depthTexture = new THREE.DepthTexture(960, 540, THREE.FloatType); const nearness = new Nearness(picture.depthTexture);
   picture.texture.generateMipmaps = true; picture.texture.minFilter = THREE.LinearMipmapLinearFilter;
-  Object.assign(mat.uniforms, { waves: { value: waves.texture }, nearness: { value: nearness.texture }, mirrorSize: { value: mirrorSize }, time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, day: WEATHER.day, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
+  const struck = new Struck(); water.userData.struck = struck;
+  Object.assign(mat.uniforms, { struck: struck.at, struckAny: struck.any, waves: { value: waves.texture }, nearness: { value: nearness.texture }, mirrorSize: { value: mirrorSize }, time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, day: WEATHER.day, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);
@@ -183,11 +211,12 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   const drawn = { at: new THREE.Vector3(1e9, 0, 0), gaze: new THREE.Vector3(), age: 0 }; const spot = new THREE.Vector3(); const gaze = new THREE.Vector3();
   water.onBeforeRender = function (...args) {
     const camera = args[2] as THREE.PerspectiveCamera;
-    waves.draw(args[0], u.time.value);
+    waves.draw(args[0], u.time.value); struck.update(u.time.value);
     spot.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(gaze);
     const jumped = spot.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
     if (!jumped && ++drawn.age < (water.userData.busy ? 3 : 2)) return;
     drawn.at.copy(spot); drawn.gaze.copy(gaze); drawn.age = 0;
+    water.getReflectionCamera(camera).layers.enable(HEAD_LAYER);
     const hidden = hide().filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
     const lens = camera.projectionMatrix.elements; const [w, h] = [lens[0], lens[5]];

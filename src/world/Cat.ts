@@ -24,6 +24,9 @@ const EYES = [1, -1].map((s) => {
   return { mid: new THREE.Vector3(data.eye.at[0] * s, data.eye.at[1], data.eye.at[2]).multiplyScalar(data.eye.scale).applyMatrix4(TILT).add(REST_HEAD), looks: own(looks), out: own(out), up: own(up) };
 });
 
+/** From the middle of its back to the fur; and along the back of the sleeping one, which lies curled up. */
+const THICK = 0.066; const CURLED = new THREE.CatmullRomCurve3([[0.10, 0.137, -0.03], [0.08, 0.142, 0.06], [0.01, 0.134, 0.12], [-0.08, 0.120, 0.10]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+
 /** The coat as painted by blender/cat.py. */
 export interface Coats { asleep: THREE.Texture; awake: THREE.Texture }
 export interface CatSpot { at: [number, number, number]; turn: number; awake: boolean; room: RoomId; /** 0..1: how gladly it goes out. */ outing: number; /** Whether it keeps to the hearth. */ cosy: boolean }
@@ -200,6 +203,16 @@ export class Cat implements Interactable {
 
   prompt(): string { return '摸摸猫'; }
   interact(): void { this.stroked = PETTED; if (this.spot.awake) this.mind.pet(PETTED); this.onPet?.(this.spot.awake); }
+  readonly hands = 1;
+  /** A hand goes over it once more. */
+  stroke(): void { this.stroked = PETTED; if (this.spot.awake) this.mind.pet(PETTED); }
+  /** A place on its back, from between its shoulders (0) to its rump (1), and which way its fur points up there. */
+  back(u: number, at: THREE.Vector3, up: THREE.Vector3): void {
+    if (this.spot.awake) {
+      const p = this.mind.pose; const dy = p.hipY - p.chestY; const dz = p.hipZ - p.chestZ; const long = Math.hypot(dy, dz); up.set(0, dz / long, -dy / long); const t = 0.05 + 0.85 * u; at.set(0, p.chestY + dy * t + p.arch * Math.sin(Math.PI * t), p.chestZ + dz * t).addScaledVector(up, THICK);
+    } else { CURLED.getPoint(u, at); up.set(at.x * 1.5, 1, (at.z - 0.02) * 1.5).normalize(); }
+    this.group.updateWorldMatrix(true, false); at.applyMatrix4(this.group.matrixWorld); up.transformDirection(this.group.matrixWorld);
+  }
   /** 0..1: how loudly it purrs. */
   get purr(): number { return Math.min(1, this.stroked / 2); }
 
@@ -246,11 +259,11 @@ export class Cat implements Interactable {
     });
   }
 
-  /** Returns whether the sun's shadows have changed: on the move it throws them only in the sun and close by, since each step then costs a new picture of them. */
-  update(dt: number, eye: THREE.Vector3, inSight: boolean): boolean {
+  /** Returns whether the sun's shadows have changed: on the move it throws them only in the sun and close by, since each step then costs a new picture of them. `who`: the eyes of somebody it may mind; `eye`: those it is drawn for. */
+  update(dt: number, who: THREE.Vector3, eye: THREE.Vector3, inSight: boolean): boolean {
     this.time += dt; this.stroked = Math.max(0, this.stroked - dt);
-    const { mind, spot } = this; const up = eye.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
-    if (spot.awake) mind.update(dt, near ? { x: eye.x, z: eye.z, up } : null);
+    const { mind, spot } = this; const up = who.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
+    if (spot.awake) mind.update(dt, near ? { x: who.x, z: who.z, up } : null);
     const far = eye.distanceTo(this.group.position);
     let changed = false; const goes = spot.awake && !mind.settled; const abroad = spot.awake && mind.zone !== 'hall'; const throws = !goes || abroad && this.sunny && far < 11;
     for (const c of this.coats) if (c.castShadow !== throws) { c.castShadow = throws; changed = spot.awake; }

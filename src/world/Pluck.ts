@@ -61,3 +61,17 @@ export function pluckBook(root: THREE.Object3D, frame: THREE.Matrix4, ray: THREE
   }
   books.sort((a, b) => a.off - b.off); return books.length ? pluck(books[0].list) : null;
 }
+
+/** How high whatever is to be seen there reaches, within `half` of `at` and no farther up or down than `span`; null: nothing. */
+export function tallest(root: THREE.Object3D, at: THREE.Vector3, half: number, span: number): number | null {
+  const reach = new THREE.Box3(new THREE.Vector3(at.x - half, at.y - 0.03, at.z - half), new THREE.Vector3(at.x + half, at.y + span, at.z + half)); const box = new THREE.Box3(); const c = [0, 1, 2].map(() => new THREE.Vector3()); let top = -Infinity; root.updateWorldMatrix(true, true);
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh; const g = mesh.geometry; if (!mesh.isMesh || !g.index) return; if (!g.boundingBox) g.computeBoundingBox(); if (!box.copy(g.boundingBox!).applyMatrix4(mesh.matrixWorld).intersectsBox(reach)) return;
+    const p = g.getAttribute('position'); const { index } = g;
+    for (let t = 0; t < index.count; t += 3) {
+      for (let k = 0; k < 3; k++) c[k].fromBufferAttribute(p, index.getX(t + k)).applyMatrix4(mesh.matrixWorld);
+      box.setFromPoints(c); if (box.intersectsBox(reach)) { if (box.max.y <= reach.max.y) top = Math.max(top, box.max.y); else top = Math.max(top, reach.max.y); }
+    }
+  });
+  return top === -Infinity ? null : top;
+}

@@ -82,10 +82,14 @@ export class Flock {
     this.onQuack?.(d, 0.9); this.quackIn = 5 + this.random() * 12;
   }
 
+  /** Something fell into the water there. */
+  fright(x: number, z: number): void { const mid = this.ducks[1]; if (Math.hypot(x - mid.x, z - mid.z) < 6) this.scared = 3; }
+  private scared = 0;
+
   /** `eye`: who is watching; `boat`: where a boat is under way. */
   update(dt: number, time: number, eye: THREE.Vector3Like | null, boat: { x: number; z: number; speed: number } | null): void {
     const { ducks, minds, random } = this;
-    const mid = ducks[1]; const near = !!eye && Math.hypot(eye.x - mid.x, eye.z - mid.z, eye.y - WATER_Y) < 4.5 || !!boat && Math.abs(boat.speed) > 0.15 && Math.hypot(boat.x - mid.x, boat.z - mid.z) < 6;
+    const mid = ducks[1]; this.scared = Math.max(0, this.scared - dt); const near = this.scared > 0 || !!eye && Math.hypot(eye.x - mid.x, eye.z - mid.z, eye.y - WATER_Y) < 4.5 || !!boat && Math.abs(boat.speed) > 0.15 && Math.hypot(boat.x - mid.x, boat.z - mid.z) < 6;
     this.hurry = ease(this.hurry, near ? 1 : 0, dt, near ? 2 : 0.3);
     this.change -= dt;
     if (this.change < 0) {

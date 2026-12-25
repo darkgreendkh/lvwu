@@ -3,12 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { inGlasshouse } from '../src/layout/glasshouse';
 import { expandHouse } from '../src/layout/house';
 import { VIEWS } from '../src/views';
-import { ROOMS, behindHouse, exposureAt, facingShade, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
+import { ROOMS, airAt, behindHouse, exposureAt, facingShade, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
 
 const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const spot = (id: string): THREE.Vector3 => at(...VIEWS.find((v) => v.id === id)!.feet);
 
 describe('rooms', () => {
+  it('has whoever is in the glasshouse stand in the light of the open air, with half the sky', () => {
+    expect(airAt(at(-8.35, 1.3, 2.45))).toEqual({ out: 1, open: 0.5 }); expect(airAt(at(-8.35, 1.3, 9)).open).toBeGreaterThan(0.6); expect(airAt(at(-2, 1.3, 0)).out).toBe(0);
+  });
+
   it('know which one a point is in', () => {
     const ids = Object.fromEntries(['living', 'kitchen', 'bedroom', 'study', 'bath'].map((id) => { const p = spot(id); return [id, roomAt(p.x, p.y, p.z)]; }));
     expect(ids).toEqual({ living: 'hall', kitchen: 'hall', bedroom: 'bed', study: 'study', bath: 'bath' });

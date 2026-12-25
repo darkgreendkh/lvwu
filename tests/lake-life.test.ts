@@ -13,6 +13,12 @@ describe('on the lake', () => {
     }
   });
 
+  it('has the ducks hurry off when a stone falls near them, and calm down again', () => {
+    const f = new Flock(() => 0.5); for (let i = 0; i < 120; i++) f.update(1 / 60, i / 60, null, null); const calm = f.hurry; const { x, z } = f.ducks[1];
+    f.fright(x + 20, z); for (let i = 0; i < 60; i++) f.update(1 / 60, i / 60, null, null); expect(f.hurry).toBeLessThanOrEqual(calm + 1e-6);
+    f.fright(x + 1.5, z); for (let i = 0; i < 60; i++) f.update(1 / 60, i / 60, null, null); expect(f.hurry).toBeGreaterThan(0.6); for (let i = 0; i < 60 * 25; i++) f.update(1 / 60, i / 60, null, null); expect(f.hurry).toBeLessThan(0.1);
+  });
+
   it('has lively ducks: they get about, feed, stay apart and off the shore', () => {
     let seed = 11; const r = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const f = new Flock(r); const far = f.ducks.map(() => 0); let tipped = 0; let flapped = 0; let fast = 0; let turned = 0; let most = 0; const steps = 60 * 600;

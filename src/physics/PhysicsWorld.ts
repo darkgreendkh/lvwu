@@ -22,8 +22,14 @@ const _quat = new THREE.Quaternion();
  */
 const GROUP_GUARD = 0x0002;
 const GUARD_GROUPS = (GROUP_GUARD << 16) | 0xffff;
-/** A ray that is a member of group 1 and tests against every group except GROUP_GUARD. */
-const RAY_THROUGH_GUARDS = (0x0001 << 16) | (0xffff & ~GROUP_GUARD);
+/** A piece of furniture is one box round legs, arms and air. The crosshair looks through it as through a guard; the eye that follows the walker does not go into it. */
+const GROUP_THING = 0x0004;
+const THING_GROUPS = (GROUP_THING << 16) | 0xffff;
+/** A ray that is a member of group 1 and tests against every group except guards and furniture. */
+const RAY_THROUGH_GUARDS = (0x0001 << 16) | (0xffff & ~GROUP_GUARD & ~GROUP_THING);
+/** The same against every group but the guards. */
+const PAST_GUARDS = (0x0001 << 16) | (0xffff & ~GROUP_GUARD);
+const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
 
 export class PhysicsWorld {
   readonly world: RAPIER.World;
@@ -59,16 +65,17 @@ export class PhysicsWorld {
 
   /**
    * Adds a static box, optionally yawed about Y and (applied first) tilted about X. `guard: true` makes it an
-   * invisible guard: it blocks the player but never occludes interaction (see GROUP_GUARD).
+   * invisible guard: it blocks the player but never occludes interaction (see GROUP_GUARD); `thing: true` a piece of
+   * furniture (see GROUP_THING).
    */
   addBox(center: THREE.Vector3Like, halfExtents: THREE.Vector3Like, rotationY = 0, tiltX = 0,
-    opts: { guard?: boolean } = {}): void {
+    opts: { guard?: boolean; thing?: boolean } = {}): void {
     _euler.set(tiltX, rotationY, 0, 'YXZ');
     _quat.setFromEuler(_euler);
     const desc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
       .setTranslation(center.x, center.y, center.z)
       .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w });
-    if (opts.guard) desc.setCollisionGroups(GUARD_GROUPS);
+    if (opts.guard) desc.setCollisionGroups(GUARD_GROUPS); else if (opts.thing) desc.setCollisionGroups(THING_GROUPS);
     this.addCollider(desc);
   }
 
@@ -139,6 +146,15 @@ export class PhysicsWorld {
     const hit = this.world.castRay(ray, maxDist, true, undefined, groups, this.rayExclude ?? undefined);
     return hit ? hit.timeOfImpact : null;
   }
+
+  /** How far a ball gets from `origin` along `dir` before it touches something, at most `max` metres. Guards let it pass, furniture does not. */
+  castBall(origin: THREE.Vector3Like, dir: THREE.Vector3Like, radius: number, max: number): number {
+    const len = Math.hypot(dir.x, dir.y, dir.z); if (len < 1e-8 || max <= 0) return 0;
+    this.syncBroadPhase(); if (this.ball?.radius !== radius) this.ball = new RAPIER.Ball(radius);
+    const hit = this.world.castShape(origin, UPRIGHT, { x: dir.x / len, y: dir.y / len, z: dir.z / len }, this.ball, 0, max, false, undefined, PAST_GUARDS, this.rayExclude ?? undefined);
+    return hit ? hit.time_of_impact : max;
+  }
+  private ball: RAPIER.Ball | null = null;
 
   /** The collider castRayDown skips (PlayerController registers its capsule); null clears it. */
   excludeFromRays(collider: RAPIER.Collider | null): void {

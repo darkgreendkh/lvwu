@@ -215,7 +215,7 @@ export class Sound {
     this.play(surface, { gain: weight * (soft ? 0.45 : 1), dull: soft ? 1400 : undefined });
   }
 
-  play(cue: Cue, o: { at?: THREE.Vector3Like; gain?: number; dull?: number; outdoors?: boolean } = {}): void {
+  play(cue: Cue, o: { at?: THREE.Vector3Like; gain?: number; dull?: number; outdoors?: boolean; /** Played faster and higher, or slower. */ pitch?: number } = {}): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running' || this.hidden) return;
     const pool = POOLS[cue];
@@ -225,7 +225,7 @@ export class Sound {
     this.lastPick.set(cue, i);
     const buffer = this.buffers.get(pool[i]);
     if (!buffer) return;
-    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: 0.95 + Math.random() * 0.1 });
+    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: (0.95 + Math.random() * 0.1) * (o.pitch ?? 1) });
     const gain = new GainNode(ctx, { gain: CUE_GAIN[cue] * (o.gain ?? 1) * (0.88 + Math.random() * 0.24) });
     const chain: AudioNode[] = [src, gain];
     if (o.dull) chain.push(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: o.dull }));

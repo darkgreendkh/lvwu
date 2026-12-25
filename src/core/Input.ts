@@ -112,7 +112,7 @@ export class Input {
       return;
     }
     // Arrow keys walk here; they must not move a slider left in focus on the pause page.
-    if (this.active && e.code.startsWith('Arrow')) e.preventDefault();
+    if (this.active && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
     this.keys.add(e.code);
     if (e.repeat) return;
     if (this.active && this.onPress?.(e.code)) return;

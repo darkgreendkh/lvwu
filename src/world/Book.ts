@@ -19,6 +19,11 @@ const NEAR = 5.5;
 const DIM = [0.62, 0.5];
 
 const { smoothstep, smootherstep, lerp, clamp } = THREE.MathUtils;
+/** How a book lies in the hands of whoever looks down into it. */
+/** Seen from outside: how far below and ahead of the eyes the book is held, and how far it leans back. */
+export const APART = { down: 0.29, ahead: 0.27, tip: 0.80 } as const;
+/** It leans back by so much already where it is held before one's own eyes. */
+const LEANS = 0.20; const TIPPED = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), LEANS - APART.tip);
 /** 0..1 over the part of `t` between `a` and `b`, gently at either end. */
 const part = (t: number, a: number, b: number): number => smootherstep(t, a, b);
 
@@ -160,6 +165,8 @@ export class Book {
     for (const [n, t] of this.pictures) if (n >= 0 && (n < at - 2 || n > at + 3)) { t.dispose(); this.pictures.delete(n); }
   }
 
+  /** Whether it is drawn before everything else. */
+  get foremost(): boolean { return this.group.visible && this.u.near.value > 0; }
   show(): void {
     if (this.open) return;
     this.open = true; this.turning = 0; this.lay(); this.prepare();
@@ -201,6 +208,11 @@ export class Book {
   }
 
   /** Bends the leaf in the air: `k` of the way from right to left. The free corner is drawn up and over first, the rest follows; coming down, air holds the edge back. */
+  /** How far a hand (0 left, 1 right) goes along with the page that is being turned, and where on it, as the book has it. */
+  leaf(hand: 0 | 1, at: THREE.Vector3): number {
+    const t = this.turning; if (t <= 0 || (this.to > 0) !== (hand === 1)) return 0; const { x, y } = this.u.tip.value; at.set(x, -H * 0.30, y + 0.004); return smoothstep(t, 0, 0.12) * (1 - smoothstep(t, 0.60, 0.95));
+  }
+
   private bend(k: number, tl: number): void {
     const p = this.front.geometry.attributes.position as THREE.BufferAttribute; const tr = THICK - tl; const step = W / ACROSS; const slope = (x: number, t: number): number => Math.atan((height(x + 1e-4, t, 1) - height(Math.max(0, x - 1e-4), t, 1)) / (x > 1e-4 ? 2e-4 : 1e-4));
     const rise = Array.from({ length: ACROSS + 1 }, (_, i) => slope(i * step, tr)); const fall = Array.from({ length: ACROSS + 1 }, (_, i) => Math.PI - slope(i * step, tl)); const back = this.to < 0; const tip = this.u.tip.value;
@@ -218,7 +230,7 @@ export class Book {
     p.needsUpdate = true; this.front.geometry.computeVertexNormals();
   }
 
-  update(dt: number, camera: THREE.PerspectiveCamera, exposure: number, lit: number): void {
+  update(dt: number, camera: THREE.PerspectiveCamera, exposure: number, lit: number, outside = 0): void {
     const { rest, u, group } = this; this.time += dt;
     const long = rest?.shut ? 1.55 : 1.05; this.way = clamp(this.way + (this.open ? dt : -dt * 1.2) / long, 0, 1);
     group.visible = this.way > 0 || this.open;
@@ -238,14 +250,15 @@ export class Book {
 
     // Before the eyes: as far away as makes it fill the picture, its head leaning back, never quite still.
     const lens = Math.tan(THREE.MathUtils.degToRad(LENS) / 2); const far = Math.max(COVER[1] / 2 / (lens * FILLS), (W + 0.006) / (lens * ASIDE * camera.aspect)); const { lean, leaning, time } = this; leaning.multiplyScalar(Math.exp(-dt * 0.9)); lean.lerp(leaning, 1 - Math.exp(-dt * 7));
-    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.20 + lean.y + 0.006 * Math.sin(time * 1.1), lean.x + 0.006 * Math.sin(time * 0.7 + 1), 0.004 * Math.sin(time * 0.9))).premultiply(camera.quaternion);
-    const at = V(-(1 - opened) * W / 2, -0.004 + 0.0011 * Math.sin(time * 1.25), -far); group.scale.setScalar(1);
+    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(-LEANS + lean.y + 0.006 * Math.sin(time * 1.1), lean.x + 0.006 * Math.sin(time * 0.7 + 1), 0.004 * Math.sin(time * 0.9))).premultiply(camera.quaternion);
+    // Seen from outside, one reads as people do: closer, and lower down.
+    const at = V(-(1 - opened) * W / 2, -0.004 + 0.0011 * Math.sin(time * 1.25) - APART.down * outside, -lerp(far, APART.ahead, outside)); if (outside > 0) held.multiply(TIPPED.clone().slerp(new THREE.Quaternion(), 1 - outside)); group.scale.setScalar(1);
     if (t < 1 && rest) {
       const middle = at.clone().applyQuaternion(camera.quaternion).add(camera.position); const go = shut ? part(t, 0.20, 0.86) : part(t, 0, 1); const turn = shut ? part(t, 0.30, 0.90) : part(t, 0.06, 0.96); const out = shut ? part(t, 0, 0.38) : part(t, 0, 0.5);
       const from = rest.at.clone().addScaledVector(rest.out, out); group.position.copy(from).lerp(middle, go); group.position.y += 0.05 * Math.sin(Math.PI * go); group.quaternion.copy(rest.turn).slerp(held, turn); group.scale.copy(rest.size).lerp(V(1, 1, 1), part(t, 0.25, 0.8));
     } else { group.position.copy(at).applyQuaternion(camera.quaternion).add(camera.position); group.quaternion.copy(held); }
     // Out of the row, or off the table, nothing stands before it any more.
-    u.near.value = t > (shut ? 0.30 : 0.04) ? 1 : 0;
+    u.near.value = outside === 0 && t > (shut ? 0.30 : 0.04) ? 1 : 0;
     // Paper as bright as paper is in this room, however wide the eyes are open; where it lay it was a little darker.
     u.own.value = part(t, 0, 0.55); u.gain.value = lerp(shut ? DIM[1] : DIM[0], 1, u.own.value) * (0.98 + 0.16 * lit) / exposure;
   }

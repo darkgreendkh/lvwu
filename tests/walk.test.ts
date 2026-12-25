@@ -103,3 +103,33 @@ describe('edges hold', () => {
     }
   });
 });
+
+describe('crouching and jumping', () => {
+  it('creeps through a gap 1.2 m high, and does not stand up in it', async () => {
+    const w = await makeWorld(); w.start(-3, F1, 5.6); const { player } = w;
+    // A low passage on the deck, toward the west.
+    w.physics.addBox({ x: -4.2, y: F1 + 1.7, z: 5.6 }, { x: 0.4, y: 0.5, z: 0.7 });
+    w.face(-9, 5.6); for (let i = 0; i < 90; i++) w.tick(1, false); expect(player.position.x).toBeGreaterThan(-3.7);
+    expect(player.crouch()).toBe(true); for (let i = 0; i < 60; i++) w.tick(0, false); expect(player.eyeHeight).toBeCloseTo(0.95, 2);
+    let fastest = 0; while (player.position.x > -4.2) { const x = player.position.x; w.tick(1, true); fastest = Math.max(fastest, (x - player.position.x) * 60); } expect(fastest).toBeLessThan(0.95);
+    expect(player.crouch()).toBe(false); for (let i = 0; i < 60; i++) w.tick(0, false); expect(player.crouching).toBe(true); expect(player.eyeHeight).toBeCloseTo(0.95, 2); expect(player.jump()).toBe(false);
+    for (let i = 0; i < 100; i++) w.tick(1, false); expect(player.position.x).toBeLessThan(-4.9); for (let i = 0; i < 90; i++) w.tick(0, false); expect(player.crouching).toBe(false); expect(player.eyeHeight).toBeCloseTo(1.5, 2);
+  });
+
+  it('jumps about 35 cm at any frame rate, and lower under something', async () => {
+    const w = await makeWorld(); const { player } = w; const jump = (dt: number): { high: number; time: number } => { expect(player.jump()).toBe(true); let high = 0; let time = 0; for (let t = 0; t < 1.2; t += dt) { w.tick(0, false, dt); high = Math.max(high, player.hop); if (player.hop > 0) time += dt; } expect(player.onGround).toBe(true); return { high, time }; };
+    w.start(0, F1, 6); for (const dt of [1 / 144, 1 / 60, 1 / 30]) { const j = jump(dt); expect(j.high).toBeGreaterThan(0.33); expect(j.high).toBeLessThan(0.37); expect(Math.abs(j.time - 0.39)).toBeLessThan(0.05); } expect(jump(0.1).high).toBeGreaterThan(0.28);
+    w.physics.addBox({ x: 0, y: F1 + 2.35, z: 6 }, { x: 1, y: 0.5, z: 1 }); expect(jump(1 / 60).high).toBeLessThan(0.18);
+  });
+
+  it('does not get onto the sofa or over a rail that way', async () => {
+    const w = await makeWorld(); const { player } = w;
+    w.start(-3.4, F1, 0.9); w.face(-3.4, -3); for (let i = 0; i < 300; i++) { if (i % 40 === 0) player.jump(); w.tick(1, true); expect(player.position.y).toBeLessThan(F1 + 0.06); }
+    for (let i = 0; i < 12; i++) { w.start(0, F3, 0.4); const a = i / 12 * Math.PI * 2; player.setAngles(a, 0); for (let t = 0; t < 4; t += 1 / 30) { if (player.onGround) player.jump(); w.tick(1, true, 1 / 30); expect(player.position.y + player.hop).toBeLessThan(F3 + 0.6); } expect(player.position.y).toBeGreaterThan(F3 - 0.05); }
+  });
+
+  it('takes its time on stairs', async () => {
+    const w = await makeWorld(); w.start(6.55, F1, -0.4); const { player } = w; player.stairs = () => player.position.y > F1 + 0.05 && player.position.y < F1 + 1.5; w.face(6.55, -9); let t = 0; while (player.position.y < F1 + 0.3) w.tick(1, true); const z = player.position.z; while (player.position.y < F1 + 1.3) { w.tick(1, true); t += 1 / 60; }
+    expect((z - player.position.z) / t).toBeLessThan(1.65); expect((z - player.position.z) / t).toBeGreaterThan(1.3); expect(player.eyeHeight).toBeLessThan(1.44);
+  });
+});

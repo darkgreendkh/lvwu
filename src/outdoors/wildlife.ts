@@ -246,6 +246,8 @@ export class Wildlife {
     this.light.value.copy(sun).multiplyScalar(0.27).add(new THREE.Color(0.95 * sky * 1.6, sky * 1.6, 1.1 * sky * 1.6));
   }
 
+  /** Something fell into the lake there. */
+  fright(x: number, z: number): void { this.mallards.fright(x, z); }
   /** `boat`: where the rowing boat is under way, and how fast. */
   update(dt: number, eye: THREE.Vector3, boat: { x: number; z: number; yaw: number; speed: number } | null): void {
     if (this.about.ducks) this.swim(dt, eye, boat);

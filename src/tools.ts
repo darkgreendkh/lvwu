@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Sound } from './audio/Sound';
+import type { Input } from './core/Input';
 import type { PlayerController } from './player/PlayerController';
+import type { Walker } from './person/Walker';
 import type { Surfaces } from './render/surfaces';
 import type { Pick, Season, Time, Weather } from './scenes';
 import { STILLS, VIEWS, type View } from './views';
@@ -9,7 +11,7 @@ import type { World } from './world/World';
 /** What the page hands over with `?debug=1`. */
 export interface Bench {
   surfaces: Surfaces | undefined;
-  player: PlayerController; world: World; camera: THREE.PerspectiveCamera; sound: Sound; renderer: THREE.WebGLRenderer; canvas: HTMLCanvasElement;
+  player: PlayerController; walker: Walker; input: Input; world: World; camera: THREE.PerspectiveCamera; sound: Sound; renderer: THREE.WebGLRenderer; canvas: HTMLCanvasElement;
   frame(dt: number): void;
   sharpness(): number;
   resize(): void;
@@ -38,12 +40,14 @@ export function installTools(b: Bench): void {
   const tell = (v: number[]): Record<string, number> => { const s = [...v].sort((x, y) => x - y); const q = (p: number): number => Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10; return { p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1) }; };
 
   Object.assign(window, { __lvwu: {
-    surfaces: b.surfaces, player: b.player, world, camera, sound: b.sound, renderer,
+    surfaces: b.surfaces, player: b.player, walker: b.walker, input: b.input, world, camera, sound: b.sound, renderer,
     /** Same as picking it on the pause page. */
     pick: (season: Season, weather: Weather, time: Time): Promise<void> => b.pick({ season, weather, time }),
     go: (id: string): void => b.go(spot(id)),
     /** Moves the fixed camera of a `?view=` page without reloading. */
     look: (to: string | View): void => b.show(spot(to)),
+    /** One frame more, a sixtieth of a second later. */
+    step: (dt = 1 / 60): void => b.frame(dt),
     info: () => ({ ...renderer.info.render }),
 
     /** Lays pictures of several spots over the page, `columns` in a row, to compare them at a glance. No spots: takes them away. */
@@ -62,6 +66,14 @@ export function installTools(b: Bench): void {
       });
       document.body.append(c);
     },
+
+    /** Pictures of the person as they walk about: `turn` degrees round them (0: from ahead), `far` metres off, looking at `high` above the ground. `own`: through their own eyes. `go`: what they do before each picture, frame by frame. */
+    portrait: (o: { turn?: number; far?: number; high?: number; up?: number; fov?: number; own?: boolean; frames?: number; n?: number; width?: number; height?: number }, go?: (i: number) => void): string[] => at(o.width ?? 900, o.height ?? 900, () => {
+      const { turn = 30, far = 2.4, high = 0.85, up = 0.25, fov = 40, frames = 30, n = 1 } = o; const before = camera.fov; const out: string[] = []; const flat = document.createElement('canvas'); flat.width = canvas.width; flat.height = canvas.height; const pen = flat.getContext('2d', { alpha: false })!;
+      if (!o.own) { camera.fov = fov; camera.updateProjectionMatrix(); b.walker.spy = (c) => { const { body } = b.walker.person; const y = (body?.heading ?? 0) + THREE.MathUtils.degToRad(turn); const h = body?.figure.at[0]; const p = h ? { x: h.x, y: h.y - 0.85, z: h.z } : b.player.position; c.position.set(p.x - Math.sin(y) * far, p.y + high + up, p.z - Math.cos(y) * far); c.lookAt(p.x, p.y + high, p.z); }; }
+      for (let k = 0; k < n; k++) { for (let i = 0; i < frames; i++) { go?.(k * frames + i); b.frame(1 / 60); } pen.drawImage(canvas, 0, 0); out.push(flat.toDataURL('image/webp', 0.92)); }
+      b.walker.spy = null; camera.fov = before; camera.updateProjectionMatrix(); return out;
+    }),
 
     /** Mean milliseconds per frame over `n` frames at 1920x1080, waiting for the GPU. */
     bench: (n = 60): number => at(1920, 1080, () => {

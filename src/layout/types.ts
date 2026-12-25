@@ -33,6 +33,8 @@ export interface DoorSpec {
   hinge: 'start' | 'end';
   /** Horizontal direction the leaf swings toward. */
   swing: [number, number];
+  /** Mostly glass; so are all sliding and double doors. */
+  glazed?: boolean;
 }
 
 export interface PlacedItem {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { DOOR } from '../config';
+import { DOOR, PLAYER } from '../config';
+import type { DoorSpec } from '../layout/types';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { Toggle } from './toggle';
 
@@ -14,6 +15,14 @@ export function inDoorClearance(feet: THREE.Vector3Like | null, threshold: THREE
   if (!feet) return false;
   const dy = feet.y - threshold.y;
   return Math.hypot(feet.x - threshold.x, feet.z - threshold.z) < DOOR.closeClearance && dy >= -0.5 && dy <= doorHeight;
+}
+
+/** Whether `feet` stand where a leaf of a double door passes: on the side it swings to, within a leaf's length of either hinge. Its leaves reach farther out than the clearance above. */
+export function inSwing(feet: THREE.Vector3Like | null, spec: DoorSpec): boolean {
+  if (!feet || feet.y < spec.center[1] - 0.5 || feet.y > spec.center[1] + spec.height) return false;
+  const [dx, dz] = [feet.x - spec.center[0], feet.z - spec.center[2]];
+  const out = dx * spec.swing[0] + dz * spec.swing[1] - spec.thickness / 2; const along = dx * spec.along[0] + dz * spec.along[1];
+  return out > 0 && Math.hypot(out, spec.width / 2 - Math.abs(along)) < spec.width / 2 + PLAYER.capsuleRadius;
 }
 
 /**

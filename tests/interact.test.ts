@@ -82,7 +82,8 @@ describe('things to use', () => {
       const [ux, uz] = d.spec.along;
       for (const s of [-1, 1]) {
         const feet = new THREE.Vector3(x + uz * s * 0.5, y, z + ux * s * 0.5);
-        const at = d.isOpen
+        // Folded back, a leaf of the double door stands square to the wall.
+        const at = d.isOpen && d.spec.type === 'double' ? new THREE.Vector3(x + d.spec.swing[0] * 0.5, y + 1, z + d.spec.width / 2) : d.isOpen
           ? new THREE.Vector3(x + ux * d.spec.width * 0.46, y + 1, z + uz * d.spec.width * 0.46 - 0.07) // the inner track
           : new THREE.Vector3(x, y + 1, z);
         expect(w.aim(feet, at), `${d.spec.id} ${s}`).toBe(`${d.isOpen ? '关上' : '打开'}${d.spec.name}`);

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GROUNDS, JETTY, LOOP_LINE, WATER_Y, shoreDistance, shorePoint } from '../src/layout/grounds';
+import { STONES } from '../src/layout/glasshouse';
 import { makeWorld, type Point } from './helpers';
 
 const up = (y: number): Point[] => [[6.55, -0.4, y], [6.55, -4, y + 1.588], [5.05, -4, y + 1.588], [5.05, -0.4, y + 3]];
 const down = (y: number): Point[] => [[5.05, -0.4, y], [5.05, -4, y - 1.412], [6.55, -4, y - 1.412], [6.55, -0.4, y - 3]];
 const [F1, F2, F3] = [0.3, 3.3, 6.3];
+/** From the hall through the glasshouse, over the stepping stones and back in by the deck. */
+const LOOP: Point[] = [[-4.9, 2.45, F1], [-6.9, 2.45, F1], [-10.2, 2.45, F1], [-11, 2.45, 0.19], ...STONES.map(([x, z]): Point => [x, z]), [-5, 6.1, F1], [0, 5.5, F1], [0, 2.6, F1]];
 
 describe('walking the whole place', () => {
   it('goes from the lake through every room to the terrace and back out of the front door', async () => {
@@ -30,6 +33,22 @@ describe('walking the whole place', () => {
     // The line starts by the jetty.
     const loop: Point[] = [...LOOP_LINE.filter((_, i) => i % 5 === 0), LOOP_LINE[0]].map(([x, z]) => [x, z]);
     w.route([...loop, [3, 12.6], [3, 14.5, JETTY.y], [3, 22.8, JETTY.y]]);
+  });
+
+  it.each([['walking', false, 1 / 60], ['running', true, 1 / 60], ['at ten pictures a second', true, 0.1]] as const)('goes round through the glasshouse and back, %s', async (_how, run, dt) => {
+    const w = await makeWorld(true);
+    w.start(0, F1, 2.6);
+    w.route(LOOP, run, dt);
+    w.route([...LOOP].reverse(), run, dt);
+  });
+
+  it('lets nobody through the glasshouse doors while they are shut, and anybody while they are closing', async () => {
+    const shut = await makeWorld(false);
+    shut.start(-4.9, F1, 2.45); expect(() => shut.route([[-7, 2.45]])).toThrow(/stuck/);
+    shut.start(-9.6, F1, 2.45); expect(() => shut.route([[-12, 2.45]])).toThrow(/stuck/);
+    const w = await makeWorld(true);
+    w.start(-4.6, F1, 2.45); w.doors.find((d) => d.id === 'glasshouse')!.interact(); w.route([[-7.2, 2.45, F1]]);
+    w.start(-9.2, F1, 2.45); w.doors.find((d) => d.id === 'glasshouse-west')!.interact(); w.route([[-11.8, 2.45]]);
   });
 
   it('climbs the stairs hugging either side, running, and on slow frames', async () => {

@@ -141,7 +141,7 @@ export class World {
     this.awning = new Awning(items.get('awning')!);
     this.scene.add(...this.circuits.switches.map((s) => s.object));
     this.interactables.push(...this.lamps, ...this.circuits.switches, this.awning);
-    this.doors = house.doors.map((d) => new Door(d, physics, buildDoorLeaf, d.id === 'slider'));
+    this.doors = house.doors.map((d) => new Door(d, physics, buildDoorLeaf, d.id === 'slider' || d.id === 'glasshouse'));
     for (const d of this.doors) this.scene.add(d.object);
     this.interactables.push(...this.doors);
 
@@ -175,7 +175,7 @@ export class World {
     this.place(nodes);
     this.circuits.wire([...new Set([...Object.values(assets.lit).flat(), ...assets.bulbs])]);
     this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
-    for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id === 'slider' ? 'slider' : d.id)!); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
+    for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id)); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     const level = (y: number): THREE.Object3D[] => [...this.items.values()].filter((o) => Math.floor(o.position.y / 3) === y);
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };

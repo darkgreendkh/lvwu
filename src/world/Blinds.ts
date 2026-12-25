@@ -3,23 +3,27 @@ import { OUTER, expandHouse } from '../layout/house';
 
 const INWARD = 0.17; const SPARE = 0.05; const SECONDS = 1.6; const APART = 0.12;
 
+/** Before every window and glass door of the rooms: where each blind hangs, by its top edge, and its size. */
+export function blindPlaces(): { at: THREE.Vector3; size: THREE.Vector3 }[] {
+  const { solids, doors } = expandHouse(); const middle = [(OUTER.x0 + OUTER.x1) / 2, (OUTER.z0 + OUTER.z1) / 2];
+  const panes = [
+    // The stair hut on the roof stays empty anyway.
+    ...solids.filter((s) => s.kind === 'glass' && !s.id.startsWith('f3-')).map((s) => ({ center: s.center, size: s.size })),
+    ...doors.filter((d) => d.type !== 'door').map(({ center: [x, y, z], along, width, height }) => ({ center: [x, y + height / 2, z], size: along[0] ? [width, height, 0.03] : [0.03, height, width] })),
+  ];
+  return panes.map(({ center: [x, y, z], size: [w, h, d] }) => (w > d
+    ? { at: new THREE.Vector3(x, y + h / 2 + SPARE, z - Math.sign(z - middle[1]) * INWARD), size: new THREE.Vector3(w + SPARE * 2, h + SPARE * 2, 0.012) }
+    : { at: new THREE.Vector3(x - Math.sign(x - middle[0]) * INWARD, y + h / 2 + SPARE, z), size: new THREE.Vector3(0.012, h + SPARE * 2, d + SPARE * 2) }));
+}
+
 /** Linen blinds, down while the rooms behind them are still empty; they go up one after the other once everything stands in its place, and are gone. */
 export class Blinds {
   readonly mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
-  private readonly places: { at: THREE.Vector3; size: THREE.Vector3 }[];
+  private readonly places: ReturnType<typeof blindPlaces>;
   private time = -1;
 
   constructor() {
-    const { solids, doors } = expandHouse(); const middle = [(OUTER.x0 + OUTER.x1) / 2, (OUTER.z0 + OUTER.z1) / 2];
-    const slider = doors.find((d) => d.type === 'slider')!;
-    const panes = [
-      // The stair hut on the roof stays empty anyway.
-      ...solids.filter((s) => s.kind === 'glass' && !s.id.startsWith('f3-')).map((s) => ({ center: s.center, size: s.size })),
-      { center: [slider.center[0], slider.center[1] + slider.height / 2, slider.center[2]], size: [slider.width, slider.height, 0.03] },
-    ];
-    this.places = panes.map(({ center: [x, y, z], size: [w, h, d] }) => (w > d
-      ? { at: new THREE.Vector3(x, y + h / 2 + SPARE, z - Math.sign(z - middle[1]) * INWARD), size: new THREE.Vector3(w + SPARE * 2, h + SPARE * 2, 0.012) }
-      : { at: new THREE.Vector3(x - Math.sign(x - middle[0]) * INWARD, y + h / 2 + SPARE, z), size: new THREE.Vector3(0.012, h + SPARE * 2, d + SPARE * 2) }));
+    this.places = blindPlaces();
     // Hangs from its top edge.
     const strip = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
     this.mesh = new THREE.InstancedMesh(strip, new THREE.MeshStandardMaterial({ color: 0xd9cfba, roughness: 1, emissive: 0xff9a4a, emissiveIntensity: 0 }), this.places.length);

@@ -227,7 +227,7 @@ async function start(): Promise<void> {
   renderer.info.autoReset = false;
   const finish = new Finish();
   let first = true;
-  const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace'].includes(d.id));
+  const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace', 'glasshouse', 'glasshouse-west'].includes(d.id));
   const frame = (dt: number): void => {
     // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
     renderer.info.reset();

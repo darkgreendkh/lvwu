@@ -54,5 +54,5 @@ export function glasshouseSolids(): Solid[] {
 /** The door to the garden, in its west end; opens outward. */
 export const glasshouseDoor = (): DoorSpec => ({
   id: 'glasshouse-west', name: door.name, type: 'door', center: [x0 + wall / 2, floor, door.at], along: [0, 1],
-  width: door.width, height: door.height, thickness: wall, hinge: 'start', swing: [-1, 0],
+  width: door.width, height: door.height, thickness: wall, hinge: 'start', swing: [-1, 0], glazed: true,
 });

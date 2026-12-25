@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { DOOR } from '../config';
 import { tint } from '../render/surfaces';
 import type { Interactable } from '../interact/Interactable';
-import { DoorShut, inDoorClearance } from '../interact/doorShut';
+import { DoorShut, inDoorClearance, inSwing } from '../interact/doorShut';
 import { Toggle } from '../interact/toggle';
 import type { DoorSpec } from '../layout/types';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -11,9 +11,9 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 /** How far each sliding panel travels: a hand-width stays in the opening, to reach from either side. */
 const SLIDE = 0.85;
 
-interface Leaf { node: THREE.Object3D; from: THREE.Vector3; travel: THREE.Vector3; angle: number }
+interface Leaf { node: THREE.Object3D; from: THREE.Vector3; travel: THREE.Vector3; angle: number; /** Hangs back to front. */ turned: boolean }
 
-/** A hinged door or a pair of sliding panels, with the collider that blocks the doorway while shut. */
+/** A hinged door, two leaves that meet in the middle, or a pair of sliding panels, with the collider that blocks the doorway while shut. */
 export class Door implements Interactable {
   readonly object = new THREE.Group();
   private readonly toggle: Toggle;
@@ -36,41 +36,46 @@ export class Door implements Interactable {
     this.barrier = new DoorShut(physics, { x, y: y + spec.height / 2, z }, wallYaw,
       { x: spec.width / 2, y: spec.height / 2, z: DOOR.leafThickness });
 
-    const add = (from: THREE.Vector3, yaw: number, width: number, offset: number, travel: THREE.Vector3, angle: number): void => {
+    const add = (from: THREE.Vector3, yaw: number, width: number, offset: number, travel: THREE.Vector3, angle: number, turned: boolean): void => {
       const pivot = new THREE.Group();
       pivot.position.copy(from);
       pivot.rotation.y = yaw;
-      const leaf = makeLeaf(width - 0.01, spec.height - 0.01, spec.type === 'slider');
+      const leaf = makeLeaf(width - 0.01, spec.height - 0.01, spec.glazed ?? spec.type !== 'door');
       leaf.position.x = offset;
       pivot.add(leaf);
       this.object.add(pivot);
-      this.leaves.push({ node: pivot, from: from.clone(), travel, angle });
+      this.leaves.push({ node: pivot, from: from.clone(), travel, angle, turned });
     };
     if (spec.type === 'slider') {
       const half = spec.width / 2;
       for (const s of [-1, 1]) {
         // On an inner track, so the panels pass in front of the fixed glass.
         const p = new THREE.Vector3(x + (ux * s * half) / 2 - uz * 0.07, y, z + (uz * s * half) / 2 - ux * 0.07);
-        add(p, wallYaw, half, 0, new THREE.Vector3(ux * s * half * SLIDE, 0, uz * s * half * SLIDE), 0);
+        add(p, wallYaw, half, 0, new THREE.Vector3(ux * s * half * SLIDE, 0, uz * s * half * SLIDE), 0, ux * s < 0);
       }
     } else {
-      const k = spec.hinge === 'start' ? 1 : -1;
-      const p = new THREE.Vector3(x - (ux * k * spec.width) / 2, y, z - (uz * k * spec.width) / 2);
-      // A quarter turn left takes (x, z) to (z, -x); swing whichever way meets spec.swing.
-      const left = uz * k * spec.swing[0] - ux * k * spec.swing[1] > 0;
-      add(p, wallYaw, spec.width, (k * spec.width) / 2, new THREE.Vector3(), left ? DOOR.openAngle : -DOOR.openAngle);
+      const double = spec.type === 'double'; const wide = double ? spec.width / 2 : spec.width;
+      // Two leaves hang on the face of the wall they open to, so that they fold back clear of the opening.
+      const face = double ? spec.thickness / 2 : 0;
+      for (const k of double ? [1, -1] : [spec.hinge === 'start' ? 1 : -1]) {
+        const p = new THREE.Vector3(x - (ux * k * spec.width) / 2 + spec.swing[0] * face, y, z - (uz * k * spec.width) / 2 + spec.swing[1] * face);
+        // A quarter turn left takes (x, z) to (z, -x); swing whichever way meets spec.swing.
+        const left = uz * k * spec.swing[0] - ux * k * spec.swing[1] > 0;
+        add(p, wallYaw, wide, (k * wide) / 2, new THREE.Vector3(), left ? DOOR.openAngle : -DOOR.openAngle, double && k < 0);
+      }
     }
     this.pose();
     if (open) this.barrier.sync(false, false);
   }
 
   /** Hangs finished leaves in place of the plain boards. */
-  setLeaves(model: THREE.Object3D): void {
+  setLeaves(model: THREE.Object3D | undefined): void {
+    if (!model) return;
     for (const l of this.leaves) {
       const old = l.node.children[0];
       const leaf = model.clone();
       leaf.position.copy(old.position);
-      leaf.rotation.set(0, this.spec.type === 'slider' && l.travel.x < 0 ? Math.PI : 0, 0);
+      leaf.rotation.set(0, l.turned ? Math.PI : 0, 0);
       l.node.clear();
       l.node.add(leaf);
     }
@@ -111,7 +116,7 @@ export class Door implements Interactable {
   }
 
   update(dt: number, feet: THREE.Vector3): void {
-    const occupied = inDoorClearance(feet, this.threshold, this.spec.height) || (this.heed?.() ?? false);
+    const occupied = inDoorClearance(feet, this.threshold, this.spec.height) || (this.spec.type === 'double' && inSwing(feet, this.spec)) || (this.heed?.() ?? false);
     const was = this.toggle.t;
     this.toggle.update(dt);
     this.barrier.bounce(this.toggle, occupied);

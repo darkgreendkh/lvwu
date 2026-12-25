@@ -552,8 +552,8 @@ export class World {
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;
-      // At night the front door has a lamp of its own.
-      const dim = camera ? facingShade(feet, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : 1.9) : 0;
+      // On a bright day the green wall there is the darkest thing far and wide. At night the front door has a lamp of its own.
+      const dim = camera ? facingShade(feet, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : this.sun.intensity > 0 ? 3.6 : 1.3) : 0;
       // Away from the lamps eyes open to the night, most of all under rain clouds.
       const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(feet) : 0;
       const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + dim + dark);

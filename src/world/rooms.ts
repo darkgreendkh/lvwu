@@ -59,7 +59,7 @@ export function facingShade(p: THREE.Vector3, south: number): number {
   const north = OUTER.z0 - p.z;
   if (p.y > 2 || north < -1) return 0;
   const { smoothstep } = THREE.MathUtils;
-  return (1 - 0.45 * smoothstep(north, 3, 8) - 0.55 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * smoothstep(south, -0.1, 0.7);
+  return (1 - 0.6 * smoothstep(north, 2.5, 7) - 0.4 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * smoothstep(south, -0.1, 0.7);
 }
 
 /** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */

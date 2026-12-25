@@ -4,7 +4,7 @@ import { EXPOSURE } from '../config';
 import type { Interactable } from '../interact/Interactable';
 import { WATER_Y, groundHeight, groundSolids, jettySeat } from '../layout/grounds';
 import { GLASSHOUSE, inGlasshouse } from '../layout/glasshouse';
-import { expandHouse } from '../layout/house';
+import { OUTER, expandHouse } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import type { SeatPlace } from '../layout/types';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -584,8 +584,9 @@ export class World {
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const used = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;
-      // On a bright day the green wall there is the darkest thing far and wide. At night the front door has a lamp of its own.
-      const dim = camera ? facingShade(from, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : this.sun.intensity > 0 ? 3.6 : 1.3) : 0;
+      // On a bright day the green wall there is the darkest thing far and wide. In the dark the front door has a lamp of its own; at dusk that counts only close by.
+      const lamp = night ? 1 : this.lowSun ? 0.9 * (1 - THREE.MathUtils.smoothstep(Math.hypot(from.x + 1.1, from.z - OUTER.z0), 3.5, 8)) : 0;
+      const dim = camera ? facingShade(from, south) * (night ? 0.5 : this.sun.intensity > 0 ? 3.6 : 1.3) * (1 - lamp * this.circuits.get('porch').level) : 0;
       // Away from the lamps eyes open to the night, most of all under rain clouds.
       const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(from) : 0;
       const open = EXPOSURE.outside * used.outside * (1 + 0.9 * shade + dim + dark);

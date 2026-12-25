@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { leafFall } from '../layout/litter';
-import { GROUNDS, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
+import { GROUNDS, groundHeight, houseDistance, pathMask, pebbly, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { SHELTER_GLSL, shelterUniforms } from '../weather/shelter';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
@@ -14,9 +14,7 @@ const [PX, PZ] = GROUNDS.play.center;
 export function groundCover(x: number, z: number): [number, number, number, number] {
   const d = shoreDistance(x, z);
   const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z));
-  // Pebbles lie on the beaches, a few between the headland's rocks, and stop just past the waterline.
-  const pebbles = Math.max(beach(x, z), 0.6 * headland(x, z)) * (1 - smoothstep(0.25, 1.5, d)) * smoothstep(-1.5, -0.7, d);
-  return [woods, pathMask(x, z), pebbles, 1 - smoothstep(-0.4, 0.2, d)];
+  return [woods, pathMask(x, z), pebbly(x, z), 1 - smoothstep(-0.4, 0.2, d)];
 }
 
 /** How deep snow lies: less on the trodden path, none right at the house or in the water. */

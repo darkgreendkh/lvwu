@@ -9,9 +9,11 @@ import type { Book } from '../world/Book';
 import type { Cat } from '../world/Cat';
 import type { Kettle } from '../world/Kettle';
 import { hitbox } from '../world/hitbox';
+import { JETTY, houseDistance, rectDistance, shoreDistance } from '../layout/grounds';
+import type { Pebbles } from '../world/Pebbles';
 import type { Body, Grasp } from './Body';
-import { Hands, type Hold } from './Hands';
-import { CHEST, HAND, HANDS, framed } from './rig';
+import { Hands, point, type Hold } from './Hands';
+import { CHEST, HAND, HANDS, framed, joint } from './rig';
 
 type V3 = THREE.Vector3;
 const { clamp, smootherstep, smoothstep, lerp } = THREE.MathUtils; const RAD = Math.PI / 180;
@@ -21,7 +23,7 @@ export interface Things { readonly kettle: Kettle; readonly boat: Boat; readonly
 
 /** How the fingers are bent, from index to little one, spread, thumb. */
 const bent = (...a: number[]): number[] => a.map((d) => d * RAD);
-const FLAT = bent(10, 10, 12, 14, 4, 8); const ROUND = bent(30, 33, 36, 40, 1, 18); const FIST = bent(62, 66, 70, 74, 0, 34); const UNDER = bent(5, 5, 6, 7, 5, 10);
+const FLAT = bent(10, 10, 12, 14, 4, 8); const ROUND = bent(30, 33, 36, 40, 1, 18); const FIST = bent(62, 66, 70, 74, 0, 34); const PINCH = bent(38, 42, 50, 58, 0, 26); const UNDER = bent(5, 5, 6, 7, 5, 10);
 const grip = (g: Grasp, a: readonly number[]): void => { for (let i = 0; i < HAND; i++) g.fingers[i] = a[i]; };
 
 /** One sip, seconds; one stroke, and how much of it the hand is on the fur. */
@@ -30,6 +32,10 @@ const SIP = 1.9; const STROKE = 1.9; const ON = 0.66;
 const BESIDE = 0.56; const TOO_FAR = 1.15;
 /** What a cup can be put down on, as long as it is no higher than this. */
 const FIRM = new Set(['table', 'counter', 'cabinet', 'shelf', 'vanity']); const LOW = 1;
+
+const HAND_R = joint('handR');
+/** Seconds a throw takes, and when in it the stone leaves the hand. */
+const FLING = 0.85; const LETS_GO = 0.56;
 
 /** What one does with one's hands: touches things, drinks tea, strokes the cat, holds a book, rows. */
 export class Acts {
@@ -62,11 +68,13 @@ export class Acts {
 
   /** Uses something: `then` is what happens once a hand has got there. */
   use(item: Interactable, spot: V3, then: () => void): void {
-    const { hands, home, mug } = this;
+    const { hands, home, mug, player } = this;
     if (item.hands === 2 && mug?.held) { this.say?.('先把茶放下'); return; }
+    if (this.pebbles?.held && (item.hands === 2 || item === (mug as Interactable | null))) this.pebbles.throw(null);
     if (item === this.place) { if (!this.free) return; const at = this.spot.clone(); const top = this.topAt?.(at) ?? at.y; if (Math.abs(top - at.y) > 0.03) { this.say?.('这里放着别的东西'); return; } at.y = top; this.lowers = { at, t: 0, then }; return; }
     if (item.hands === 0 || item.hands === 2 || !hands.body) { then(); return; }
     if (home && item === (home.cat as Interactable) && this.approach(home.cat)) return;
+    if (this.pebbles && item === (this.pebbles as Interactable)) { if (this.goDown('stone', spot, 0.40)) { this.picking = 1e-6; const foot = player.currentSeat!.position; this.pick.copy(spot).sub(foot); const off = Math.hypot(this.pick.x, this.pick.z); this.pick.multiplyScalar(Math.min(1, 0.42 / Math.max(off, 0.01))).add(foot); this.pick.y = this.pebbles.ground(this.pick) + 0.01; } return; }
     hands.touch(spot, then);
   }
 
@@ -76,16 +84,18 @@ export class Acts {
 
   /** What a key does while something is in the hands. */
   press(code: string): boolean {
-    const { mug } = this; if (code !== 'Mouse0' || !mug?.held || !this.hands.body) return false;
+    const { mug, pebbles } = this; if (code !== 'Mouse0' || !this.hands.body) return false; if (this.throwing > 0) return true;
+    if (pebbles?.held) { if (this.picking > 0 || !this.lakeAhead()) return false; this.throwing = 1e-6; return true; }
+    if (!mug?.held) return false;
     if (this.sipping > 0) return true; if (!mug.sips) this.say?.('喝完了'); else this.sipping = 1e-6; return true;
   }
 
   /** Everything back in its place, hands hanging down. */
-  reset(): void { this.hands.reset(); this.sipping = 0; this.stroking = -1; this.lowers = null; this.free = false; this.rowing = 0; if (this.mug?.held) this.mug.back(); }
+  reset(): void { this.hands.reset(); this.sipping = 0; this.stroking = -1; this.lowers = null; this.free = false; this.rowing = 0; this.picking = this.throwing = 0; this.pebbles?.reset(); if (this.mug?.held) this.mug.back(); }
 
   /** Before the body is laid out. */
   update(dt: number): void {
-    const { hands, home, player, mug } = this; hands.update(dt); const { body } = hands; if (body) { this.holds += ((home?.reading ? 1 : 0) - this.holds) * (1 - Math.exp(-dt / 0.12)); this.eyes.getWorldDirection(body.shrug).multiplyScalar(0.17 * this.holds * this.own); } if (!home || !mug) return; mug.handy = hands.body !== null;
+    const { hands, home, player, mug } = this; hands.update(dt); const { body } = hands; if (body) { this.holds += ((home?.reading ? 1 : 0) - this.holds) * (1 - Math.exp(-dt / 0.12)); this.eyes.getWorldDirection(body.shrug).multiplyScalar(0.17 * this.holds * this.own); } this.stones(dt); if (!home || !mug) { hands.hold(1, this.stoneHold); return; } mug.handy = hands.body !== null;
     // The cat.
     if (player.currentSeatId !== 'cat') this.stroking = -1; else if (player.settled) {
       if (this.stroking < 0) { this.stroking = 0; home.cat.interact(); } else { const was = this.stroking; this.stroking += dt / STROKE; if (Math.floor(was) !== Math.floor(this.stroking)) home.cat.stroke(); }
@@ -94,21 +104,46 @@ export class Acts {
     if (this.sipping > 0) { const was = this.sipping; this.sipping += dt / SIP; if (was < 0.5 && this.sipping >= 0.5) { mug.sip(); this.onSip?.(); } if (this.sipping >= 1 || !mug.held) this.sipping = 0; }
     if (this.lowers) { this.lowers.t += dt / 0.45; if (!mug.held) this.lowers = null; else if (this.lowers.t >= 1) { const { then, at } = this.lowers; this.spot.copy(at); this.free = true; this.lowers = null; then(); } }
     this.lookForPlace(); const rows = home.boat.aboard && player.settled && hands.body !== null; this.rowing += ((rows ? lerp(-3, 27, home.boat.forward) * RAD : 0) - this.rowing) * (1 - Math.exp(-dt / 0.09));
-    const both = home.reading ? this.book : home.boat.aboard && player.settled ? this.oars : null; const free = mug.held ? 0 : 1;
-    hands.hold(1, both?.[1] ?? (mug.held ? this.cup : this.stroking >= 0 ? this.strokes[1] : null)); hands.hold(0, both?.[0] ?? (this.stroking >= 0 && free === 0 ? this.strokes[0] : null));
+    const both = home.reading ? this.book : home.boat.aboard && player.settled ? this.oars : null; const stone = this.stoneHold; const free = mug.held || stone ? 0 : 1;
+    hands.hold(1, both?.[1] ?? (mug.held ? this.cup : stone ?? (this.stroking >= 0 ? this.strokes[1] : null))); hands.hold(0, both?.[0] ?? (this.stroking >= 0 && free === 0 ? this.strokes[0] : null));
+  }
+
+  /** The stones of the beach. */
+  pebbles: Pebbles | null = null;
+  /** Going down for one, 0..1 once down there; throwing one, 0..1. */
+  private picking = 0; private throwing = 0; private readonly pick = new THREE.Vector3();
+  private get stoneHold(): Hold | null { return this.throwing > 0 ? this.fling : this.picking > 0 && this.player.settled ? this.grab : this.pebbles?.held ? this.carry : null; }
+
+  private stones(dt: number): void {
+    const { pebbles, player, eyes, hands } = this; if (!pebbles) return; const { body } = hands;
+    if (this.picking > 0) {
+      if (player.currentSeatId !== 'stone') this.picking = 0;
+      else if (player.settled) { this.picking += dt / 0.8; if (this.picking > 0.55 && !pebbles.held) pebbles.interact(); if (this.picking >= 1) { this.picking = 0; player.standUp(); } }
+    }
+    if (this.throwing > 0) { const was = this.throwing; this.throwing += dt / FLING; if (was < LETS_GO && this.throwing >= LETS_GO) { eyes.getWorldDirection(way); pebbles.throw(way); } if (this.throwing >= 1) this.throwing = 0; }
+    pebbles.look(eyes.position, body && player.afoot && !this.mug?.held ? eyes.getWorldDirection(way) : null, player.position.y);
+    if (body && pebbles.held) { const { figure } = body; const g = body.hands[1]; if (g.share > 0.02) { q.copy(figure.full[HAND_R]); const { stone } = pebbles; stone.position.copy(figure.at[HAND_R]).add(to.set(0.098, -0.046, -0.022).applyQuaternion(q)); stone.quaternion.copy(q); } }
+    pebbles.update(dt);
+  }
+
+  /** Whether there is open water before one, near enough to throw at. */
+  private lakeAhead(): boolean {
+    const { eyes, player } = this; if (houseDistance(player.position.x, player.position.z) === 0) return false; eyes.getWorldDirection(way); const flat = Math.hypot(way.x, way.z); if (flat < 0.3) return false; let wet = 0;
+    for (let s = 1; s <= 12; s++) { const x = eyes.position.x + way.x / flat * s; const z = eyes.position.z + way.z / flat * s; if (shoreDistance(x, z) < -0.3 && rectDistance([JETTY.x0, JETTY.z0, JETTY.x1, JETTY.z1], x, z) > 0.2) wet++; } return wet >= 4;
   }
 
   private lowers: { at: V3; t: number; then: () => void } | null = null;
 
   /** Goes up to the cat and down to it. False where that cannot be. */
-  private approach(cat: Cat): boolean {
-    const { player, physics } = this; if (!player.afoot) return false; const { x, y, z } = cat.group.position; const foot = player.position; const dx = x - foot.x; const dz = z - foot.z; const far = Math.hypot(dx, dz); if (far < 1e-3) return false;
-    const high = y - foot.y; if (high < -0.4 || high > 0.9) return false; const low = high < 0.3; const go = Math.max(0, far - BESIDE);
-    const free = go > 0 ? Math.max(0, physics.castBall({ x: foot.x, y: foot.y + 0.34, z: foot.z }, { x: dx, y: 0, z: dz }, 0.2, go + 0.02) - 0.02) : 0; const steps = Math.min(go, free); if (far - steps > (low ? 0.85 : TOO_FAR)) return false;
+  private approach(cat: Cat): boolean { return this.goDown('cat', cat.group.position, BESIDE); }
+  private goDown(id: string, { x, y, z }: V3, beside: number): boolean {
+    const { player, physics } = this; if (!player.afoot) return false; const foot = player.position; const dx = x - foot.x; const dz = z - foot.z; const far = Math.hypot(dx, dz); if (far < 1e-3) return false;
+    const high = y - foot.y; if (high < -0.4 || high > 0.9) return false; const low = high < 0.3; const go = Math.max(0, far - beside);
+    const free = go > 0 ? Math.max(0, physics.castBall({ x: foot.x, y: foot.y + 0.34, z: foot.z }, { x: dx, y: 0, z: dz }, 0.2, go + 0.02) - 0.02) : 0; const wall = go > 0 ? physics.castRay({ x: foot.x, y: foot.y + 0.34, z: foot.z }, { x: dx / far, y: 0, z: dz / far }, go + 0.3) : null; const steps = Math.max(0, Math.min(go, free, wall === null ? go : wall - 0.3)); if (far - steps > (low ? 0.85 : TOO_FAR)) return false;
     const at = new THREE.Vector3(foot.x + dx / far * steps, foot.y, foot.z + dz / far * steps); const ground = physics.castRayDown(at.x, at.z, foot.y + 0.4); if (ground === null || Math.abs(ground - foot.y) > 0.12) return false; at.y = ground;
     // One's own right hand, not one's nose, over its back.
     const yaw = Math.atan2(-dx, -dz) + 0.22; const p = low ? squatting() : bending(); const pitch = Math.atan2(high + 0.2 - p.eye.y, Math.max(0.2, far - steps + p.eye.z));
-    player.sit({ id: 'cat', position: at, yaw, pitch, standPosition: at.clone(), place: () => ({ stand: new THREE.Vector3(), rests: [p] }) }); return player.sitting;
+    player.sit({ id, position: at, yaw, pitch, standPosition: at.clone(), place: () => ({ stand: new THREE.Vector3(), rests: [p] }) }); return player.sitting;
   }
 
   /** Looks for a flat, firm place under the look to stand a cup on. */
@@ -152,6 +187,19 @@ export class Acts {
     along.crossVectors(axis, UP).multiplyScalar(k ? 1 : -1); if (along.lengthSq() < 1e-6) along.set(0, 0, -1); const ahead = to.set(0, 0, -1).applyAxisAngle(UP, boat.course.yaw); if (along.dot(ahead) < 0) along.negate(); along.addScaledVector(UP, -0.25).normalize(); palm.set(0, -1, 0); framed(along, palm, HANDS[k], g.turn);
     g.at.copy(at).addScaledVector(UP, 0.030).addScaledVector(along, -0.080); grip(g, FIST);
   }) as unknown as readonly [Hold, Hold];
+
+  /** A stone between thumb and fingers, flat: carried before one's right side; taken off the ground; thrown from the side, low over the water. */
+  private readonly carry: Hold = (body, g) => { this.flat(body, g, lerp(0.20, 0.21, this.own), lerp(-0.12, 0.05, this.own), lerp(0.27, 0.40, this.own), -0.25, 0); };
+  private readonly fling: Hold = (body, g) => {
+    const u = this.throwing; const back = smootherstep(u, 0, 0.42); const out = smootherstep(u, 0.40, 0.66); const home = smootherstep(u, 0.72, 1); const mix = (a: number, b: number, c: number): number => lerp(lerp(a, b, back), c, out);
+    this.flat(body, g, mix(0.21, 0.50, -0.02), mix(-0.02, -0.02, 0.06) - 0.2 * home, mix(0.34, -0.12, 0.46) - 0.12 * home, mix(-0.25, 1.15, -0.75), mix(0, 0.1, -0.1));
+  };
+  private readonly grab: Hold = (body, g) => { point(body, 1, this.pick, g); for (let i = 0; i < HAND; i++) g.fingers[i] = PINCH[i]; };
+  /** The hand at a place beside the chest, its fingers `aside` to the right of straight ahead (radians), palm down and inward. */
+  private flat(body: Body, g: Grasp, right: number, high: number, ahead: number, aside: number, rise: number): void {
+    const yaw = body.heading; const c = Math.cos(yaw); const s = Math.sin(yaw); const from = body.figure.at[CHEST]; g.at.set(from.x + c * right - s * ahead, from.y + high, from.z - s * right - c * ahead);
+    const x = Math.sin(aside); const z = Math.cos(aside); along.set(c * x - s * z, rise, -s * x - c * z).normalize(); palm.set(-0.45 * c, -1, 0.45 * s); palm.addScaledVector(along, -palm.dot(along)).normalize(); framed(along, palm, HANDS[1], g.turn); grip(g, PINCH);
+  }
 
   /** Hands under a book, thumbs on its pages; one goes with a page that is turned. */
   private readonly book: readonly [Hold, Hold] = [0, 1].map((k) => (_body: Body, g: Grasp): void => {

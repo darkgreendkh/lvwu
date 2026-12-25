@@ -24,7 +24,10 @@ import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
 import { RUGS } from './world/footing';
 import { HEAD_LAYER } from './person/people';
+import { Pebbles, grain } from './world/Pebbles';
 import { groundSeat } from './world/places';
+import { WATER_Y, groundHeight } from './layout/grounds';
+import { wanders } from './render/surfaces';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 import { insideness, roomAt } from './world/rooms';
@@ -90,9 +93,18 @@ async function start(): Promise<void> {
     return manager;
   };
   /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
+  /** The stones of the beach that can be picked up: they are lit like whoever carries them. */
+  const scatter = async (assets: Assets): Promise<void> => {
+    const m = new THREE.MeshStandardMaterial({ color: 0xb8b2a8, map: grain(), roughness: 0.62, envMap: assets.blank }); wanders(m, walker.person.air); const stones = new Pebbles({ ground: groundHeight, ice: (x, z) => world.iceAt(x, z) }, Math.random, m); acts.pebbles = stones;
+    await compileAll(renderer, stones.group, camera, world.scene); world.scene.add(stones.group); world.company.push(stones.group); world.interactables.push(stones);
+    stones.onTouch = ({ kind, x, z, force }) => {
+      const at = { x, y: WATER_Y, z }; const wet = kind === 'skip' || kind === 'sink'; if (wet) world.strike(x, z, 0.35 + 0.65 * force);
+      if (kind === 'ice') sound.play('stone', { at, gain: 0.10 + 0.25 * force, pitch: 1.9, outdoors: true }); else sound.play(wet ? 'oar' : 'gravel', { at, gain: (kind === 'sink' ? 0.5 : 0.28) * (0.4 + 0.6 * force), pitch: kind === 'skip' ? 1.9 : 1.25, outdoors: true });
+    };
+  };
   const embody = async (): Promise<void> => {
     if (!assets || viewId) return;
-    try { (await walker.dress(settings.person, world.sceneId!.split('-')[0] as Season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); } catch (err) { console.error(err); }
+    try { (await walker.dress(settings.person, world.sceneId!.split('-')[0] as Season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); if (!acts.pebbles) await scatter(assets); } catch (err) { console.error(err); }
   };
   const change = async (): Promise<void> => {
     const mine = ++order;
@@ -180,9 +192,9 @@ async function start(): Promise<void> {
   };
   addEventListener('contextmenu', (e) => { if (input.active) e.preventDefault(); });
   /** How to go on with what one is at, where that is not plain. */
-  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : world.household?.kettle.mug.held ? '左键 喝一口　E 对着桌面放下' : null);
+  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : world.household?.kettle.mug.held ? '左键 喝一口　E 对着桌面放下' : acts.pebbles?.held ? '左键 朝湖面扔出去' : null);
   /** The way one faced when one went to look at oneself reading. */
-  let facing = { yaw: 0, pitch: 0 }; let drinks = false;
+  let facing = { yaw: 0, pitch: 0 }; let drinks = false; let carries = false;
   input.onLockChange((on) => {
     hud.setPaused(!on);
     sound.setPaused(!on);
@@ -284,6 +296,7 @@ async function start(): Promise<void> {
       if (reading && !apart) reading.tip(look.dx, look.dy);
       walker.occupied = photo.on || !!reading; walker.update(dt, camera, (room) => world.roomLight(room));
       const home = world.household; if (home) { home.outside = walker.follow.share; walker.person.air.near.value = home.foremost ? 1 : 0; if (home.kettle.mug.held !== drinks) { drinks = home.kettle.mug.held; hud.setHint(doing()); } }
+      if (acts.pebbles && acts.pebbles.held !== carries) { carries = acts.pebbles.held; hud.setHint(doing()); }
       world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
       if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);

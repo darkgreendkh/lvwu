@@ -7,7 +7,9 @@ import { Acts, type Things } from '../src/person/Acts';
 import { Body, type Doing } from '../src/person/Body';
 import { Clips } from '../src/person/Clips';
 import { Build, joint } from '../src/person/rig';
+import { WATER_Y, groundHeight, pebbly, shoreDistance } from '../src/layout/grounds';
 import { Kettle } from '../src/world/Kettle';
+import { Pebbles } from '../src/world/Pebbles';
 import { makeWorld } from './helpers';
 
 const V = (x = 0, y = 0, z = 0): THREE.Vector3 => new THREE.Vector3(x, y, z); let clips: Clips;
@@ -69,3 +71,31 @@ describe('stroking the cat', () => {
   });
   it('is petted at once by whoever has no body yet', async () => { const s = await setup({ body: false }); let done = 0; s.acts.use(s.cat as unknown as Interactable, V(0, 0.5, 1), () => { done++; }); expect(done).toBe(1); });
 });
+
+describe('a stone from the beach', () => {
+  /** On the pebbles, a step from the water, looking down before the feet. */
+  async function ashore() {
+    let at = V(); for (let x = -2; x < 12; x += 0.5) for (let z = 10; z < 18; z += 0.25) if (pebbly(x, z) > 0.8 && shoreDistance(x, z) > 0.1 && shoreDistance(x, z) < 0.35 && x > 5) at = V(x, groundHeight(x, z), z);
+    const s = await setup({ at }); const pebbles = new Pebbles({ ground: groundHeight, ice: () => false }, () => 0.5); s.acts.pebbles = pebbles; s.player.setAngles(Math.PI, -1.1); s.go(0.6); return { ...s, pebbles };
+  }
+  it('is picked up by going down to it, and one stands up again', async () => {
+    const s = await ashore(); expect(s.pebbles.prompt()).toBe('捡块石子'); s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(1.2); expect(s.player.currentSeatId).toBe('stone'); s.go(3.5); expect(s.pebbles.held).toBe(true); expect(s.player.afoot).toBe(true);
+    expect(s.pebbles.stone.position.distanceTo(s.player.position)).toBeLessThan(1.6);
+  });
+  it('is thrown out over the lake, once, and not toward the land', async () => {
+    const s = await ashore(); s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(5); const seen: string[] = []; s.pebbles.onTouch = (t) => { seen.push(t.kind); expect(shoreDistance(t.x, t.z)).toBeLessThan(0); };
+    s.player.setAngles(0, 0); s.go(0.1); expect(s.acts.press('Mouse0')).toBe(false); expect(s.pebbles.held).toBe(true);
+    s.player.setAngles(Math.PI, -0.05); s.go(0.1); expect(s.acts.press('Mouse0')).toBe(true); expect(s.acts.press('Mouse0')).toBe(true); s.go(1.2); expect(s.pebbles.held).toBe(false); s.go(6); expect(seen.filter((k) => k === 'skip').length).toBeGreaterThanOrEqual(3); expect(seen.filter((k) => k === 'sink')).toHaveLength(1);
+    expect(s.acts.busy).toBe(false); expect(s.acts.press('Mouse0')).toBe(false);
+  });
+  it('is let go of for the cup, for the scene to change, and lies on the ground then', async () => {
+    const s = await ashore(); s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(5); const two = { hands: 2, object: new THREE.Object3D(), prompt: () => '', interact: () => {} } as unknown as Interactable; let used = 0;
+    s.acts.use(two, V(), () => { used++; }); expect(used).toBe(1); expect(s.pebbles.held).toBe(false); s.go(1); for (const p of s.pebbles.thrown()) expect(p.y).toBeGreaterThanOrEqual(groundHeight(p.x, p.z) - 1e-6);
+    s.acts.use(s.pebbles, s.pebbles.object.position.clone(), () => s.pebbles.interact()); s.go(1.2); s.acts.reset(); s.go(4); expect(s.pebbles.held).toBe(false);
+  });
+  it('cannot be found on grass or without hands', async () => {
+    const s = await setup({ at: V(2.9, 0.3, -2.9) }); s.acts.pebbles = new Pebbles({ ground: groundHeight, ice: () => false }); s.player.setAngles(0, -0.9); s.go(0.3); expect(s.acts.pebbles.prompt()).toBeNull(); expect(WATER_Y).toBeLessThan(0);
+    const n = await ashore(); n.acts.hands.body = null; n.go(0.2); expect(n.pebbles.prompt()).toBeNull();
+  });
+});
+

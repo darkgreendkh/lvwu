@@ -139,6 +139,7 @@ export class PlayerController {
   get settled(): boolean { return this.sitPhase === 'seated'; }
   /** On one's feet and free to go. */
   get afoot(): boolean { return this.sitPhase === 'standing'; }
+  get currentSeat(): SeatSpec | null { return this.sitting ? this.seat : null; }
   get currentSeatId(): string | null { return this.seat && this.sitting ? this.seat.id : null; }
   /** How one rests right now: `u` of the way from one posture (null: standing) to the next. */
   get rest(): { seat: SeatSpec; from: Posture | null; to: Posture; u: number } | null {

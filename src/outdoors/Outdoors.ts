@@ -4,7 +4,7 @@ import type { Surfaces } from '../render/surfaces';
 import { GROUND_COVER, type SceneSpec } from '../scenes';
 import { Forest } from './forest';
 import { Grass } from './grass';
-import { buildWater } from './lake';
+import { buildWater, type Struck } from './lake';
 import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { Litter } from './litter';
 import { COVER, buildRidges, buildTerrain } from './terrain';
@@ -73,6 +73,9 @@ export class Outdoors {
     this.gaps = gaps;
     return sorted;
   }
+
+  /** Something strikes the lake there: rings spread. */
+  strike(x: number, z: number, force: number): void { (this.water.userData.struck as Struck).add(x, z, this.uniforms.time.value, force); }
 
   /** Whether the shadow picture is about to be drawn anew: the plants that are there only to throw shadows are left out of every other frame. */
   shade(on: boolean): void { this.forest.shading = this.undergrowth.shading = this.water.userData.busy = on; }

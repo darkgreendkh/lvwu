@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Airs } from '../audio/soundscape';
 import { EXPOSURE } from '../config';
 import type { Interactable } from '../interact/Interactable';
-import { groundHeight, groundSolids, jettySeat } from '../layout/grounds';
+import { WATER_Y, groundHeight, groundSolids, jettySeat } from '../layout/grounds';
 import { expandHouse } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import type { SeatPlace } from '../layout/types';
@@ -482,6 +482,11 @@ export class World {
     if (!this.snowAt({ x, y, z })) return 0;
     return Math.abs(y - groundHeight(x, z)) < 0.12 ? snowDepth(x, z) : BOARD_SNOW * (y > 2 ? 1 : THREE.MathUtils.smoothstep(z, 4.0, 4.2));
   }
+
+  /** Whether the lake is frozen over there: as far out as it is shallow (src/outdoors/lake.ts paints it). */
+  iceAt(x: number, z: number): boolean { return WEATHER.snow.value > 0.5 && WATER_Y - groundHeight(x, z) < 1; }
+  /** Something falls into the lake: rings, and ducks that would rather be elsewhere. */
+  strike(x: number, z: number, force: number): void { this.outdoors?.strike(x, z, force); if (force > 0.15) this.household?.wildlife.fright(x, z); }
 
   /** Seconds of wind and water so far. */
   set clock(t: number) { WEATHER.clock.value = t; }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Clips } from './Clips';
+import { Face } from './Face';
 import { Gait, plant, wrap, type Ground, type Stride } from './Gait';
 import { reach } from './ik';
 import { ARMS, CHEST, Figure, HAND, HEAD, HIPS, LEG, Pose, SIDES, TOLD_JOINT, TOLD_ON, joint, type Build } from './rig';
@@ -31,16 +32,23 @@ export interface Doing {
 export interface Grasp { share: number; readonly at: V3; readonly turn: Q; readonly fingers: Float64Array }
 
 /** How a look to the side, down and up is shared by hips, belly, waist, chest, neck and head. */
-const ASIDE = [0, 0.08, 0.20, 0.38, 0.55, 0.74, 1]; const DOWN = [0, 0.02, 0.06, 0.13, 0.38, 0.60, 1]; const UPWARD = [0, 0, 0.03, 0.08, 0.35, 0.60, 0.95];
+const ASIDE = [0, 0.08, 0.20, 0.38, 0.55, 0.74, 1]; const DOWN = [0, 0, 0.02, 0.05, 0.30, 0.54, 0.86]; const UPWARD = [0, 0, 0.03, 0.08, 0.35, 0.60, 0.95];
 /** How far the trunk is turned before the feet follow, and how far aside of the look the hips turn when going sideways. */
 /** The recording of someone standing: how long it is, and when all weight is on one leg; how neck and head are held in between. */
 const STAND = 9.5; const REST = [1.25, 3.6, 5.9, 8.1]; const EVEN = [-15, -8, 0].map((a) => new THREE.Quaternion().setFromAxisAngle(X, a * RAD));
 const TWIST = 50 * RAD; const SLANT = 48 * RAD;
+/** Half the width and depth of the clothes round the hips, with half a hand's thickness. */
+const GIRTH = [0.205, 0.150] as const;
+/** What of an arm is kept out of them. */
+const CLEARS = SIDES.map((s) => [`hand${s}`, `index1${s}`, `middle2${s}`, `little1${s}`].map(joint));
 const smooth = (v: number, to: number, time: number, dt: number): number => v + (to - v) * (1 - Math.exp(-dt / time));
 
 /** Works out how somebody's body lies in the world at every moment. */
 export class Body {
-  readonly figure: Figure; readonly gait: Gait; readonly pose = new Pose();
+  readonly figure: Figure; readonly gait: Gait; readonly features: Face;
+  /** Something thick round the neck. */
+  scarf = false;
+  readonly pose = new Pose();
   /** Which way the hips face, and how fast that changes. */
   heading = 0; spin = 0;
   /** The middle of the body on the ground. */
@@ -56,7 +64,7 @@ export class Body {
   private readonly stride: Stride;
 
   constructor(readonly build: Build, readonly clips: Clips, ground: Ground) {
-    this.figure = new Figure(build); this.gait = new Gait(build, clips, ground);
+    this.figure = new Figure(build); this.features = new Face(this.figure); this.gait = new Gait(build, clips, ground);
     this.stride = { dt: 0, root: this.root, velocity: new THREE.Vector3(), heading: 0, spin: 0, wide: build.wide * 0.92, out: 8 * RAD, heels: [0, 0] };
     for (const name of ['stand', 'walk', 'run', 'back', 'crouch'] as const) { let sum = 0; for (let i = 0; i < 8; i++) { clips.sample(name, i / 8, this.pose); if (name === 'stand') this.quiet(); this.trunk(0, 0); sum -= this.eyes.z / 8; } this.before[name] = sum; }
     this.pose.copy(SQUAT); this.trunk(0, 0); this.before.squat = -this.eyes.z;
@@ -82,7 +90,7 @@ export class Body {
     this.compose(dt, d); this.under(d, dt); const aside = d.free ? clamp(wrap(d.look - this.heading), -75 * RAD, 75 * RAD) : wrap(d.look - this.heading); this.trunk(aside, 0);
 
     stride.dt = dt; stride.velocity.copy(d.velocity); stride.heading = this.heading; stride.spin = this.spin; stride.wide = build.wide * lerp(0.92, 1.35, d.crouch);
-    this.trunk(aside, d.pitch); if (gait.airborne) this.float(dt); gait.place(stride); this.legs(dt); this.arms(); this.figure.share();
+    this.trunk(aside, d.pitch); if (gait.airborne) this.float(dt); gait.place(stride); this.legs(dt); this.arms(); this.figure.share(); this.features.update(dt, this.scarf);
   }
 
   /** Puts the body where its eyes are above the walker, seen from inside; else over the walker's own place. */
@@ -179,6 +187,15 @@ export class Body {
     }
   }
 
+  /** How far a spot of a hand has to go to be outside the clothes about the hips. */
+  private clear(p: V3, side: number, out: V3): void {
+    const { figure, build } = this; const mid = build.rest[HIPS]; out.copy(p).sub(figure.at[HIPS]).applyQuaternion(q3.copy(figure.skin[HIPS]).conjugate()); const y = out.y + mid.y; const share = smoothstep(y, 0.62, 0.74) * (1 - smoothstep(y, 1.10, 1.24)); const x = out.x; const z = out.z + mid.z - 0.005;
+    // Round the hips, never through them to the other side.
+    const from = Math.max(x * side, 0.03); const e = Math.hypot(from / GIRTH[0], z / GIRTH[1]); if (e >= 1 || share === 0) { out.set(0, 0, 0); return; }
+    const wide = GIRTH[0] * Math.sqrt(Math.max(0, 1 - (z / GIRTH[1]) ** 2)); const aside = wide - x * side; const radial = 1 / e - 1; const w = smoothstep(Math.abs(z) / GIRTH[1], 0.75, 1);
+    out.set(lerp(aside * side, x * radial, w), 0, lerp(0, z * radial, w)).multiplyScalar(share).applyQuaternion(figure.skin[HIPS]);
+  }
+
   private arms(): void {
     const { figure, pose, build } = this;
     for (const k of [0, 1] as const) {
@@ -186,6 +203,12 @@ export class Body {
       // A raised arm takes its shoulder along.
       q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = smoothstep(a0.y, -0.2, 1) * 26 * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.turn(arm, q1); figure.follow(arm);
       q2.copy(q1).multiply(pose.turn[o + 2]); q1.copy(q2).multiply(pose.turn[o + 3]); figure.turn(fore, q2); figure.follow(fore); figure.turn(hand, q1); figure.follow(hand); for (let i = 0; i < HAND; i++) fingers[i] = pose.hands[k * HAND + i];
+      // The recorded arms belonged to people slimmer than these clothes: they swing past them, not through.
+      a0.set(0, 0, 0); for (const j of CLEARS[k]) { a1.copy(build.rest[j]).sub(build.rest[hand]).applyQuaternion(figure.skin[hand]).add(figure.at[hand]); this.clear(a1, k ? 1 : -1, a2); if (a2.lengthSq() > a0.lengthSq()) a0.copy(a2); }
+      if (a0.lengthSq() > 1e-8) {
+        a2.copy(figure.at[hand]).add(a0); a1.copy(figure.at[fore]).sub(figure.at[arm]).add(a0); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.set((k ? 1 : -1) * 0.2, 0, -1).applyQuaternion(figure.full[CHEST]);
+        q3.copy(figure.full[arm]); figure.turn(arm, q3.premultiply(q0.setFromUnitVectors(a1.copy(figure.at[fore]).sub(figure.at[arm]).normalize(), a0.normalize()))); a1.copy(figure.at[hand]).sub(figure.at[fore]).normalize(); figure.follow(fore); q3.copy(q2); figure.turn(fore, q2.premultiply(q0.setFromUnitVectors(a1, a3.normalize()))); figure.follow(fore); figure.follow(hand);
+      }
       if (g.share > 0.001) {
         a2.copy(figure.at[hand]).lerp(g.at, g.share); a1.set((k ? 1 : -1) * 0.55, -0.7, 0.45).applyQuaternion(figure.full[CHEST]); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.negate(); limb(a0, a3, a1, ARMS[k], false, q0, q2);
         figure.turn(arm, q0); figure.turn(fore, q2); figure.follow(fore); figure.follow(hand); figure.turn(hand, q1.slerp(g.turn, g.share)); for (let i = 0; i < HAND; i++) fingers[i] += (g.fingers[i] - fingers[i]) * g.share;
@@ -194,4 +217,4 @@ export class Body {
     }
   }
 }
-const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const a3 = new THREE.Vector3(); const axis = new THREE.Vector3(); const across = new THREE.Vector3(); const middle = new THREE.Vector3(); const knee = new THREE.Vector3(); const ankle = new THREE.Vector3(); const fingers = new Float64Array(HAND);
+const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const q3 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const a3 = new THREE.Vector3(); const axis = new THREE.Vector3(); const across = new THREE.Vector3(); const middle = new THREE.Vector3(); const knee = new THREE.Vector3(); const ankle = new THREE.Vector3(); const fingers = new Float64Array(HAND);

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import data from '../../layout/person.json';
+import type { Who } from './people';
 
 type V3 = THREE.Vector3; type Q = THREE.Quaternion;
-export type Who = 'woman' | 'man';
-export const PEOPLE: readonly Who[] = ['woman', 'man'];
 /** The joints of both people, each after the one it hangs on; blender/human.py names them and ties the skin to them. */
 export const JOINTS: readonly string[] = data.joints;
 export const PARENT: readonly number[] = data.parent;

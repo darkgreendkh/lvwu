@@ -4,6 +4,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { GROUNDS, WATER_Y, groundHeight, shoreDistance } from '../layout/grounds';
 import { WEATHER } from '../weather/state';
 import { RINGS_GLSL } from '../weather/wet';
+import { HEAD_LAYER } from '../person/people';
 import { withTwins } from '../render/twins';
 import { FIELD, type OutdoorUniforms } from './shared';
 import { RIPPLE_GLSL, Waves } from './waves';
@@ -188,6 +189,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
     const jumped = spot.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
     if (!jumped && ++drawn.age < (water.userData.busy ? 3 : 2)) return;
     drawn.at.copy(spot); drawn.gaze.copy(gaze); drawn.age = 0;
+    water.getReflectionCamera(camera).layers.enable(HEAD_LAYER);
     const hidden = hide().filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
     const lens = camera.projectionMatrix.elements; const [w, h] = [lens[0], lens[5]];

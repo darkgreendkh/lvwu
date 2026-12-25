@@ -1,4 +1,5 @@
 import { SEASONS, TIMES, isMade, weatherName, type Pick, type Season, type Time, type Weather } from '../scenes';
+import { NAMES, PEOPLE, type Who } from '../person/people';
 import { RANGES, type Quality, type Settings, type Slider } from '../settings';
 import { VIEWS } from '../views';
 
@@ -52,7 +53,7 @@ export class Hud {
   private flashing = 0;
 
   /** `settings` and `scene` (what is asked for right now) are changed in place, then `onChange` told; 'season' stands for season, weather and time of day. */
-  constructor(onEnter: () => void, settings: Settings, private readonly scene: Pick, onChange: (what: 'quality' | 'season' | Slider) => void) {
+  constructor(onEnter: () => void, settings: Settings, private readonly scene: Pick, onChange: (what: 'quality' | 'season' | 'person' | Slider) => void) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.append(style);
@@ -73,7 +74,7 @@ export class Hud {
     this.veil.innerHTML = `<h1>湖边木屋</h1><p class="enter">点击画面进入</p><div class="bar"><i></i></div>
       <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>数字键直接到达：${places}</p>
       <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 ${Object.entries(TIMES).map(([id, name]) => `<button data-time="${id}">${name}</button>`).join('')}</div></div>
-      <div class="set play"><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>`;
+      <div class="set play"><div role="group" aria-label="人物">人物 ${PEOPLE.map((w) => `<button data-person="${w}">${NAMES[w]}</button>`).join('')}</div><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>`;
     this.wireScene(onChange);
     this.wireSettings(settings, onChange);
     this.veil.addEventListener('click', onEnter);
@@ -114,12 +115,14 @@ export class Hud {
     this.showScene();
   }
 
-  private wireSettings(settings: Settings, onChange: (what: 'quality' | Slider) => void): void {
+  private wireSettings(settings: Settings, onChange: (what: 'quality' | 'person' | Slider) => void): void {
     const set = this.veil.querySelector<HTMLElement>('.play')!;
     // The rest of the page enters the scene on a click; this row does not.
     set.addEventListener('click', (e) => e.stopPropagation());
     const buttons = [...set.querySelectorAll<HTMLButtonElement>('[data-q]')];
-    const show = (): void => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.q === settings.quality)));
+    const people = [...set.querySelectorAll<HTMLButtonElement>('[data-person]')];
+    const show = (): void => { for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.q === settings.quality)); for (const b of people) b.setAttribute('aria-pressed', String(b.dataset.person === settings.person)); };
+    for (const b of people) b.addEventListener('click', () => { if (settings.person === b.dataset.person) return; settings.person = b.dataset.person as Who; show(); onChange('person'); });
     for (const b of buttons) b.addEventListener('click', () => { settings.quality = b.dataset.q as Quality; show(); onChange('quality'); });
     for (const slider of set.querySelectorAll('input')) {
       const what = slider.id as Slider;

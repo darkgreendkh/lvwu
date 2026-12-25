@@ -234,6 +234,35 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
   m.customProgramCacheKey = () => `${key}-roams`;
 }
 
+/** What lights somebody who goes everywhere: the room they come from, the one they are in, how far the light has gone over from one to the other, and the open air. `thin`: 0..1, how much of them is there to be seen. */
+export interface Air { from: { value: THREE.Texture | null }; to: { value: THREE.Texture | null }; gone: { value: number }; out: { value: number }; open: { value: number }; thin: { value: number } }
+
+/** Light for whoever walks about: from the pictures of the rooms and from the sky, never baked. The material needs some reflection picture of its own, which is not looked at. */
+export function wanders(m: THREE.MeshStandardMaterial, air: Air): void {
+  patch(m, undefined, 0, false, 'indoors'); const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
+  m.onBeforeCompile = (s, r) => {
+    onBeforeCompile.call(m, s, r);
+    Object.assign(s.uniforms, { roomFrom: air.from, roomTo: air.to, roomGone: air.gone, outThere: air.out, openSky: air.open, thinness: air.thin, skyLight: SKY_LIGHT, nearLamps: NEAR_LAMPS });
+    s.fragmentShader = s.fragmentShader.replace('#include <envmap_common_pars_fragment>', `#include <envmap_common_pars_fragment>\nuniform samplerCube roomFrom;\nuniform samplerCube roomTo;\nuniform samplerCube skyLight;\nuniform float roomGone;\nuniform float outThere;\nuniform float openSky;\nuniform float thinness;\n${NEAR_LAMPS_GLSL}`)
+      // Too close to the eye they dissolve dot by dot.
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (thinness < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= thinness) discard;')
+      .replace('#include <lights_fragment_end>', /* glsl */`
+        #ifdef ENVMAP_TYPE_PMREM
+          vec3 wayUp = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
+          vec3 wayRay = transformDirectionByInverseViewMatrix(normalize(mix(reflect(-geometryViewDir, geometryNormal), geometryNormal, pow4(material.roughness))), viewMatrix);
+          float blurred = roughnessToMip(material.roughness);
+          vec3 roomLight = mix(textureLod(roomFrom, wayUp, ENVMAP_MAX_LOD).rgb, textureLod(roomTo, wayUp, ENVMAP_MAX_LOD).rgb, roomGone);
+          roomLight = mix(vec3(dot(roomLight, vec3(0.3, 0.6, 0.1))) * vec3(1.05, 1.0, 0.92), roomLight, 0.45);
+          vec3 roomSeen = mix(textureLod(roomFrom, wayRay, blurred).rgb, textureLod(roomTo, wayRay, blurred).rgb, roomGone);
+          vec3 openLight = openSky * textureLod(skyLight, wayUp, ENVMAP_MAX_LOD).rgb; openLight = mix(vec3(dot(openLight, vec3(0.3, 0.6, 0.1))), openLight, 0.6);
+          iblIrradiance = PI * envMapIntensity * mix(roomLight, openLight, outThere) + lampsNear(vProbeWorld) * outThere;
+          radiance = envMapIntensity * mix(roomSeen, openSky * textureLod(skyLight, wayRay, blurred).rgb, outThere);
+        #endif
+        #include <lights_fragment_end>`);
+  };
+  m.customProgramCacheKey = () => `${key}-wanders`;
+}
+
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
 function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
   const baked = light !== undefined;

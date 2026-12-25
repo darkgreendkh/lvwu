@@ -98,3 +98,13 @@ describe('things to use', () => {
     expect(w.aim(new THREE.Vector3(0.9, 3.3, 0.06), new THREE.Vector3(-0.24, 4.4, 0.06))).toBe('打开卧室门');
   });
 });
+
+describe('looked at from behind the walker', () => {
+  it('things are reached by the walker, however far the eye is', () => {
+    const thing = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial()); thing.updateMatrixWorld(true); let used = 0;
+    let prompt: string | null = null; const sees = new InteractionSystem({ setPrompt: (t) => { prompt = t; } }); const items = [{ object: thing, prompt: () => 'x', interact: () => { used++; } }]; const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 4.2);
+    sees.update(camera, null, items, true, true); expect(prompt).toBeNull();
+    sees.update(camera, null, items, true, true, new THREE.Vector3(0.4, 0, 1.9)); expect(prompt).toBe('x'); expect(used).toBe(1); expect(sees.spot.z).toBeCloseTo(0.2);
+    sees.update(camera, null, items, true, true, new THREE.Vector3(0.4, 0, 3.2)); expect(prompt).toBeNull(); expect(used).toBe(1);
+  });
+});

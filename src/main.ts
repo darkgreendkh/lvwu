@@ -4,6 +4,7 @@ import { Input } from './core/Input';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { Walker } from './person/Walker';
 import { Hud } from './ui/Hud';
 import { Photo, pictureName } from './ui/Photo';
 import { STILLS, VIEWS, type View } from './views';
@@ -17,9 +18,10 @@ import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
-import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick } from './scenes';
+import { RUGS } from './world/footing';
+import { HEAD_LAYER } from './person/people';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 import { insideness, roomAt } from './world/rooms';
@@ -50,8 +52,13 @@ async function start(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(viewId ? PLAYER.fovDeg : settings.fov, 1, 0.05, 1200);
   const physics = new PhysicsWorld();
-  const player = new PlayerController(camera);
+  // The walker's own eyes; `camera` looks through them, or from behind.
+  const eyes = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 1200);
+  const player = new PlayerController(eyes);
+  const walker = new Walker(physics, player, eyes);
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
+  walker.footing.snow = (x, y, z) => world.snowLies(x, y, z);
+  world.scene.add(walker.person.group); world.company.push(walker.person.group);
   const input = new Input(canvas);
   input.sensitivity = settings.look;
   const sound = new Sound(settings.volume);
@@ -60,6 +67,7 @@ async function start(): Promise<void> {
     else if (what === 'look') input.sensitivity = settings.look;
     else if (what === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
     else if (what === 'season') { void change(); return; }
+    else if (what === 'person') void embody();
     else { renderer.setPixelRatio(sharpness()); world.setQuality(settings.quality); }
     saveSettings(settings);
   });
@@ -75,6 +83,11 @@ async function start(): Promise<void> {
     const manager = new THREE.LoadingManager();
     manager.onProgress = (_url, done, total) => { if (mine === order) hud.setProgress(done / total); };
     return manager;
+  };
+  /** Brings in the body of whoever was picked, dressed for the season. Without it one walks about as nobody. */
+  const embody = async (): Promise<void> => {
+    if (!assets || viewId) return;
+    try { (await walker.dress(settings.person, settings.season, { surfaces: assets.surfaces, blank: assets.blank, renderer, camera, scene: world.scene }))?.(); } catch (err) { console.error(err); }
   };
   const change = async (): Promise<void> => {
     const mine = ++order;
@@ -93,6 +106,7 @@ async function start(): Promise<void> {
       await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
+      void embody();
       hud.setHint(null);
     } catch (err) {
       if (mine !== order) return;
@@ -119,16 +133,16 @@ async function start(): Promise<void> {
     const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
     sound.play(cue, { gain: sitting ? 1 : 0.6 });
   };
-  const rugs = [
-    ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
-    // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
-    { x: 3.7, y: 3.3, z: 2.35, w: 2.9, d: 1.7 }, { x: 2.8, y: 3.3, z: -0.16, w: 4.4, d: 0.8 },
-  ];
   const steps = new Footsteps((weight) => {
-    const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position));
+    const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
     sound.step(surface, soft, weight);
     if (surface === 'snow') world.household?.step(player.position, player.yaw);
   });
+  walker.onStep = (at, yaw, side, weight) => {
+    const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
+    sound.step(surface, soft, weight);
+    if (surface === 'snow') world.household?.step({ x: at.x - Math.sin(yaw) * 0.075, y: player.position.y, z: at.z - Math.cos(yaw) * 0.075 }, yaw, side);
+  };
   const photo = new Photo(camera, hud, () => settings.fov);
   let shutter = false;
   input.onWheel = (turns) => { if (photo.on) photo.zoom(turns); };
@@ -141,6 +155,7 @@ async function start(): Promise<void> {
       if (!book.open) hud.setHint(null);
       return true;
     }
+    if (code === 'KeyV') return walker.toggle();
     if (code === 'KeyP') { photo.toggle(); return true; }
     if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
     if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {
@@ -213,7 +228,7 @@ async function start(): Promise<void> {
     const h = innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    camera.updateProjectionMatrix(); eyes.aspect = camera.aspect;
     if (shot instanceof THREE.OrthographicCamera) {
       const half = Math.max(8.8, (6.2 * w) / h);
       shot.left = -half; shot.right = half;
@@ -232,6 +247,7 @@ async function start(): Promise<void> {
     // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
     renderer.info.reset();
     const active = input.active;
+    if (still || plan) { walker.person.group.visible = false; camera.layers.disable(HEAD_LAYER); }
     if (still) {
       camera.position.set(still.feet[0], Math.max(still.feet[1], -50) + PLAYER.eyeHeight, still.feet[2]);
       camera.rotation.set(rad(still.pitch ?? 0), rad(still.yaw), 0, 'YXZ');
@@ -247,12 +263,13 @@ async function start(): Promise<void> {
       const look = input.consumeMouseDelta();
       player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
       if (reading) reading.tip(look.dx, look.dy);
-      world.update(dt, player.position, camera);
+      walker.update(dt, camera, (room) => world.roomLight(room));
+      world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
-      if (!player.sitting) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
+      if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), eyes, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on);
+      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on, walker.outside ? eyes.position : undefined);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
@@ -296,7 +313,7 @@ async function start(): Promise<void> {
   }
   if (assets) await lookRound();
   hud.setLoading(null);
-  const settled = furnish ? moveIn(furnish) : Promise.resolve();
+  const settled = furnish ? Promise.all([moveIn(furnish), embody()]) : Promise.resolve();
   // A fixed picture shows the finished house or nothing.
   if (still) { await settled; world.unveil(); }
   // Another scene may have been picked while the first one came in.
@@ -322,7 +339,7 @@ async function start(): Promise<void> {
     if (!params.has('early')) { await settled; world.unveil(); if (!still && !plan) await lookRound(); }
     const { installTools } = await import('./tools');
     installTools({
-      surfaces: assets?.surfaces, player, world, camera, sound, renderer, canvas, frame, sharpness, resize,
+      surfaces: assets?.surfaces, player, walker, input, world, camera, sound, renderer, canvas, frame, sharpness, resize,
       show: (v) => { still = v; first = true; },
       step: (v) => { still = v; },
       showing: () => still,

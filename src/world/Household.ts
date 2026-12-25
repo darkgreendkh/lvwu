@@ -33,7 +33,7 @@ const BY_LAMPS = new THREE.Color(0.075, 0.054, 0.03);
 /** The snow one walks on out there. */
 const snowHeight = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
 
-export interface Around { eye: THREE.Vector3; feet: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
+export interface Around { /** Whoever looks: how fine things are drawn goes by that. */ eye: THREE.Vector3; /** The walker's own eyes: what lives here minds them. */ who: THREE.Vector3; feet: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
 
 /** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
 export class Household {
@@ -161,12 +161,12 @@ export class Household {
   }
 
   /** A step taken in the snow, there where the feet are. */
-  step(feet: THREE.Vector3, yaw: number): void {
+  step(feet: THREE.Vector3Like, yaw: number, side?: 1 | -1): void {
     const ground = groundHeight(feet.x, feet.z); const onGround = Math.abs(feet.y - ground) < 0.12;
-    this.prints.press({ x: feet.x, y: onGround ? snowHeight(feet.x, feet.z) : feet.y + BOARD_SNOW, z: feet.z }, yaw, onGround ? snowHeight : () => 0);
+    this.prints.press({ x: feet.x, y: onGround ? snowHeight(feet.x, feet.z) : feet.y + BOARD_SNOW, z: feet.z }, yaw, onGround ? snowHeight : () => 0, side);
   }
 
-  /** Returns whether the sun's shadows have changed. */
+  /** `camera`: the walker's own eyes, before which books are held. Returns whether the sun's shadows have changed. */
   update(dt: number, camera: THREE.PerspectiveCamera | null, o: Around): boolean {
     const { sound, spec } = this; const hall = o.lit('hall'); let moved = false;
     this.changed.length = 0;
@@ -182,11 +182,11 @@ export class Household {
     SPILL.value.x = this.fridge.spill * FRIDGE_SPILL;
     const upstairs = this.cat.spot.room !== 'hall';
     this.cat.mind.floor.open = o.wayOut;
-    if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
+    if (this.cat.update(dt, o.who, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
     this.wildlife.group.visible = o.outside;
     if (this.boat.update(dt)) moved = true;
     const { boat } = this;
-    this.wildlife.update(dt, o.eye, boat.aboard ? boat.course : null);
+    this.wildlife.update(dt, o.who, boat.aboard ? boat.course : null);
     const light = this.wildlife.light.value;
     this.smoke.tint(light.r * 0.5, light.g * 0.52, light.b * 0.55);
     this.smoke.update(dt, o.outside ? o.fire * (spec?.fall ? 0.7 : 1) : 0);

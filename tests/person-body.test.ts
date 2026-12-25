@@ -6,7 +6,8 @@ import { Body, type Doing } from '../src/person/Body';
 import { Clips } from '../src/person/Clips';
 import type { Ground } from '../src/person/Gait';
 import { reach } from '../src/person/ik';
-import { Build, PEOPLE, joint, type Who } from '../src/person/rig';
+import { PEOPLE, type Who } from '../src/person/people';
+import { Build, joint } from '../src/person/rig';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 const FLAT: Ground = { height: () => 0 };
@@ -105,4 +106,15 @@ describe('stairs', () => {
     }
     expect(trod.length).toBeGreaterThanOrEqual(3); trod.forEach((n, i) => { if (i) expect(Math.abs(n - trod[i - 1]), trod.join()).toBeLessThanOrEqual(3); }); expect(deep).toBeGreaterThan(-0.035);
   });
+});
+
+it('hands keep out of the clothes, whatever the arms do', () => {
+  for (const who of PEOPLE) for (const speed of [0, 1.9, 4.4]) {
+    const { body, go, at } = somebody(who); const { figure } = body; let least = 9; const p = V(0, 0, 0); const q = new THREE.Quaternion();
+    go(1, 0, -speed); go(speed ? 4 : 24, 0, -speed, 1 / 30, () => {
+      q.copy(figure.full[joint('hips')]).invert();
+      for (const n of ['handL', 'handR', 'index1L', 'index1R', 'middle2L', 'middle2R']) { p.copy(at(n)).sub(at('hips')).applyQuaternion(q); if (p.y > -0.12 && p.y < 0.24) least = Math.min(least, Math.hypot(p.x / 0.19, (p.z + figure.build.rest[joint('hips')].z - 0.005) / 0.135)); }
+    });
+    expect(least, `${who} ${speed}`).toBeGreaterThan(1);
+  }
 });

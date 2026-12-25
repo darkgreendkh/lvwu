@@ -244,11 +244,11 @@ export class Cat implements Interactable {
     });
   }
 
-  /** Returns whether the sun's shadows have changed: on the move it throws them only in the sun and close by, since each step then costs a new picture of them. */
-  update(dt: number, eye: THREE.Vector3, inSight: boolean): boolean {
+  /** Returns whether the sun's shadows have changed: on the move it throws them only in the sun and close by, since each step then costs a new picture of them. `who`: the eyes of somebody it may mind; `eye`: those it is drawn for. */
+  update(dt: number, who: THREE.Vector3, eye: THREE.Vector3, inSight: boolean): boolean {
     this.time += dt; this.stroked = Math.max(0, this.stroked - dt);
-    const { mind, spot } = this; const up = eye.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
-    if (spot.awake) mind.update(dt, near ? { x: eye.x, z: eye.z, up } : null);
+    const { mind, spot } = this; const up = who.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
+    if (spot.awake) mind.update(dt, near ? { x: who.x, z: who.z, up } : null);
     const far = eye.distanceTo(this.group.position);
     let changed = false; const goes = spot.awake && !mind.settled; const throws = !goes || mind.out && this.sunny && far < 11;
     for (const c of this.coats) if (c.castShadow !== throws) { c.castShadow = throws; changed = spot.awake; }

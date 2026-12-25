@@ -27,6 +27,9 @@ export class InteractionSystem {
     private readonly onInteract?: (item: Interactable, prompt: string | null) => void,
   ) {}
 
+  /** Where on the thing one looks at the look falls. */
+  readonly spot = new THREE.Vector3();
+
   /** Picks, highlights, prompts; calls interact() when `pressed`. Returns the picked item. */
   update(
     camera: THREE.Camera,
@@ -34,6 +37,8 @@ export class InteractionSystem {
     items: readonly Interactable[],
     pressed: boolean,
     enabled: boolean,
+    /** The eyes of whoever reaches, where the camera is not theirs. */
+    from?: THREE.Vector3,
   ): Interactable | null {
     if (!enabled) {
       this.clear();
@@ -43,6 +48,7 @@ export class InteractionSystem {
     camera.updateMatrixWorld();
     this.raycaster.setFromCamera(CENTER, camera);
 
+    const behind = from ? from.distanceTo(this.raycaster.ray.origin) : 0;
     let bestItem: Interactable | null = null;
     let bestDist = Infinity;
     let bestPrompt: string | null = null;
@@ -53,12 +59,13 @@ export class InteractionSystem {
       if (text === null) continue;
       const reach = item.reach ?? INTERACT.reach;
       this.raycaster.near = 0;
-      this.raycaster.far = reach;
+      this.raycaster.far = reach + behind;
       this.hits.length = 0;
       this.raycaster.intersectObject(item.object, true, this.hits);
       for (let h = 0; h < this.hits.length; h++) {
         const hit = this.hits[h];
-        if (hit.distance <= reach && hit.distance < bestDist) {
+        if ((from ? hit.point.distanceTo(from) : hit.distance) <= reach && hit.distance < bestDist) {
+          this.spot.copy(hit.point);
           bestDist = hit.distance;
           bestItem = item;
           bestPrompt = text;

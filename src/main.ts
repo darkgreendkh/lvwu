@@ -23,6 +23,7 @@ import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
 import { RUGS } from './world/footing';
 import { HEAD_LAYER } from './person/people';
+import { groundSeat } from './world/places';
 import { WallSwitch } from './world/Circuit';
 import { Lamp } from './world/Lamp';
 import { insideness, roomAt } from './world/rooms';
@@ -57,7 +58,8 @@ async function start(): Promise<void> {
   const eyes = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 1200);
   const player = new PlayerController(eyes);
   const walker = new Walker(physics, player, eyes);
-  const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting });
+  const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting, feet: () => player.position, eyes: () => eyes });
+  player.stairs = () => walker.footing.tread(player.position.x, player.position.z, player.position.y) !== null;
   walker.footing.snow = (x, y, z) => world.snowLies(x, y, z);
   world.scene.add(walker.person.group); world.company.push(walker.person.group);
   const input = new Input(canvas);
@@ -129,11 +131,11 @@ async function start(): Promise<void> {
       else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', { at });
     };
   }
-  player.onSitChange = ({ sitting, seatId }) => {
+  player.onSitChange = ({ sitting }) => {
     if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
-    const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
-    sound.play(cue, { gain: sitting ? 1 : 0.6 });
+    if (!sitting) sound.play('cloth', { gain: 0.6 });
   };
+  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' ? 0.4 : 1 }); };
   const steps = new Footsteps((weight) => {
     const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
     sound.step(surface, soft, weight);
@@ -157,6 +159,12 @@ async function start(): Promise<void> {
       return true;
     }
     if (code === 'KeyV') return walker.toggle();
+    if (code === 'KeyC' && !player.sitting) { const down = player.crouch(); if (!down && player.crouching) hud.flash('上面太低，站不起来'); return true; }
+    if (code === 'KeyZ') {
+      if (player.sitting) { if (!home?.boat.aboard) player.standUp(); return true; }
+      if (!player.afoot || !player.onGround) return true; const at = groundSeat(physics, player.position, player.yaw); if (at) player.sit(at); else hud.flash('这里坐不下'); return true;
+    }
+    if (code === 'Space' && !player.sitting) { player.jump(); return true; }
     if (code === 'KeyP') { photo.toggle(); return true; }
     if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
     if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {
@@ -258,7 +266,7 @@ async function start(): Promise<void> {
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
-      const reading = world.household?.reading ?? null;
+      const reading = world.household?.reading ?? null; if (reading) walker.follow.on = false;
       hud.aim(!reading);
       input.sensitivity = settings.look * photo.calm;
       photo.update(dt);

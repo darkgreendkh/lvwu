@@ -3,6 +3,7 @@ import type { Interactable } from '../interact/Interactable';
 import { JETTY, WATER_Y, groundHeight, rectDistance, shoreDistance } from '../layout/grounds';
 import type { MoveInput } from '../player/movement';
 import type { SeatSpec } from '../player/Seat';
+import { inBoat, into, type Place } from '../player/Posture';
 import { hitbox } from './hitbox';
 
 /** Half its length, and how deep it lies in the water. */
@@ -12,6 +13,8 @@ export const MOORED = { x: 4.72, z: 19.9, yaw: Math.PI };
 /** From here on it can be tied up again. */
 const HOME = 4.2;
 const LOCK = new THREE.Vector3(0.608, 0.5, 0.35);
+/** The spot on the jetty next to it. */
+const ASHORE = new THREE.Vector3(3.68, JETTY.y, 19.4);
 const SIT = new THREE.Vector3(0, 0.27, 1.1);
 
 /** Whether the boat can lie here: deep enough from end to end, and clear of the jetty. */
@@ -52,7 +55,7 @@ export class Boat implements Interactable {
   readonly object = hitbox([1.3, 0.8, 3.6], { x: 0, y: 0.35, z: 0 });
   readonly group = new THREE.Group();
   /** Moves with the boat; the player sits in it. */
-  readonly seat: { id: string; position: THREE.Vector3; yaw: number; standPosition: THREE.Vector3; eyeOffset: number; ride: (input: MoveInput, dt: number) => void } & SeatSpec;
+  readonly seat: { id: string; position: THREE.Vector3; yaw: number; standPosition: THREE.Vector3; ride: (input: MoveInput, dt: number) => void } & SeatSpec;
   private readonly oars: THREE.Object3D[];
   private readonly rope: THREE.Mesh;
   private readonly at = new Rowing(MOORED.x, MOORED.z, MOORED.yaw);
@@ -72,7 +75,9 @@ export class Boat implements Interactable {
     });
     cap.position.set(0, 0, 0); hull.position.set(0, 0, 0);
     this.group.add(hull, ...this.oars, cap, this.object);
-    this.seat = { id: 'boat', position: new THREE.Vector3(), yaw: MOORED.yaw, standPosition: new THREE.Vector3(3.3, JETTY.y, 19.4), eyeOffset: 0.76, ride: (input, dt) => this.steer(input, dt) };
+    // Where one steps off the jetty, wherever the boat lies.
+    const stand = new THREE.Vector3(); const aboard: Place = { get stand() { return into(seat(), ASHORE, stand); }, rests: [inBoat()] }; const seat = (): SeatSpec => this.seat;
+    this.seat = { id: 'boat', position: new THREE.Vector3(), yaw: MOORED.yaw, standPosition: new THREE.Vector3(3.3, JETTY.y, 19.4), place: () => aboard, ride: (input, dt) => this.steer(input, dt) };
     // From the bow's ring to a post of the jetty.
     const a = new THREE.Vector3(MOORED.x, WATER_Y + 0.3, MOORED.z + HALF - 0.05); const b = new THREE.Vector3(JETTY.x1 - 0.02, JETTY.y + 0.02, MOORED.z + 2.5); const mid = a.clone().lerp(b, 0.5); mid.y -= 0.2;
     this.rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 14, 0.008, 6), rope);

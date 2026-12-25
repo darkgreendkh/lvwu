@@ -10,7 +10,7 @@ beforeAll(async () => { await initPhysics(); });
 /** Seen from behind, whoever walks and whoever looks are two places. What lives here minds the one, the picture the other. */
 describe('with the eye behind the walker', () => {
   const made = (): { world: World; go: (feet: THREE.Vector3, from: THREE.Vector3, seconds?: number) => void } => {
-    const world = new World(new PhysicsWorld(), { sit: () => {}, isSitting: () => false }); const camera = new THREE.PerspectiveCamera(65, 1.6, 0.05, 100); const eyes = new THREE.PerspectiveCamera();
+    const world = new World(new PhysicsWorld(), { sit: () => {}, isSitting: () => false, feet: () => new THREE.Vector3(), eyes: () => new THREE.PerspectiveCamera() }); const camera = new THREE.PerspectiveCamera(65, 1.6, 0.05, 100); const eyes = new THREE.PerspectiveCamera();
     return { world, go: (feet, from, seconds = 2) => { camera.position.copy(from).setY(from.y + 1.6); eyes.position.copy(feet).setY(feet.y + 1.5); for (let i = 0; i < seconds * 60; i++) world.update(1 / 60, feet, camera, from, eyes); } };
   };
 

@@ -10,14 +10,17 @@ import {
   smoothAngle,
   type MoveInput,
 } from './movement';
-import { DEFAULT_SEAT_EYE_OFFSET, type SeatSpec } from './Seat';
+import { down, into, outOf, over, type Place, type Posture } from './Posture';
+import { placeOf, type SeatSpec } from './Seat';
 
 export interface SpawnPoint { position: THREE.Vector3; yaw: number }
 
-/** Distance from the capsule centre to the feet. */
-const CENTER_OFFSET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
-const SIT_TRANSITION_TIME = 0.65;
-const STAND_TRANSITION_TIME = 0.5;
+/** Leaving the ground, m/s, and how long one is off it. */
+const LEAP = Math.sqrt(-2 * PLAYER.gravity * PLAYER.jumpHeight);
+/** Seconds for sitting down, for getting from one way of resting to the next, and how much faster one gets up. */
+const DOWN_TIME = 0.85; const NEXT_TIME = 1.35; const UP_FASTER = 1.2;
+/** Walking those few steps, m/s. */
+const STEPS_SPEED = 2.0;
 const SEATED_YAW_LIMIT = (110 * Math.PI) / 180;
 const SEATED_PITCH_MIN = (-45 * Math.PI) / 180;
 const SEATED_PITCH_MAX = (75 * Math.PI) / 180;
@@ -25,6 +28,12 @@ export interface SitEvent {
   sitting: boolean;
   seatId: string | null;
 }
+
+const UP = { x: 0, y: 1, z: 0 };
+
+const eye0 = new THREE.Vector3(); const eye1 = new THREE.Vector3();
+const long = (way: readonly THREE.Vector3[]): number => way.reduce((sum, p, i) => (i ? sum + p.distanceTo(way[i - 1]) : 0), 0);
+const approach = (v: number, dt: number): number => (v < 1e-3 ? 0 : v * Math.exp(-dt / 0.15));
 
 function smoothstep01(t: number): number {
   const c = Math.min(1, Math.max(0, t));
@@ -50,22 +59,38 @@ export class PlayerController {
   /** What somebody else has them do besides, for one step. */
   private readonly pushed = { x: 0, z: 0 };
   private grounded = false;
+  /** Distance from the capsule centre to the feet. */
+  private middle = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
+  /** Squatting as asked for, and how far down one is by now, 0..1. */
+  private squat = false; private low = 0; private rises = false;
+  /** Seconds since the knees bent for a jump; null: none. How fast one leaves the ground. */
+  private leap: number | null = null; private speed = 0; private landed = 9;
+  private drop = 0; private climbs = false;
+  /** Whether the feet are on a flight of stairs. */
+  stairs: () => boolean = () => false;
   private readonly foot = new THREE.Vector3();
   private spawn: SpawnPoint = { position: new THREE.Vector3(), yaw: 0 };
 
   // Sitting state
   private seat: SeatSpec | null = null;
-  private sitPhase: 'standing' | 'sitting-down' | 'seated' | 'standing-up' = 'standing';
-  private transitionT = 1;
-  private readonly fromEye = new THREE.Vector3();
-  private readonly toEye = new THREE.Vector3();
-  private fromYaw = 0;
-  private fromPitch = 0;
+  private sitPhase: 'standing' | 'coming' | 'lowering' | 'seated' | 'rising' | 'leaving' = 'standing';
+  private place: Place | null = null;
+  /** How far one has got: 0 on one's feet before the seat, 1 resting the first way, 2 the second. */
+  private stage = 0;
+  /** The way to walk there or away, and how much of it is behind one, metres. */
+  private readonly way: THREE.Vector3[] = []; private gone = 0; private far = 0;
+  private fromYaw = 0; private fromPitch = 0; private turned = 0;
   /** Which way a seat that moves was facing a moment ago. */
   private rodeAt = 0;
+  /** Keys that were down when one sat do not get one up again. */
+  private keysHeld = false;
+  /** Seen from behind: sitting leaves the look alone. */
+  outside = false;
 
   /** Hook for sound and HUD. */
   onSitChange?: (e: SitEvent) => void;
+  /** The moment one's weight comes down on a seat. */
+  onDown?: (seatId: string) => void;
 
   private physics: PhysicsWorld | null = null;
   private body: RAPIER.RigidBody | null = null;
@@ -78,11 +103,47 @@ export class PlayerController {
 
   get position(): THREE.Vector3 { return this.foot; }
   /** True while standing on something (from the last update). */
-  get onGround(): boolean { return this.grounded; }
+  get onGround(): boolean { return this.grounded && this.hop === 0; }
+  /** How high above that place the soles are, in a jump. */
+  get hop(): number { if (this.leap === null) return 0; const t = this.leap - PLAYER.jumpDip; return t <= 0 ? 0 : Math.max(0, this.speed * t + PLAYER.gravity * t * t / 2); }
+  get crouching(): boolean { return this.squat; }
+  /** 0 upright .. 1 squatting; a little when knees bend for a jump. */
+  get bend(): number { return Math.max(this.low, this.dip); }
+  private get dip(): number { return this.leap !== null && this.leap < PLAYER.jumpDip ? 0.2 * Math.sin(Math.PI / 2 * this.leap / PLAYER.jumpDip) : this.landed < 0.3 ? 0.14 * Math.sin(Math.PI * this.landed / 0.3) : 0; }
+  /** Eyes above the ground; a jump comes on top. */
+  get eyeHeight(): number { return THREE.MathUtils.lerp(PLAYER.eyeHeight, PLAYER.crouchEye, this.low) - this.drop - this.dip * 0.35; }
+
+  /** Down on one's heels, or up again; tells which it is to be. Under something low one stays down until there is room. */
+  crouch(): boolean {
+    if (this.sitPhase !== 'standing' || this.leap !== null) return this.squat;
+    if (this.squat && !this.rises) { this.rises = true; this.rise(); return false; }
+    this.rises = false; if (!this.squat) { this.squat = true; this.reach(PLAYER.crouchHalfHeight); } return true;
+  }
+  /** Whether there is room to stand up here. */
+  get headroom(): boolean { const { x, y, z } = this.foot; return !this.physics || this.physics.castBall({ x, y: y + 0.55, z }, UP, 0.2, 0.96) > 0.95; }
+  private rise(): void { if (this.headroom) { this.squat = this.rises = false; this.reach(PLAYER.capsuleHalfHeight); } }
+  private reach(half: number): void { this.middle = half + PLAYER.capsuleRadius; this.collider?.setHalfHeight(half); const { x, y, z } = this.foot; this.body?.setTranslation({ x, y: y + this.middle, z }, true); this.body?.setNextKinematicTranslation({ x, y: y + this.middle, z }); }
+
+  /** Both feet off the ground; whoever squats only stands up. The capsule stays below, so a jump gets nobody onto a table or over a rail. False where it cannot be. */
+  jump(): boolean {
+    if (this.sitPhase !== 'standing' || this.leap !== null || !this.grounded || !this.physics) return false;
+    if (this.squat) { if (!this.headroom) return false; this.rises = true; this.rise(); return true; }
+    const { x, y, z } = this.foot; const free = this.physics.castBall({ x, y: y + 1.42, z }, UP, 0.2, PLAYER.jumpHeight + 0.06) - 0.06; if (free < 0.05) return false;
+    this.speed = LEAP * Math.sqrt(Math.min(1, free / PLAYER.jumpHeight)); this.leap = 0; return true;
+  }
+
   get yaw(): number { return this.yawRad; }
   get pitch(): number { return this.pitchRad; }
-  get sitting(): boolean { return this.sitPhase === 'sitting-down' || this.sitPhase === 'seated'; }
-  get currentSeatId(): string | null { return this.seat?.id ?? null; }
+  get sitting(): boolean { return this.sitPhase === 'coming' || this.sitPhase === 'lowering' || this.sitPhase === 'seated'; }
+  /** Settled there, with nothing left to do but look. */
+  get settled(): boolean { return this.sitPhase === 'seated'; }
+  /** On one's feet and free to go. */
+  get afoot(): boolean { return this.sitPhase === 'standing'; }
+  get currentSeatId(): string | null { return this.seat && this.sitting ? this.seat.id : null; }
+  /** How one rests right now: `u` of the way from one posture (null: standing) to the next. */
+  get rest(): { seat: SeatSpec; from: Posture | null; to: Posture; u: number } | null {
+    const { seat, place, stage } = this; if (!seat || !place || stage <= 0) return null; const i = Math.min(place.rests.length, Math.ceil(stage)) - 1; return { seat, from: i ? place.rests[i - 1] : null, to: place.rests[i], u: stage - i };
+  }
   /** Current horizontal speed (m/s), useful for subtle audio/visual hooks. */
   get horizontalSpeed(): number { return Math.hypot(this.vx, this.vz); }
 
@@ -108,48 +169,30 @@ export class PlayerController {
   /** Has them step aside this fast (m/s) during the next update, as far as there is room. */
   nudge(x: number, z: number): void { this.pushed.x = x; this.pushed.z = z; }
 
-  /** Gently lowers the player onto `seat`. Moving stands back up. */
+  /** Walks up to `seat` and settles on it. The walking keys get one up again. */
   sit(seat: SeatSpec): void {
-    if (this.sitting) return;
-    this.seat = seat;
-    this.sitPhase = 'sitting-down';
-    this.transitionT = 0;
-    this.vx = 0;
-    this.vz = 0;
-    this.vy = 0;
-
-    this.fromEye.copy(this.camera.position);
-    const eyeOff = seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET;
-    this.toEye.set(seat.position.x, seat.position.y + eyeOff, seat.position.z);
-    this.fromYaw = this.camYaw;
-    this.fromPitch = this.camPitch;
-    this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, seat.yaw);
-    this.pitchRad = seat.pitch ?? 0;
-    this.rodeAt = seat.yaw;
-
+    if (!this.afoot) return;
+    if (this.squat) { this.squat = this.rises = false; this.reach(PLAYER.capsuleHalfHeight); } this.leap = null; this.landed = 9; this.vx = this.vz = this.vy = 0;
+    this.seat = seat; this.stage = 0; this.gone = 0; const from = into(seat, this.foot, new THREE.Vector3()); this.place = placeOf(seat, from); const { stand } = this.place;
+    this.way.length = 0; this.way.push(this.foot.clone());
+    // Round the thing, not through it.
+    const [w, d] = seat.half ?? [0, 0]; if (w && Math.abs(from.x) < w + 0.25 && from.z > d - 0.1 && stand.z < 0) { const x = (from.x < 0 ? -1 : 1) * (w + 0.3); this.way.push(outOf(seat, new THREE.Vector3(x, from.y, from.z), new THREE.Vector3()), outOf(seat, new THREE.Vector3(x, stand.y, stand.z), new THREE.Vector3())); }
+    this.way.push(outOf(seat, stand, new THREE.Vector3())); this.far = long(this.way); this.sitPhase = 'coming'; this.turned = 0;
+    this.fromYaw = this.camYaw; this.fromPitch = this.camPitch; this.rodeAt = seat.yaw; this.keysHeld = true;
     this.onSitChange?.({ sitting: true, seatId: seat.id });
   }
 
-  /** Gently stands back up to the seat's standPosition. */
+  /** Gets up, and steps to where the seat lets one go. */
   standUp(): void {
     if (!this.sitting || !this.seat) return;
-    const stand = this.seat.standPosition;
-    this.sitPhase = 'standing-up';
-    this.transitionT = 0;
-
-    this.fromEye.copy(this.camera.position);
-    this.toEye.set(stand.x, stand.y + PLAYER.eyeHeight, stand.z);
-    this.placeAt(stand, this.yawRad);
-    this.camPitch = this.pitchRad;
-
+    this.sitPhase = 'rising';
     this.onSitChange?.({ sitting: false, seatId: null });
   }
 
   private clearSit(notify: boolean): void {
     const was = this.sitting;
-    this.seat = null;
+    this.seat = null; this.place = null; this.stage = 0;
     this.sitPhase = 'standing';
-    this.transitionT = 1;
     if (was && notify) this.onSitChange?.({ sitting: false, seatId: null });
   }
 
@@ -193,6 +236,10 @@ export class PlayerController {
       return;
     }
 
+    const onStairs = this.grounded && this.stairs(); this.drop += ((onStairs ? PLAYER.stairDrop : 0) - this.drop) * (1 - Math.exp(-dt / 0.35));
+    if (this.rises) this.rise(); this.low += ((this.squat ? 1 : 0) - this.low) * (1 - Math.exp(-dt / 0.11)); if (Math.abs(this.low - (this.squat ? 1 : 0)) < 1e-3) this.low = this.squat ? 1 : 0;
+    this.landed += dt; if (this.leap !== null) { this.leap += dt; if (this.leap > PLAYER.jumpDip && this.hop === 0) { this.leap = null; this.landed = 0; } }
+
     let desiredX = 0;
     let desiredZ = 0;
     if (enabled) {
@@ -202,8 +249,10 @@ export class PlayerController {
       this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
       this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       const v = desiredHorizontalVelocity(input, this.yawRad);
-      desiredX = v.x * speedScale;
-      desiredZ = v.z * speedScale;
+      const most = this.squat ? PLAYER.crouchSpeed : // Going up, the slope under the treads takes a quarter of it.
+        onStairs ? PLAYER.stairSpeed * (this.climbs ? 1.35 : 1) : Infinity; const fast = Math.hypot(v.x, v.z); const share = speedScale * (fast > most ? most / fast : 1);
+      desiredX = v.x * share;
+      desiredZ = v.z * share;
     }
 
     if (enabled) {
@@ -224,83 +273,52 @@ export class PlayerController {
     this.grounded = controller.computedGrounded();
     if (this.vy > 0 && m.y < wantY - 1e-4) this.vy = 0; // bumped a ceiling
 
-    this.foot.x += m.x;
+    this.climbs = m.y > 1e-4; this.foot.x += m.x;
     this.foot.y += m.y;
     this.foot.z += m.z;
-    body.setNextKinematicTranslation({ x: this.foot.x, y: this.foot.y + CENTER_OFFSET, z: this.foot.z });
+    body.setNextKinematicTranslation({ x: this.foot.x, y: this.foot.y + this.middle, z: this.foot.z });
 
     if (this.foot.y < PLAYER.fallResetY) this.respawn();
     this.syncCamera();
   }
 
+  /** On the way to a seat, on it, and off it again. */
   private updateSeated(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean): void {
-    const { seat } = this; const rides = this.sitting && seat?.ride;
-    const movePressed = !rides && enabled && (input.forward !== 0 || input.right !== 0);
-    if (rides && seat) {
-      if (this.sitPhase === 'seated') seat.ride!(enabled ? input : { forward: 0, right: 0, run: false }, dt);
-      // Eyes and feet go where the seat goes, and turn with it.
-      this.toEye.set(seat.position.x, seat.position.y + (seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET), seat.position.z);
-      const turned = shortestAngleDelta(this.rodeAt, seat.yaw);
-      if (this.sitPhase === 'seated') { this.yawRad += turned; this.camYaw += turned; }
-      this.rodeAt = seat.yaw;
-      if (this.sitPhase === 'seated') this.foot.copy(seat.position);
-    }
-
-    if (this.sitPhase === 'sitting-down' && this.seat) {
-      if (movePressed && this.transitionT > 0.25) {
-        this.standUp();
-        return;
-      }
-      this.transitionT = Math.min(1, this.transitionT + dt / SIT_TRANSITION_TIME);
-      const u = smoothstep01(this.transitionT);
-      this.camera.position.lerpVectors(this.fromEye, this.toEye, u);
-      this.camYaw = this.fromYaw + (this.yawRad - this.fromYaw) * u;
-      this.camPitch = this.fromPitch + (this.pitchRad - this.fromPitch) * u;
-      this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
-      if (this.transitionT >= 1) {
-        this.sitPhase = 'seated';
-      }
-      return;
-    }
-
-    if (this.sitPhase === 'seated' && this.seat) {
-      if (movePressed) {
-        this.standUp();
-        return;
-      }
+    const seat = this.seat!; const { rests, stand } = this.place!; const last = rests.length; const moves = enabled && (input.forward !== 0 || input.right !== 0); if (!moves) this.keysHeld = false;
+    this.low = approach(this.low, dt); this.drop = approach(this.drop, dt); this.landed += dt;
+    if (seat.ride && this.sitting) { if (this.sitPhase === 'seated') seat.ride(enabled ? input : { forward: 0, right: 0, run: false }, dt); }
+    else if (moves && !this.keysHeld && (this.sitPhase === 'lowering' || this.sitPhase === 'seated')) this.standUp();
+    // The look: with the seat while one settles, then free within what a neck can do. From behind it is always free.
+    const settling = this.sitPhase === 'coming' || this.sitPhase === 'lowering';
+    if (this.outside || !settling) {
       if (enabled) {
-        const l = applyLook(this.yawRad, this.pitchRad, look.dx, look.dy);
-        const centerYaw = this.seat.yaw;
-        const delta = shortestAngleDelta(centerYaw, l.yaw);
-        const clampedDelta = Math.max(-SEATED_YAW_LIMIT, Math.min(SEATED_YAW_LIMIT, delta));
-        this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, centerYaw + clampedDelta);
-        this.pitchRad = Math.max(SEATED_PITCH_MIN, Math.min(SEATED_PITCH_MAX, l.pitch));
-        this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
-        this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
+        const l = applyLook(this.yawRad, this.pitchRad, look.dx, look.dy); this.yawRad = l.yaw; this.pitchRad = l.pitch;
+        if (!this.outside && this.sitPhase === 'seated') { const off = shortestAngleDelta(seat.yaw, l.yaw); this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, seat.yaw + THREE.MathUtils.clamp(off, -SEATED_YAW_LIMIT, SEATED_YAW_LIMIT)); this.pitchRad = THREE.MathUtils.clamp(l.pitch, SEATED_PITCH_MIN, SEATED_PITCH_MAX); }
+        this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth); this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       }
-      this.camera.position.copy(this.toEye);
-      this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
-      return;
+    } else {
+      this.turned = Math.min(1, this.turned + dt / (this.far / STEPS_SPEED + DOWN_TIME * 0.8)); const u = smoothstep01(this.turned); this.camYaw = this.yawRad = this.fromYaw + shortestAngleDelta(this.fromYaw, seat.yaw) * u; this.camPitch = this.pitchRad = this.fromPitch + ((seat.pitch ?? 0) - this.fromPitch) * u;
     }
+    const turned = shortestAngleDelta(this.rodeAt, seat.yaw); if (this.sitPhase === 'seated' && turned) { this.yawRad += turned; this.camYaw += turned; } this.rodeAt = seat.yaw;
 
-    if (this.sitPhase === 'standing-up') {
-      if (enabled) {
-        const l = applyLook(this.yawRad, this.pitchRad, look.dx, look.dy);
-        this.yawRad = l.yaw;
-        this.pitchRad = l.pitch;
-        this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
-        this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
-      }
-      this.transitionT = Math.min(1, this.transitionT + dt / STAND_TRANSITION_TIME);
-      const u = smoothstep01(this.transitionT);
-      this.camera.position.lerpVectors(this.fromEye, this.toEye, u);
-      this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
-      if (this.transitionT >= 1) {
-        this.seat = null;
-        this.sitPhase = 'standing';
-        this.syncCamera();
-      }
-    }
+    if (this.sitPhase === 'coming') { this.gone += this.pace(dt); if (this.gone >= this.far) this.sitPhase = 'lowering'; this.along(); } else if (this.sitPhase === 'leaving') { this.gone += this.pace(dt); this.along(); }
+    if (this.sitPhase === 'lowering') { const was = this.stage; this.stage = Math.min(last, this.stage + dt / (this.stage < 1 ? DOWN_TIME : NEXT_TIME)); if (was < 0.8 && this.stage >= 0.8) this.onDown?.(seat.id); if (this.stage >= last) this.sitPhase = 'seated'; }
+    if (this.sitPhase === 'rising') {
+      this.stage = Math.max(0, this.stage - dt * UP_FASTER / (this.stage <= 1 ? DOWN_TIME : NEXT_TIME));
+      if (this.stage === 0) { this.way.length = 0; this.way.push(this.gone < this.far ? this.foot.clone() : outOf(seat, stand, new THREE.Vector3()), seat.standPosition.clone()); this.far = long(this.way); this.gone = 0; this.sitPhase = 'leaving'; }
+    } else if (seat.ride && this.sitPhase === 'seated') this.foot.copy(seat.position);
+
+    this.camera.position.set(this.foot.x, this.foot.y + this.eyeHeight, this.foot.z); const r = this.rest;
+    if (r) { outOf(r.seat, r.to.eye, eye1); if (r.from) outOf(r.seat, r.from.eye, eye0); else eye0.copy(this.camera.position); const o = over(r.u); this.camera.position.set(eye0.x + (eye1.x - eye0.x) * o, eye0.y + (eye1.y - eye0.y) * down(r.u), eye0.z + (eye1.z - eye0.z) * o); }
+    this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
+    if (this.sitPhase === 'leaving' && this.gone >= this.far) { const pitch = this.pitchRad; this.clearSit(false); this.placeAt(this.foot.copy(seat.standPosition), this.yawRad); this.pitchRad = this.camPitch = pitch; this.syncCamera(); }
+  }
+
+  /** How far the few steps to a seat take one now: easing in and out. */
+  private pace(dt: number): number { return dt * STEPS_SPEED * Math.min(1, 0.35 + this.gone * 4, 0.3 + (this.far - this.gone) * 4); }
+  /** Puts the feet that far along the way. */
+  private along(): void {
+    let left = Math.min(this.gone, this.far); const { way } = this; for (let i = 1; i < way.length; i++) { const d = way[i].distanceTo(way[i - 1]); if (left <= d || i === way.length - 1) { this.foot.lerpVectors(way[i - 1], way[i], d > 1e-6 ? Math.min(1, left / d) : 1); return; } left -= d; }
   }
 
   /** Moves the feet to `position` facing `yaw` (default: unchanged), keeping the respawn point. Needs attach(). */
@@ -316,7 +334,11 @@ export class PlayerController {
     this.placeAt(this.spawn.position, this.spawn.yaw);
   }
 
+  /** On one's feet at once. */
+  private upright(): void { this.squat = this.rises = false; this.low = this.drop = 0; this.leap = null; this.landed = 9; if (this.middle !== PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius) this.reach(PLAYER.capsuleHalfHeight); }
+
   private placeAt(p: THREE.Vector3, yaw: number): void {
+    this.upright();
     this.foot.copy(p);
     this.yawRad = yaw;
     this.camYaw = yaw;
@@ -324,13 +346,13 @@ export class PlayerController {
     this.vz = 0;
     this.vy = 0;
     this.grounded = false;
-    const c = { x: p.x, y: p.y + CENTER_OFFSET, z: p.z };
+    const c = { x: p.x, y: p.y + this.middle, z: p.z };
     this.body?.setTranslation(c, true);
     this.body?.setNextKinematicTranslation(c);
   }
 
   private syncCamera(): void {
-    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight, this.foot.z);
+    this.camera.position.set(this.foot.x, this.foot.y + this.eyeHeight + this.hop, this.foot.z);
     this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
   }
 }

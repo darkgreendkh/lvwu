@@ -162,7 +162,7 @@ export class Gait {
     // Down again: where the feet are; whoever goes fast lands on the one in front and goes on with the other.
     const front = this.speed > 1.2 ? (this.feet[0].ankle.clone().sub(this.feet[1].ankle).dot(this.way) > 0 ? 0 : 1) : -1;
     for (const k of [0, 1] as const) { const f = this.feet[k]; if (front >= 0 && k !== front) continue; f.next.at.set(f.ankle.x, o.root.y, f.ankle.z); f.next.yaw = f.yaw; this.settle(f.next, o.root); f.slip = f.pitch; this.drop(k, front >= 0 ? 1.4 : k ? 1.5 : 0); }
-    if (front >= 0) { this.phase = round(0.04 + 0.5 * front); this.moving = true; const f = this.feet[1 - front]; this.launch((1 - front) as 0 | 1, o, 0.54); f.lifted = 0.5; }
+    if (front >= 0) { this.phase = round(0.04 + 0.5 * front); this.moving = this.walking = true; const f = this.feet[1 - front]; this.launch((1 - front) as 0 | 1, o, 0.54); f.lifted = 0.5; }
   }
 
   /** The foot leaves the ground with the gait, or goes on with it from wherever it is. */

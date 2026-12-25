@@ -24,6 +24,7 @@ import { BOARD_SNOW } from './Cat';
 import { LATER, Reflections, breath, type Assets, type Group, type Rest, type SceneAssets } from '../render/assets';
 import { compileAll } from '../render/twins';
 import { buildMirror } from '../render/mirror';
+import { resting, seatSpec } from './places';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { EYES_AT, PANE, SKY_LIGHT } from '../render/surfaces';
@@ -55,7 +56,8 @@ const SMALL = 0.25; const SPECK = 0.0052;
 /** The shadow box moves in steps of whole texels, at either map size. */
 const SHADOW_STEP = (SHADOW_HALF * 2) / 64;
 
-export interface SitHooks { sit(seat: SeatSpec): void; isSitting(): boolean }
+export interface SitHooks { sit(seat: SeatSpec): void; isSitting(): boolean; /** Where the walker stands, and their eyes. */ feet(): THREE.Vector3; eyes(): THREE.Camera }
+
 
 export class World {
   readonly scene = new THREE.Scene();
@@ -156,6 +158,7 @@ export class World {
     this.scene.add(cushion);
     for (const s of house.seats) this.addSeat(s, items.get(s.id)!, hooks);
     this.addSeat(end, cushion, hooks);
+    this.interactables.push(...resting(physics, hooks.feet, hooks.eyes, hooks.sit, (at, near) => !hooks.isSitting() && !this.taken(at, near)));
   }
 
   /** Ids of whatever the player can use: seats, lamps, switches, the awning, the fridge's doors. */
@@ -526,12 +529,12 @@ export class World {
     }
   }
 
+  /** Whether the cat has got there first. */
+  private taken(at: THREE.Vector3, near: number): boolean { const p = this.household?.cat.group.position; return !!p && Math.abs(p.y - at.y) < 0.4 && Math.hypot(p.x - at.x, p.z - at.z) < near; }
+
   private addSeat(s: SeatPlace, object: THREE.Object3D, hooks: SitHooks): void {
-    const seat: SeatSpec = {
-      id: s.id, position: new THREE.Vector3(...s.position), yaw: s.yaw,
-      standPosition: new THREE.Vector3(...s.stand), eyeOffset: s.eyeOffset,
-    };
-    this.interactables.push({ object, prompt: () => (hooks.isSitting() ? null : '坐一会儿'), interact: () => hooks.sit(seat) });
+    const seat = seatSpec(s, expandHouse().furniture.find((f) => f.id === s.id));
+    this.interactables.push({ object, prompt: () => (hooks.isSitting() || this.taken(seat.position, 0.5) ? null : '坐一会儿'), interact: () => hooks.sit(seat) });
   }
 
   /** `feet`: where the walker stands; doors, cat, ducks and the shadows' box go by that. `from`: the place under the camera, which may stand behind them; what is drawn and how bright goes by that. `eyes`: the walker's own. */

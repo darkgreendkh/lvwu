@@ -21,7 +21,7 @@ export class Walker {
   /** A foot comes down: right or left, how hard. */
   onStep?: (at: THREE.Vector3, yaw: number, side: 1 | -1, weight: number) => void;
   private readonly doing: Doing = { at: V(), velocity: V(), look: 0, pitch: 0, grounded: true, rise: 0, crouch: 0, eyes: 1.5, own: 1, free: false, stairs: false };
-  private readonly was = V(); private readonly lead = V(); private up = 0; private begun = false;
+  private readonly feet = V(); private readonly was = V(); private readonly lead = V(); private up = 0; private begun = false;
 
   constructor(physics: PhysicsWorld, private readonly player: PlayerController, private readonly eyes: THREE.PerspectiveCamera) {
     this.footing = new Footing(physics); this.person = new Person(this.footing); this.follow = new Follow(physics);
@@ -29,7 +29,7 @@ export class Walker {
   }
 
   /** Whether there is a body in the world right now. */
-  get present(): boolean { return this.ready && !this.player.sitting; }
+  get present(): boolean { return this.ready; }
   get ready(): boolean { return this.person.body !== null; }
   /** From behind, or back into the walker's own eyes. Nothing while there is nobody to be seen. */
   toggle(): boolean { if (!this.ready) return false; this.follow.on = !this.follow.on; return true; }
@@ -40,14 +40,14 @@ export class Walker {
 
   /** After the controller has moved: lays out the body and puts `camera` where one sees from. */
   update(dt: number, camera: THREE.PerspectiveCamera, light: (room: RoomId) => THREE.Texture | null): void {
-    const { player, person, follow, doing: d, eyes, footing } = this; const feet = player.position; const { body } = person;
+    const { player, person, follow, doing: d, eyes, footing } = this; const feet = this.feet.copy(player.position); feet.y += player.hop; const { body } = person;
     if (!body) { camera.position.copy(eyes.position); camera.quaternion.copy(eyes.quaternion); this.from.copy(feet); return; }
     // How fast it really goes: not where walls hold it back. A leap to another place is none.
     if (this.begun && dt > 0) { d.velocity.copy(feet).sub(this.was).divideScalar(dt); if (d.velocity.lengthSq() > 144) d.velocity.set(0, 0, 0); } this.was.copy(feet); this.begun = true;
-    const here = player.onGround ? footing.raised(feet.x, feet.y, feet.z) : 0; this.up += (here - this.up) * (1 - Math.exp(-dt / 0.08));
-    d.stairs = player.onGround && footing.tread(feet.x, feet.z, feet.y) !== null; d.rise = d.velocity.y; d.velocity.y = 0; d.at.copy(feet); d.at.y += this.up; d.look = eyes.rotation.y; d.pitch = eyes.rotation.x; d.grounded = player.onGround; d.own = follow.own; d.free = follow.on; d.eyes = eyes.position.y - feet.y;
+    const here = player.hop === 0 ? footing.raised(feet.x, feet.y, feet.z) : this.up; this.up += (here - this.up) * (1 - Math.exp(-dt / 0.08));
+    d.stairs = player.onGround && footing.tread(feet.x, feet.z, feet.y) !== null; d.rise = d.velocity.y; d.velocity.y = 0; d.at.copy(feet); d.at.y += this.up; d.look = eyes.rotation.y; d.pitch = eyes.rotation.x; d.grounded = player.onGround; d.own = follow.own; d.free = follow.on; d.eyes = eyes.position.y - feet.y; d.crouch = player.bend; d.rest = player.rest; player.outside = follow.on; if (d.rest) d.grounded = true;
     follow.update(dt, this.lead.copy(eyes.position).setY(eyes.position.y + this.up), eyes.rotation.y, eyes.rotation.x);
-    const seen = this.spy ? 1 : follow.share > 0 ? follow.clear : 1; person.update(dt, d, light, player.sitting ? 0 : seen);
+    const seen = this.spy ? 1 : follow.share > 0 ? follow.clear : 1; person.update(dt, d, light, seen);
     camera.quaternion.copy(eyes.quaternion); // Looking at one's own feet one leans a little farther than the neck alone bends.
     camera.position.copy(follow.at).addScaledVector(body.peek, follow.own); const bow = 0.13 * follow.own * THREE.MathUtils.smoothstep(-d.pitch, 0.7, 1.4); camera.position.x -= Math.sin(d.look) * bow; camera.position.z -= Math.cos(d.look) * bow; this.spy?.(camera);
     if (this.outside) camera.layers.enable(HEAD_LAYER); else camera.layers.disable(HEAD_LAYER);

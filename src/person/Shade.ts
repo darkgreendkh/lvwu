@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Body } from './Body';
+import { HIPS } from './rig';
 
 /** Half the width and length of the dark under a foot, and under the whole body, metres. */
 const FOOT = [0.11, 0.21] as const; const WHOLE = [0.42, 0.36] as const;
@@ -30,6 +31,8 @@ export class Shade {
   follow(body: Body, origin: THREE.Vector3, seen: number): void {
     const { gait: { feet, airborne, stairs }, build, root } = body;
     feet.forEach((f, k) => { const over = Math.max(0, f.ankle.y - build.ankle - f.print.at.y); this.patch(k, f.ankle.x - Math.sin(f.yaw) * 0.075 - origin.x, f.print.at.y + OVER - origin.y, f.ankle.z - Math.cos(f.yaw) * 0.075 - origin.z, f.yaw, FOOT[0], FOOT[1], 0.5 * seen * Math.exp(-over / 0.05) * (airborne ? 0 : 1)); });
-    this.patch(2, root.x - origin.x, root.y + OVER - origin.y, root.z - origin.z, body.heading, WHOLE[0], WHOLE[1], stairs ? 0 : 0.22 * seen); this.at.needsUpdate = this.dark.needsUpdate = true;
+    const hips = body.figure.at[HIPS]; const on = body.rested; const mix = (a: number, b: number): number => a + (b - a) * on;
+    // Whoever sits darkens what they sit on.
+    this.patch(2, mix(root.x, hips.x) - origin.x, mix(root.y, hips.y - 0.10) + OVER - origin.y, mix(root.z, hips.z) - origin.z, body.heading, WHOLE[0], WHOLE[1], stairs ? 0 : 0.22 * seen); this.at.needsUpdate = this.dark.needsUpdate = true;
   }
 }

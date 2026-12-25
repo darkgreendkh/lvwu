@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Rests } from '../player/Posture';
 import { ARMS, HAND, HANDS, LEG, Pose, TOLD, TOLD_ON, framed } from './rig';
 
 type V3 = THREE.Vector3; type Q = THREE.Quaternion;
@@ -41,3 +42,20 @@ export const LEGS = LEG;
 export const SQUAT = new Sketch().trunk(-8, -15, -21, -25, -14, -8, 0).hips(0.34, -0.14).arm([0.24, -0.75, -0.8], [-0.25, -0.35, -1], [-0.4, -0.35, -1], [0, -1, 0.3], { hinge: [0, 0.2, -1] }).fingers(22, 24, 26, 28, 3, 12).done();
 /** Off the ground: just after leaving it, at the top, and about to land. Feet in metres below the hips are told in Body. */
 export const LEAP = new Sketch().trunk(-6, -5, -4, -5, -6, -4, 0).hips(0.99).arm([0.42, -0.72, -0.42], [0.10, -0.35, -0.9], [0.05, -0.2, -1], [-0.5, -1, 0], { hinge: [0, 0.2, -1] }).fingers(14, 16, 18, 20, 5, 10).done();
+
+const onLap = (s: Sketch, apart: number): Sketch => s.arm([apart, -0.93, -0.30], [-0.10, -0.42, -0.90], [-0.12, -0.38, -0.92], [0, -0.92, 0.38], { hinge: [0, 0.2, -1] }).fingers(12, 14, 17, 20, 3, 10);
+/** Ways to rest; where the hips and the feet are is told by the place (src/player/Posture.ts). */
+export const RESTING: Record<Rests, Pose> = {
+  chair: onLap(new Sketch().trunk(6, 4, 0, -4, -13, -7, 0), 0.20).done(),
+  sofa: onLap(new Sketch().trunk(26, 22, 17, 12, -4, -3, 0), 0.24).done(),
+  side: onLap(new Sketch().trunk(4, 0, -4, -8, -15, -8, 0), 0.26).done(),
+  // One hand on the belly, the other beside one.
+  bed: new Sketch().trunk(90, 82, 73, 64, 50, 45, 42).arm([0.36, -0.90, 0.02], [-0.72, -0.62, -0.22], [-0.86, -0.42, 0.02], [0, 0.15, 1], { sides: [1], hinge: [-1, 0, 0] }).arm([0.36, -0.78, 0.40], [0.10, -0.98, 0.10], [0.0, -1, 0.05], [0, 0.05, 1], { sides: [0] }).fingers(14, 16, 19, 22, 4, 12).done(),
+  lounge: new Sketch().trunk(80, 66, 57, 52, 40, 36, 33).arm([0.34, -0.72, 0.42], [-0.62, -0.70, -0.30], [-0.80, -0.55, -0.05], [0.05, 0.2, 1], { hinge: [-1, 0, 0] }).fingers(14, 16, 19, 22, 4, 12).done(),
+  // Arms round the knees, one hand over the other wrist.
+  ground: new Sketch().trunk(2, -8, -17, -22, -18, -10, 0).arm([0.30, -0.42, -0.86], [-0.52, -0.40, -0.76], [-0.82, -0.32, -0.42], [-0.35, -0.2, 0.9], { hinge: [0, 0.2, -1] }).fingers(20, 23, 27, 30, 3, 14).done(),
+  // Hands on the edge, beside the thighs.
+  edge: new Sketch().trunk(-2, -5, -8, -10, -14, -8, 0).arm([0.42, -0.88, 0.22], [-0.05, -0.92, -0.40], [0.12, -0.42, -0.90], [0, -1, 0.35], { hinge: [0, 0.1, -1] }).fingers(16, 18, 20, 22, 6, 6).done(),
+  lean: new Sketch().trunk(-24, -27, -28, -27, -20, -11, 0).arm([0.42, -0.46, -0.78], [-0.86, -0.10, -0.50], [-0.93, -0.16, -0.32], [0, -1, 0.10], { hinge: [0, 0.4, -1] }).fingers(14, 16, 19, 22, 3, 10).done(),
+  row: new Sketch().trunk(-4, -8, -12, -14, -16, -9, 0).arm([0.30, -0.70, -0.64], [0.05, -0.12, -1], [0, 0.05, -1], [0, -1, 0], { hinge: [0, 0.2, -1] }).fingers(48, 52, 56, 60, 1, 20).done(),
+};

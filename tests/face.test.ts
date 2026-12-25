@@ -33,4 +33,12 @@ describe('the face', () => {
       expect(f.at[TAIL[3]].x - spot.x).toBeCloseTo(0, 2); expect(f.at[TAIL[3]].y).toBeLessThan(1.32);
     }
   });
+
+  it('has a ponytail that lifts a little in a jump, and no more', () => {
+    for (const dt of [1 / 60, 1 / 30]) {
+      const { f, face, spot, hold } = person(); hold(0, 0); for (let t = 0; t < 1; t += dt) face.update(dt, false); const hung = f.at[TAIL[0]].y - f.at[TAIL[3]].y; let least = hung;
+      for (let t = 0; t < 0.9; t += dt) { spot.y = Math.max(0, 3.55 * t - 9 * t * t); hold(0, 0); face.update(dt, false); least = Math.min(least, f.at[TAIL[0]].y - f.at[TAIL[3]].y); }
+      expect(hung).toBeGreaterThan(0.13); expect(least).toBeGreaterThan(0.08);
+    }
+  });
 });

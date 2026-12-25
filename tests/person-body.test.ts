@@ -83,6 +83,9 @@ describe('walking', () => {
     }
   });
 
+  it('walks off from one leg without a jerk', () => {
+    const p = somebody(); p.go(5.2, 0, 0); expect(Math.abs(p.body.pose.hips.x)).toBeGreaterThan(0.05); let last = p.at('hips').clone(); let fast = 0; p.go(0.8, 0, -2, 1 / 60, () => { const now = p.at('hips').clone(); fast = Math.max(fast, now.distanceTo(last) * 60); last = now; }); expect(fast).toBeLessThan(2.6);
+  });
   it('turns the trunk first and the feet after it', () => {
     const p = somebody(); p.go(1, 0, 0); const feet = [p.at('footL').clone(), p.at('footR').clone()]; p.d.look = 0.6; p.go(0.6, 0, 0); expect(p.at('footL').distanceTo(feet[0])).toBeLessThan(0.002);
     p.d.look = 1.6; p.go(1.8, 0, 0); expect(p.body.heading).toBeGreaterThan(1.3); for (const k of [0, 1] as const) { const f = V(0, 0, -1).applyQuaternion(p.body.figure.full[joint(`foot${'LR'[k]}`)]); expect(Math.atan2(-f.x, -f.z)).toBeGreaterThan(1.0); expect(p.body.gait.feet[k].down).toBe(true); }
@@ -117,4 +120,22 @@ it('hands keep out of the clothes, whatever the arms do', () => {
     });
     expect(least, `${who} ${speed}`).toBeGreaterThan(1);
   }
+});
+
+describe('jumping', () => {
+  /** One jump as PlayerController makes it. */
+  const jump = (p: ReturnType<typeof somebody>, x: number, dt: number, see: (t: number) => void): void => {
+    const { d, body } = p; for (let t = dt; t < 1; t += dt) { d.at.x += x * dt; d.velocity.set(x, 0, 0); const y = 3.55 * t - 9 * t * t; d.grounded = y <= 0; d.at.y = Math.max(0, y); d.rise = d.grounded ? 0 : 3.55 - 18 * t; d.eyes = 1.5; body.update(dt, d); see(t); }
+  };
+  it('takes both feet off, brings both down, and stands as before', () => {
+    for (const dt of [1 / 60, 1 / 20]) {
+      const p = somebody(); p.go(1, 0, 0, dt); let high = 0; jump(p, 0, dt, () => { const low = Math.min(...p.sole(0).map((v) => v.y), ...p.sole(1).map((v) => v.y)); high = Math.max(high, low); expect(low).toBeGreaterThan(-0.03); }); p.go(1.2, 0, 0, dt);
+      expect(high).toBeGreaterThan(0.2); for (const k of [0, 1] as const) expect(Math.abs(p.sole(k)[1].y)).toBeLessThan(0.01); expect(p.steps.length).toBeGreaterThan(0);
+    }
+  });
+  it('goes on running after a leap, one foot after the other', () => {
+    const p = somebody(); p.go(2, 0, 0); p.d.look = -Math.PI / 2; p.go(3, 3.5, 0); p.steps.length = 0; let last = p.body.gait.phase; let broken = 0;
+    jump(p, 3.5, 1 / 60, (t) => { const { gait } = p.body; if (t > 0.42) { const by = ((gait.phase - last) % 1 + 1) % 1; if (by > 0.15) broken++; } last = gait.phase; }); p.go(2, 3.5, 0);
+    expect(broken).toBe(0); for (let i = 1; i < p.steps.length; i++) { expect(p.steps[i].foot).not.toBe(p.steps[i - 1].foot); }
+  });
 });

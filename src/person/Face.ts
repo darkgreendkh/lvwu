@@ -36,6 +36,8 @@ export class Face {
   private swing(dt: number, thick: number): void {
     const { figure, points, before, rest, long } = this; const { skin, at, build } = figure; const root = figure.carry(HEAD, rest[0], a0); const far = points[0].distanceTo(root) > 0.8;
     if (!this.hangs || far) { points.forEach((p, i) => { figure.carry(HEAD, rest[i], p); before[i].copy(p); }); this.hangs = true; }
+    // Up and down most of it goes with the head: one falls faster here than hair would.
+    const rise = (root.y - points[0].y) * 0.6; for (let i = 0; i < 5; i++) { points[i].y += rise; before[i].y += rise; }
     q1.copy(skin[CHEST]).conjugate(); from.copy(points[0]); figure.carry(HEAD, a1.copy(rest[0]).add(MIDDLE), skull);
     for (let left = Math.min(dt, 0.1), all = left; left > 1e-6;) {
       const h = Math.min(left, STEP); left -= h; points[0].copy(from).lerp(root, 1 - left / all); const keep = Math.exp(-h * 4.5);

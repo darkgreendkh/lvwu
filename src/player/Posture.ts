@@ -14,6 +14,8 @@ export interface Posture {
   readonly hips: V3; readonly eye: V3;
   /** Left and right ankle; how far the toes point up, and out. */
   readonly feet: readonly [V3, V3]; readonly pitch: number; readonly out: number;
+  /** The same for the right foot, where it is not like the left one. */
+  readonly pitchR?: number;
   /** Lying on the back, 0..1. */
   readonly lie: number;
   /** Where the shoes stand meanwhile, and which way they point, when they are taken off. */
@@ -28,8 +30,8 @@ const RAD = Math.PI / 180;
 /** How far the eyes are above and ahead of the hip joints. */
 const EYES: Record<Rests, readonly [up: number, ahead: number]> = { chair: [0.642, 0.14], sofa: [0.63, -0.01], side: [0.64, 0.18], bed: [0.355, -0.49], lounge: [0.463, -0.41], ground: [0.61, 0.29], edge: [0.637, 0.21], lean: [0.585, 0.37], row: [0.63, 0.24], squat: [0.45, 0.525], bend: [0.445, 0.535] };
 
-export function posture(kind: Rests, hips: V3, feet: readonly [V3, V3], o: { yaw?: number; pitch?: number; out?: number; lie?: number; off?: Posture['off']; dips?: boolean } = {}): Posture {
-  const yaw = o.yaw ?? 0; const [up, ahead] = EYES[kind]; return { kind, yaw, hips, eye: V(hips.x - Math.sin(yaw) * ahead, hips.y + up, hips.z - Math.cos(yaw) * ahead), feet, pitch: (o.pitch ?? 0) * RAD, out: (o.out ?? 8) * RAD, lie: o.lie ?? 0, off: o.off, dips: o.dips };
+export function posture(kind: Rests, hips: V3, feet: readonly [V3, V3], o: { yaw?: number; pitch?: number; pitchR?: number; out?: number; lie?: number; off?: Posture['off']; dips?: boolean } = {}): Posture {
+  const yaw = o.yaw ?? 0; const [up, ahead] = EYES[kind]; return { kind, yaw, hips, eye: V(hips.x - Math.sin(yaw) * ahead, hips.y + up, hips.z - Math.cos(yaw) * ahead), feet, pitch: (o.pitch ?? 0) * RAD, pitchR: o.pitchR === undefined ? undefined : o.pitchR * RAD, out: (o.out ?? 8) * RAD, lie: o.lie ?? 0, off: o.off, dips: o.dips };
 }
 
 /** On a chair: the seat this high above the floor. */
@@ -53,10 +55,10 @@ export const onEdge = (drop: number, over = 0, lake?: 1 | -1): Posture => {
 /** The same way of resting somewhere else. */
 export const moved = (p: Posture, by: V3): Posture => { const at = (v: V3): V3 => v.clone().add(by); return { ...p, hips: at(p.hips), eye: at(p.eye), feet: [at(p.feet[0]), at(p.feet[1])], off: p.off && { at: at(p.off.at), yaw: p.off.yaw } }; };
 /** Forearms on a rail. The feet stand at the origin, the rail is 0.40 ahead. */
-export const atRail = (): Posture => posture('lean', V(0, 0.80, 0.03), [V(-0.10, ANKLE, 0.05), V(0.11, ANKLE, -0.04)]);
-/** On one's haunches, or bent over, to get at something in front. */
-export const squatting = (): Posture => posture('squat', V(0, 0.335, 0.10), [V(-0.12, ANKLE, 0.03), V(0.12, ANKLE, -0.03)], { out: 14 });
-export const bending = (): Posture => posture('bend', V(0, 0.79, 0.16), [V(-0.11, ANKLE, 0.03), V(0.12, ANKLE, -0.06)]);
+export const atRail = (): Posture => posture('lean', V(0, 0.835, 0.03), [V(-0.10, ANKLE, 0.05), V(0.11, ANKLE, -0.04)]);
+/** Down on the right knee, or bent over, to get at something in front. */
+export const squatting = (): Posture => posture('squat', V(0, 0.43, 0.10), [V(-0.13, ANKLE, -0.17), V(0.11, 0.115, 0.44)], { out: 6, pitchR: -66 });
+export const bending = (): Posture => posture('bend', V(0, 0.755, 0.13), [V(-0.11, ANKLE, -0.10), V(0.12, ANKLE, 0.10)]);
 /** On the thwart of the boat, feet against its ribs. */
 export const inBoat = (): Posture => posture('row', V(0, HIP, -0.06), [V(-0.13, -0.13, -0.60), V(0.13, -0.13, -0.60)], { pitch: 28 });
 

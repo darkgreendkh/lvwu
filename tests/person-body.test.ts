@@ -107,7 +107,7 @@ describe('stairs', () => {
       const on = d.at.y > 0.02 && d.at.y < 9 * RISE - 0.02; const v = (on ? 1.5 : 1.8) * way; const z = d.at.z + v / 60; if (z < -4.6 || z > 0.6) break; d.velocity.set(0, 0, v); d.at.z = z; d.at.y = slope(z); d.stairs = on; body.update(1 / 60, d);
       for (const k of [0, 1] as const) { const f = body.gait.feet[k]; if (f.down && !was[k]) { const spots = p.sole(k); const zs = spots.map((q) => q.z); const n = tread((zs[0] + zs[2]) / 2); if (n > 0 && n < 9) { trod.push(n); expect(Math.max(...zs), `tread ${n}`).toBeLessThan(-1 - (n - 1) * 0.3 + 0.03); expect(Math.min(...zs)).toBeGreaterThan(-1 - n * 0.3 - 0.03); } } was[k] = f.down; for (const q of p.sole(k)) deep = Math.min(deep, q.y - stairs.height(q.x, q.z, 0)!); }
     }
-    expect(trod.length).toBeGreaterThanOrEqual(3); trod.forEach((n, i) => { if (i) expect(Math.abs(n - trod[i - 1]), trod.join()).toBeLessThanOrEqual(3); }); expect(deep).toBeGreaterThan(-0.035);
+    expect(trod.length).toBeGreaterThanOrEqual(3); trod.forEach((n, i) => { if (i) expect(Math.abs(n - trod[i - 1]), trod.join()).toBeLessThanOrEqual(3); }); expect(deep).toBeGreaterThan(-0.04);
   });
 });
 

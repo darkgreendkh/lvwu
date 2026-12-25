@@ -42,6 +42,7 @@ export class Hands {
   /** Before the body is laid out. */
   update(dt: number): void {
     const r = this.reaching; if (r) { r.t += dt; if (r.t >= TOUCH - 1e-9) this.finish(); if (this.reaching === r && r.t > TOUCH + STAYS + BACK) this.reaching = null; }
+    const { body } = this; if (body) { const now = this.reaching; const { bow } = body; bow.turn = bow.tip = bow.nod = 0; if (now && now.t < TOUCH + STAYS) { const much = this.holds[1 - now.k] ? 0.5 : 1; bow.turn = (now.k ? 17 : -17) * much * RAD; bow.tip = 7 * much * RAD; } }
     for (const k of [0, 1] as const) this.held[k] = THREE.MathUtils.clamp(this.held[k] + (this.holds[k] ? dt / HOLD : -dt / LEAVE), 0, 1);
   }
 
@@ -49,9 +50,11 @@ export class Hands {
   aim(): void {
     const { body, reaching: r } = this; if (!body) return;
     for (const k of [0, 1] as const) {
-      const g = body.hands[k]; g.share = 0;
+      const g = body.hands[k]; g.share = 0; g.out = 0.5;
       if (this.held[k] > 0) { this.last[k]?.(body, g); g.share = smootherstep(this.held[k], 0, 1); continue; }
-      if (r?.k !== k) continue; g.share = r.t < TOUCH + STAYS ? smootherstep(r.t / TOUCH, 0, 1) : 1 - smootherstep((r.t - TOUCH - STAYS) / BACK, 0, 1); point(body, k, r.at, g);
+      if (r?.k !== k) continue; g.share = r.t < TOUCH + STAYS ? smootherstep(r.t / TOUCH, 0, 1) : 1 - smootherstep((r.t - TOUCH - STAYS) / BACK, 0, 1); point(body, k, r.at, g); g.out = 0.28;
+      // The hand rises before the body and then goes out, and the fingers open on the way.
+      const way = 1 - g.share; if (r.t < TOUCH + STAYS) { g.at.y -= 0.10 * way * g.share * 4 * 0.5; for (let i = 0; i < HAND; i++) g.fingers[i] += way * 0.25; }
     }
   }
 }

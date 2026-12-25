@@ -18,7 +18,7 @@ export interface SpawnPoint { position: THREE.Vector3; yaw: number }
 /** Leaving the ground, m/s, and how long one is off it. */
 const LEAP = Math.sqrt(-2 * PLAYER.gravity * PLAYER.jumpHeight);
 /** Seconds for sitting down, for getting from one way of resting to the next, and how much faster one gets up. */
-const DOWN_TIME = 0.85; const NEXT_TIME = 1.35; const UP_FASTER = 1.2;
+const DOWN_TIME = 1.15; const NEXT_TIME = 1.6; const UP_FASTER = 1.2;
 /** Walking those few steps, m/s. */
 const STEPS_SPEED = 2.0;
 const SEATED_YAW_LIMIT = (110 * Math.PI) / 180;
@@ -109,6 +109,8 @@ export class PlayerController {
   get crouching(): boolean { return this.squat; }
   /** 0 upright .. 1 squatting; a little when knees bend for a jump. */
   get bend(): number { return Math.max(this.low, this.dip); }
+  /** Getting ready to jump (up to 1), or taking the weight of coming down (as far as -1). */
+  get brace(): number { return this.leap !== null && this.leap < PLAYER.jumpDip ? this.leap / PLAYER.jumpDip : this.landed < 0.3 ? -Math.sin(Math.PI * this.landed / 0.3) : 0; }
   private get dip(): number { return this.leap !== null && this.leap < PLAYER.jumpDip ? 0.2 * Math.sin(Math.PI / 2 * this.leap / PLAYER.jumpDip) : this.landed < 0.3 ? 0.14 * Math.sin(Math.PI * this.landed / 0.3) : 0; }
   /** Eyes above the ground; a jump comes on top. */
   get eyeHeight(): number { return THREE.MathUtils.lerp(PLAYER.eyeHeight, PLAYER.crouchEye, this.low) - this.drop - this.dip * 0.35; }

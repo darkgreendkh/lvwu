@@ -27,9 +27,11 @@ const FLAT = bent(10, 10, 12, 14, 4, 8); const ROUND = bent(30, 33, 36, 40, 1, 1
 const grip = (g: Grasp, a: readonly number[]): void => { for (let i = 0; i < HAND; i++) g.fingers[i] = a[i]; };
 
 /** One sip, seconds; one stroke, and how much of it the hand is on the fur. */
-const SIP = 1.9; const STROKE = 1.9; const ON = 0.66;
+const SIP = 1.9; const STROKE = 1.9; const ON = 0.62;
+/** No two strokes in a row take as long, and every fourth is a scratch. */
+const PACE = [1.12, 0.94, 1.24, 0.86, 1.06, 1.18, 0.98]; const scratches = (n: number): boolean => Math.floor(n) % 4 === 2;
 /** Nearer than this one squats beside the cat; farther than that nobody walks up to it. */
-const BESIDE = 0.56; const TOO_FAR = 1.15;
+const BESIDE = 0.50; const TOO_FAR = 1.15;
 /** What a cup can be put down on, as long as it is no higher than this. */
 const FIRM = new Set(['table', 'counter', 'cabinet', 'shelf', 'vanity']); const LOW = 1;
 
@@ -93,17 +95,27 @@ export class Acts {
   /** Everything back in its place, hands hanging down. */
   reset(): void { this.hands.reset(); this.sipping = 0; this.stroking = -1; this.lowers = null; this.free = false; this.rowing = 0; this.picking = this.throwing = 0; this.pebbles?.reset(); if (this.mug?.held) this.mug.back(); }
 
+  /** The trunk goes along with what the hands do. */
+  private along(body: Body): void {
+    const { bow } = body; const u = this.stroking;
+    if (u >= 0) { const at = u % 1; const go = scratches(u) ? 0.1 : at < ON ? smootherstep(at, 0, ON) : 1 - smootherstep(at, ON, 1); const came = smoothstep(u, 0, 0.35); bow.turn = came * lerp(11, 3, go) * RAD; bow.tip = came * lerp(4, 7, go) * RAD; bow.nod = came * lerp(7, 10, go) * RAD; }
+    if (this.sipping > 0) { const s = this.sipping; bow.nod = (6 * smoothstep(s, 0.05, 0.28) * (1 - smoothstep(s, 0.30, 0.44)) - 9 * smoothstep(s, 0.30, 0.46) * (1 - smoothstep(s, 0.58, 0.80))) * RAD; bow.tip = -3 * smoothstep(s, 0.28, 0.46) * (1 - smoothstep(s, 0.58, 0.80)) * RAD; }
+    // Wound up to the right, then thrown out of the hips.
+    if (this.throwing > 0) { const t = this.throwing; const back = smootherstep(t, 0, 0.36); const out = smootherstep(t, 0.34, 0.58); const home = 1 - smootherstep(t, 0.68, 1); bow.turn = (-30 * back + 62 * out) * home * RAD; bow.tip = (2 * back + 10 * out) * home * RAD; }
+    if (this.picking > 0) { bow.turn = 12 * RAD; bow.tip = 6 * RAD; bow.nod = 6 * RAD; }
+  }
+
   /** Before the body is laid out. */
   update(dt: number): void {
     const { hands, home, player, mug } = this; hands.update(dt); const { body } = hands; if (body) { this.holds += ((home?.reading ? 1 : 0) - this.holds) * (1 - Math.exp(-dt / 0.12)); this.eyes.getWorldDirection(body.shrug).multiplyScalar(0.17 * this.holds * this.own); } this.stones(dt); if (!home || !mug) { hands.hold(1, this.stoneHold); return; } mug.handy = hands.body !== null;
     // The cat.
     if (player.currentSeatId !== 'cat') this.stroking = -1; else if (player.settled) {
-      if (this.stroking < 0) { this.stroking = 0; home.cat.interact(); } else { const was = this.stroking; this.stroking += dt / STROKE; if (Math.floor(was) !== Math.floor(this.stroking)) home.cat.stroke(); }
+      if (this.stroking < 0) { this.stroking = 0; home.cat.interact(); } else { const was = this.stroking; this.stroking += dt / (STROKE * PACE[Math.floor(this.stroking) % PACE.length]); if (Math.floor(was) !== Math.floor(this.stroking)) home.cat.stroke(); }
     }
     if (mug.held) this.came = Math.min(1, this.came + dt / 0.4); else { this.came = 0; this.stood.copy(mug.cup.position); }
     if (this.sipping > 0) { const was = this.sipping; this.sipping += dt / SIP; if (was < 0.5 && this.sipping >= 0.5) { mug.sip(); this.onSip?.(); } if (this.sipping >= 1 || !mug.held) this.sipping = 0; }
     if (this.lowers) { this.lowers.t += dt / 0.45; if (!mug.held) this.lowers = null; else if (this.lowers.t >= 1) { const { then, at } = this.lowers; this.spot.copy(at); this.free = true; this.lowers = null; then(); } }
-    this.lookForPlace(); const rows = home.boat.aboard && player.settled && hands.body !== null; this.rowing += ((rows ? lerp(-3, 27, home.boat.forward) * RAD : 0) - this.rowing) * (1 - Math.exp(-dt / 0.09));
+    this.lookForPlace(); if (body) this.along(body); const rows = home.boat.aboard && player.settled && hands.body !== null; this.rowing += ((rows ? lerp(-3, 27, home.boat.forward) * RAD : 0) - this.rowing) * (1 - Math.exp(-dt / 0.09));
     const both = home.reading ? this.book : home.boat.aboard && player.settled ? this.oars : null; const stone = this.stoneHold; const free = mug.held || stone ? 0 : 1;
     hands.hold(1, both?.[1] ?? (mug.held ? this.cup : stone ?? (this.stroking >= 0 ? this.strokes[1] : null))); hands.hold(0, both?.[0] ?? (this.stroking >= 0 && free === 0 ? this.strokes[0] : null));
   }
@@ -163,7 +175,7 @@ export class Acts {
   /** The cup in the right hand: before the chest, at the mouth, or on its way down to where it is to stand. */
   private readonly cup: Hold = (body, g) => {
     const { mug } = this; if (!mug) return; const { figure } = body; const yaw = body.heading; const c = Math.cos(yaw); const s = Math.sin(yaw); const put = (right: number, up: number, ahead: number, from: V3, out: V3): V3 => out.set(from.x + c * right - s * ahead, from.y + up, from.z - s * right - c * ahead);
-    put(lerp(0.135, 0.17, this.own), lerp(0.075, 0.165, this.own), lerp(0.33, 0.40, this.own), figure.at[CHEST], at); const u = this.sipping; const lift = u > 0 ? smootherstep(u, 0, 0.36) * (1 - smootherstep(u, 0.62, 1)) : 0; const tilt = u > 0 ? smoothstep(u, 0.26, 0.45) * (1 - smoothstep(u, 0.56, 0.72)) * 0.75 : 0;
+    g.out = lerp(0.10, 0.30, this.own); put(lerp(0.10, 0.17, this.own), lerp(0.03, 0.165, this.own), lerp(0.27, 0.40, this.own), figure.at[CHEST], at); const u = this.sipping; const lift = u > 0 ? smootherstep(u, 0, 0.36) * (1 - smootherstep(u, 0.62, 1)) : 0; const tilt = u > 0 ? smoothstep(u, 0.26, 0.45) * (1 - smoothstep(u, 0.56, 0.72)) * 0.75 : 0;
     if (lift > 0) at.lerp(put(0.012, -0.135, 0.115, body.eyes, to), lift); if (this.lowers) at.lerp(to.copy(this.lowers.at), smootherstep(this.lowers.t, 0, 1));
     turn.setFromAxisAngle(UP, yaw); axis.set(1, 0, 0).applyQuaternion(turn); lean.setFromAxisAngle(axis, tilt);
     // The palm lies against its right side, the fingers round the front.
@@ -173,12 +185,18 @@ export class Acts {
     if (mug.held) { mug.cup.position.lerpVectors(this.stood, at, smootherstep(this.came, 0, 1)); mug.cup.quaternion.copy(lean).multiply(q.setFromAxisAngle(UP, yaw + 0.55 * Math.PI)); }
   };
 
-  /** A hand that goes along the cat's back, lifts and comes again. */
+  /** A hand that goes along the cat's back, lifts and comes again; now and then it scratches between the shoulders. */
   private readonly strokes: readonly [Hold, Hold] = [0, 1].map((k) => (body: Body, g: Grasp): void => {
-    const cat = this.home?.cat; if (!cat || this.stroking < 0) return; const u = this.stroking % 1; const on = u < ON; const go = on ? smoothstep(u, 0, ON) : 1 - smootherstep(u, ON, 1); cat.back(go, at, up); cat.back(clamp(go + 0.05, 0, 1.05), to, axis); const lift = on ? 0 : 0.085 * Math.sin(Math.PI * (u - ON) / (1 - ON));
-    // Fingers across its back, away from whoever strokes.
-    along.copy(at).sub(body.figure.at[CHEST]).setY(0).normalize().multiplyScalar(0.9).addScaledVector(up, -0.15); palm.copy(up).negate(); along.addScaledVector(palm, -palm.dot(along)).normalize(); framed(along, palm, HANDS[k], g.turn);
-    g.at.copy(at).addScaledVector(up, 0.022 + lift).addScaledVector(along, -0.095); grip(g, FLAT);
+    const cat = this.home?.cat; if (!cat || this.stroking < 0) return; const u = this.stroking % 1; const scratch = scratches(this.stroking); const on = u < ON;
+    // Slowly off, slowly to a stand; the way back is higher in the middle.
+    const go = scratch ? 0.02 + 0.05 * Math.sin(u * 2 * Math.PI) : on ? smootherstep(u, -0.04, ON) : 1 - smootherstep(u, ON, 0.98); const lift = scratch ? 0.004 : on ? 0.022 * (1 - smoothstep(u, 0, 0.10)) : 0.07 * Math.sin(Math.PI * clamp((u - ON) / (1 - ON), 0, 1)) + 0.022 * smoothstep(u, 0.9, 1);
+    cat.back(go, at, up);
+    // Fingers across its back, away from whoever strokes; the wrist leads, so the fingers come after it.
+    along.copy(at).sub(body.figure.at[CHEST]).setY(0).normalize(); cat.back(Math.min(1.05, go + 0.08), to, axis); to.sub(at).setY(0); if (to.lengthSq() > 1e-8) along.addScaledVector(to.normalize(), on && !scratch ? -0.34 : 0.16); along.normalize().multiplyScalar(0.92);
+    const drop = scratch ? -0.42 : on ? lerp(-0.02, -0.30, smoothstep(u, ON * 0.55, ON)) : lerp(-0.30, -0.02, smoothstep(u, ON, 1)); along.addScaledVector(up, drop); palm.copy(up).negate(); palm.addScaledVector(along, -palm.dot(along) / along.lengthSq()).normalize(); along.normalize(); framed(along, palm, HANDS[k], g.turn);
+    g.at.copy(at).addScaledVector(up, 0.022 + lift).addScaledVector(along, -0.095); g.out = 0.36;
+    // The fingers lie round the back, close at its end, and open again; scratching they work one after the other.
+    const close = on ? smoothstep(u, ON * 0.6, ON) : 1 - smoothstep(u, ON, ON + 0.16); for (let i = 0; i < HAND; i++) g.fingers[i] = scratch ? lerp(ROUND[i], PINCH[i], 0.5) + (i < 4 ? 0.20 * Math.sin(this.stroking * STROKE * 2 * Math.PI * 2.6 - i * 0.7) * smoothstep(u, 0, 0.12) * (1 - smoothstep(u, 0.86, 1)) : 0) : lerp(FLAT[i] + (i < 4 ? 0.05 : 0), ROUND[i], close * 0.75);
   }) as unknown as readonly [Hold, Hold];
 
   /** Hands on the oars. */

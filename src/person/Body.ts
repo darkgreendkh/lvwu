@@ -5,7 +5,7 @@ import { Gait, plant, wrap, type Ground, type Stride } from './Gait';
 import { reach } from './ik';
 import { ARMS, CHEST, Figure, HAND, HEAD, HIPS, LEG, Pose, SIDES, TOLD_JOINT, TOLD_ON, joint, type Build } from './rig';
 import { down, outOf, over, type Posture } from '../player/Posture';
-import { LEAP, RESTING, SQUAT, limb } from './stances';
+import { LEAP, RESTING, SQUAT, WAVE, limb } from './stances';
 
 type V3 = THREE.Vector3; type Q = THREE.Quaternion;
 const { clamp, lerp, smoothstep } = THREE.MathUtils; const RAD = Math.PI / 180;
@@ -126,6 +126,23 @@ export class Body {
     const { rest } = d; const was = this.rested; this.rested = rest ? (rest.from ? 1 : rest.u) : 0; this.lie = rest ? lerp(rest.from?.lie ?? 0, rest.to.lie, over(rest.u)) : 0;
     if (was === 1 && this.rested < 1) { this.stood = !rest ? this.heading : d.free ? wrap(rest.seat.yaw + rest.to.yaw) : d.look; this.root.copy(d.at); Object.assign(this.stride, { heading: this.stood, spin: 0 }); this.gait.reset(this.stride); }
   }
+  /** Something done with the arms for a moment: raise a hand and wave it, or stretch. */
+  play(what: 'wave' | 'stretch'): void { this.gesture = what; this.since = 0; this.ending = false; }
+  /** Lets go of it. */
+  stop(): void { this.ending = true; }
+  get busy(): boolean { return this.gesture !== null; }
+  private gesture: 'wave' | 'stretch' | null = null; private since = 0; private ending = false; private much = 0;
+  private gesturing(dt: number, d: Doing): void {
+    const { gesture, clips, pose, other, build } = this; if (!gesture) return; this.since += dt; const name = `stretch-${build.who}`; const long = gesture === 'wave' ? 2.3 : clips.info(name).seconds; if (this.since > long - 0.45) this.ending = true;
+    this.much = smooth(this.much, this.ending ? 0 : 1.02, this.ending ? 0.13 : gesture === 'wave' ? 0.12 : 0.22, dt); if (this.ending && this.much < 0.004) { this.gesture = null; this.much = 0; return; } const much = Math.min(1, this.much);
+    if (gesture === 'wave') { const swing = 0.5 - 0.5 * Math.cos(this.since * 2 * Math.PI * 1.7); const [out, into] = WAVE[d.own > 0.5 ? 1 : 0]; other.copy(out).mix(into, swing); this.arm(other, 1, much, true); return; }
+    clips.sample(name, Math.min(1, this.since / long), other); this.arm(other, 0, much); this.arm(other, 1, much);
+    // Seen from outside back and neck stretch too; through one's own eyes the picture stays still.
+    const all = much * (1 - d.own) * (1 - this.rested); if (all > 0) for (let i = 0; i < 7; i++) pose.turn[i].slerp(other.turn[i], all);
+  }
+  /** Takes one arm, the fingers too, from another pose. */
+  private arm(from: Pose, k: 0 | 1, share: number, fingers = false): void { const { pose } = this; const o = k ? 11 : 7; for (let i = o; i < o + 4; i++) pose.turn[i].slerp(from.turn[i], share); if (fingers) for (let i = k * HAND; i < (k + 1) * HAND; i++) pose.hands[i] = lerp(pose.hands[i], from.hands[i], share); }
+
   /** 0 on one's feet .. 1 on a seat; 0 upright .. 1 on the back. */
   rested = 0; private lie = 0;
 
@@ -150,6 +167,7 @@ export class Body {
     if (d.crouch > 0) { other.copy(SQUAT); pose.mix(other, d.crouch); }
     if (d.rest) this.settling(d.rest);
     pose.mix(walk, gait.going); if (this.air > 0.002) { const y = pose.hips.y; pose.mix(LEAP, this.air * (0.9 - 0.6 * smoothstep(gait.speed, 1, 3))); pose.hips.y = lerp(y, LEAP.hips.y, this.air); }
+    this.gesturing(dt, d);
   }
 
   /** From standing to sitting as people were recorded doing it, and to the pose the place asks for. */

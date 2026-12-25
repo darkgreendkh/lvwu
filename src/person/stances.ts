@@ -59,3 +59,7 @@ export const RESTING: Record<Rests, Pose> = {
   lean: new Sketch().trunk(-24, -27, -28, -27, -20, -11, 0).arm([0.42, -0.46, -0.78], [-0.86, -0.10, -0.50], [-0.93, -0.16, -0.32], [0, -1, 0.10], { hinge: [0, 0.4, -1] }).fingers(14, 16, 19, 22, 3, 10).done(),
   row: new Sketch().trunk(-4, -8, -12, -14, -16, -9, 0).arm([0.30, -0.70, -0.64], [0.05, -0.12, -1], [0, 0.05, -1], [0, -1, 0], { hinge: [0, 0.2, -1] }).fingers(48, 52, 56, 60, 1, 20).done(),
 };
+
+/** A raised hand, tilted out and in: waving goes to and fro between the two. Seen from outside; and through one's own eyes, farther ahead so that one sees it. */
+const raised = (tilt: number, own: boolean): Pose => new Sketch().trunk(-2, -2, -2, -2, -12, -6, 0).arm(own ? [0.10, -0.22, -0.96] : [0.62, -0.42, -0.66], own ? [tilt - 0.02, 0.62, -0.78] : [0.02 + tilt, 0.94, -0.36], [0.02 + tilt * 1.6, 0.97, own ? -0.30 : -0.20], [0, 0.2, -1], { sides: [1], hinge: [0, 1, 0] }).fingers(4, 4, 6, 9, 10, 4).done();
+export const WAVE = [false, true].map((own) => [raised(0.30, own), raised(-0.26, own)]);

@@ -159,6 +159,7 @@ async function start(): Promise<void> {
       return true;
     }
     if (code === 'KeyV') return walker.toggle();
+    if (code === 'KeyH') return walker.wave();
     if (code === 'KeyC' && !player.sitting) { const down = player.crouch(); if (!down && player.crouching) hud.flash('上面太低，站不起来'); return true; }
     if (code === 'KeyZ') {
       if (player.sitting) { if (!home?.boat.aboard) player.standUp(); return true; }
@@ -273,7 +274,7 @@ async function start(): Promise<void> {
       const look = input.consumeMouseDelta();
       player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
       if (reading) reading.tip(look.dx, look.dy);
-      walker.update(dt, camera, (room) => world.roomLight(room));
+      walker.occupied = photo.on || !!reading; walker.update(dt, camera, (room) => world.roomLight(room));
       world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
       if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);

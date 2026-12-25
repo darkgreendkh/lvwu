@@ -6,6 +6,7 @@ import type { RoomId } from '../world/rooms';
 import { Footing } from '../world/footing';
 import type { Doing } from './Body';
 import { Follow } from './Follow';
+import { Habits } from './Habits';
 import { Person, type Stage } from './Person';
 import { HEAD_LAYER, type Who } from './people';
 
@@ -18,6 +19,8 @@ export class Walker {
   spy: ((camera: THREE.PerspectiveCamera) => void) | null = null;
   /** The place under the eye, where that is not the walker's own. */
   readonly from = V();
+  /** Whether something else keeps them from stretching: a camera, a book, a cup. */
+  occupied = false;
   /** A foot comes down: right or left, how hard. */
   onStep?: (at: THREE.Vector3, yaw: number, side: 1 | -1, weight: number) => void;
   private readonly doing: Doing = { at: V(), velocity: V(), look: 0, pitch: 0, grounded: true, rise: 0, crouch: 0, eyes: 1.5, own: 1, free: false, stairs: false };
@@ -31,6 +34,9 @@ export class Walker {
   /** Whether there is a body in the world right now. */
   get present(): boolean { return this.ready; }
   get ready(): boolean { return this.person.body !== null; }
+  private readonly habits = new Habits();
+  /** Waves a hand. */
+  wave(): boolean { const { body } = this.person; if (!body) return false; if (!body.busy) body.play('wave'); return true; }
   /** From behind, or back into the walker's own eyes. Nothing while there is nobody to be seen. */
   toggle(): boolean { if (!this.ready) return false; this.follow.on = !this.follow.on; return true; }
   /** Whether one looks through eyes other than the walker's. */
@@ -46,6 +52,8 @@ export class Walker {
     if (this.begun && dt > 0) { d.velocity.copy(feet).sub(this.was).divideScalar(dt); if (d.velocity.lengthSq() > 144) d.velocity.set(0, 0, 0); } this.was.copy(feet); this.begun = true;
     const here = player.hop === 0 ? footing.raised(feet.x, feet.y, feet.z) : this.up; this.up += (here - this.up) * (1 - Math.exp(-dt / 0.08));
     d.stairs = player.onGround && footing.tread(feet.x, feet.z, feet.y) !== null; d.rise = d.velocity.y; d.velocity.y = 0; d.at.copy(feet); d.at.y += this.up; d.look = eyes.rotation.y; d.pitch = eyes.rotation.x; d.grounded = player.onGround; d.own = follow.own; d.free = follow.on; d.eyes = eyes.position.y - feet.y; d.crouch = player.bend; d.rest = player.rest; player.outside = follow.on; if (d.rest) d.grounded = true;
+    // After standing about for a while one stretches; whoever goes on drops their arms.
+    const still = player.afoot && !player.crouching && player.onGround && d.velocity.lengthSq() < 0.01; if (!still && body.busy && !d.rest) body.stop(); if (this.habits.update(dt, still && !this.occupied && !body.busy)) body.play('stretch');
     follow.update(dt, this.lead.copy(eyes.position).setY(eyes.position.y + this.up), eyes.rotation.y, eyes.rotation.x);
     const seen = this.spy ? 1 : follow.share > 0 ? follow.clear : 1; person.update(dt, d, light, seen);
     camera.quaternion.copy(eyes.quaternion); // Looking at one's own feet one leans a little farther than the neck alone bends.

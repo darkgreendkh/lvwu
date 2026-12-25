@@ -81,7 +81,7 @@ export class Surfaces {
   }
 
   /** `flipped`: the mesh has glTF texture coordinates (v downward). */
-  texture(name: string, kind: 'color' | 'normal' | 'arm', flipped = true): THREE.Texture {
+  texture(name: string, kind: 'color' | 'normal' | 'arm' | 'mask', flipped = true): THREE.Texture {
     const key = `${name}_${kind}_${flipped}`;
     let t = this.cache.get(key);
     if (!t) {

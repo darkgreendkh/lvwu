@@ -4,7 +4,7 @@ import { glasshouseDistance, inGlasshouse } from '../src/layout/glasshouse';
 import { GROUNDS, groundHeight, rectDistance } from '../src/layout/grounds';
 import { OUTER } from '../src/layout/house';
 import { belowCreeper } from '../src/layout/litter';
-import { leafLook } from '../src/world/Creeper';
+import { blade, leafLook } from '../src/world/Creeper';
 
 const { leaves, shoots } = creeper();
 /** Where a leaf is along its wall. */
@@ -14,7 +14,32 @@ const on = (side: Leaf['side']): Leaf[] => leaves.filter((l) => l.side === side)
 describe('the creeper', () => {
   it('grows alike every time, within its budget', () => {
     expect(creeper()).toEqual({ leaves, shoots }); expect(leaves.length).toBeGreaterThan(9000); expect(leaves.length).toBeLessThanOrEqual(12000);
-    expect(leaves.length * 6 + shoots.reduce((n, s) => n + (s.points.length - 1) * 4, 0)).toBeLessThanOrEqual(80000);
+    const [near, far] = [true, false].map((fine) => blade(fine).index!.count / 3);
+    expect(near).toBeLessThanOrEqual(24); expect(far).toBeLessThanOrEqual(10);
+    expect(leaves.length * far + shoots.reduce((n, s) => n + (s.points.length - 1) * 4, 0)).toBeLessThanOrEqual(130000);
+  });
+
+  it('holds each leaf by a stalk that starts from a shoot, or from its strand at the roof', () => {
+    const off = (p: number[], a: number[], b: number[]): number => { const d = b.map((v, i) => v - a[i]); const t = Math.max(0, Math.min(1, d.reduce((s, v, i) => s + v * (p[i] - a[i]), 0) / d.reduce((s, v) => s + v * v, 0))); return Math.hypot(...p.map((v, i) => v - a[i] - d[i] * t)); };
+    leaves.filter((_, i) => i % 40 === 0).forEach((l) => {
+      expect(Math.hypot(...l.from.map((v, i) => v - l.at[i]))).toBeLessThan(0.55);
+      if (l.at[1] > 5.75) return;
+      expect(Math.min(...shoots.filter((s) => s.side === l.side).flatMap((s) => s.points.slice(1).map((p, i) => off(l.from, s.points[i], p))))).toBeLessThan(0.035);
+    });
+  });
+
+  it('has leaves that are hollowed and drooping, not flat stars, near by and far off', () => {
+    for (const fine of [true, false]) {
+      const g = blade(fine); const facing = g.getAttribute('normal'); for (let i = 0; i < facing.count; i++) expect(facing.getZ(i), 'faces out of the wall').toBeGreaterThan(0.3); const at = g.getAttribute('position'); const uv = g.getAttribute('uv'); const stalk = g.getAttribute('stalk'); const z: number[] = [];
+      for (let i = 0; i < at.count; i++) {
+        if (stalk.getX(i) > 0) { expect(fine).toBe(true); continue; }
+        z.push(at.getZ(i));
+        // Where the picture of a leaf lies: scripts/make_ivy.py.
+        expect(uv.getX(i)).toBeCloseTo((at.getX(i) + 0.625) / 1.25); expect(uv.getY(i)).toBeCloseTo(1 - (at.getY(i) + 0.16) / 1.25);
+        expect(Math.min(uv.getX(i), uv.getY(i))).toBeGreaterThanOrEqual(0); expect(Math.max(uv.getX(i), uv.getY(i))).toBeLessThanOrEqual(1);
+      }
+      expect(Math.max(...z) - Math.min(...z)).toBeGreaterThan(0.12);
+    }
   });
 
   it('hangs before no window, door, lamp, switch or name board, and not in the glasshouse', () => {

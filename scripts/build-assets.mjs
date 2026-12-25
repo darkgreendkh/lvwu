@@ -10,7 +10,7 @@ const SEASONS = [...new Set(Object.values(SCENES).map((s) => s.plants))];
 const STEPS = {
   fetch: [['node', 'scripts/fetch-assets.mjs']],
   layout: [['node', 'scripts/export-layout.mjs']],
-  textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py']],
+  textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py'], ['python', 'scripts/make_ivy.py']],
   sky: [blend('sky_air'), ['python', 'scripts/prepare_sky.py']],
   // The radio's music, the kettle, the cat and the rest: reckoned, not recorded.
   sounds: [blend('sounds')],

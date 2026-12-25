@@ -20,5 +20,6 @@
   "snow":        { "src": "snow_02", "size": 2.6, "mean": [0.905, 0.912, 0.925], "sat": 0.6, "clean": 0.93 },
   "bark":        { "src": "jolcham_oak_bark_01", "size": [1.0, 2.0], "res": 1024 },
   "zellige":     { "size": 0.84 },
-  "stone-tile":  { "size": 1.8 }
+  "stone-tile":  { "size": 1.8 },
+  "ivy":         { "size": 1 }
 }

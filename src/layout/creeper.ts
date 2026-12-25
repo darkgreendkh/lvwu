@@ -9,7 +9,7 @@ import type { LevelId, Vec3 } from './types';
 /** The one creeper on the house: where its shoots go and its leaves hang. src/world/Creeper.ts draws it, blender/creeper.py lets it shade the walls in the baked light. */
 export type Side = 'west' | 'south' | 'north';
 export interface Leaf {
-  side: Side; /** Where it hangs from. */ at: Vec3; /** The way it faces, and the way to its tip. */ out: Vec3; down: Vec3; size: number;
+  side: Side; /** Where the blade hangs from. */ at: Vec3; /** Where its stalk leaves the shoot. */ from: Vec3; /** The way it faces, and the way to its tip. */ out: Vec3; down: Vec3; size: number;
   /** 0..1: which colour of the season it takes, and how light that is. */ tone: number; shade: number; /** 0..1: how near the end of its shoot. The last to come out in spring. */ tip: number;
 }
 export interface Shoot { side: Side; points: Vec3[]; /** Thickest, at its root; a third of that at its end. */ radius: number }
@@ -62,7 +62,7 @@ function grow(seed: number): { leaves: Leaf[]; shoots: Shoot[] } {
     const at = (u: number, y: number, d: number): Vec3 => (axis === 0 ? [u, y, plane + out * d] : [plane + out * d, y, u]);
     const barred = (u: number, y: number, room = 0): boolean => HOLES[side].some(([u0, u1, y0, y1]) => u > u0 - room && u < u1 + room && y > y0 - room && y < y1 + room);
     const free = (u: number, y: number, room = 0): boolean => { const [x, , z] = at(u, y, 0.05); return !barred(u, y, room) && !inGlasshouse({ x, y, z }, 0.05 + room); };
-    const leaf = (u: number, y: number, d: number, size: number, tip: number, tilt: number, spin: number): void => {
+    const leaf = (u: number, y: number, d: number, size: number, tip: number, tilt: number, spin: number, from: Vec3): void => {
       // `n`: out of the wall. The leaf hangs down, a little askew, its tip lifted off the wall.
       const n = at(0, 0, 1).map((v, i) => v - at(0, 0, 0)[i]) as Vec3; const across = at(1, 0, 0).map((v, i) => v - at(0, 0, 0)[i]);
       const lean = n.map((v, i) => across[i] * Math.sin(spin) + (i === 1 ? -Math.cos(spin) : 0) + v * tilt * 0.75); const long = Math.hypot(...lean); const down = lean.map((v) => v / long) as Vec3;
@@ -70,7 +70,7 @@ function grow(seed: number): { leaves: Leaf[]; shoots: Shoot[] } {
       // Neither where it hangs from nor where most of it lies may be before a window.
       const lies: [number, number] = [u + (axis === 0 ? down[0] : down[2]) * size * 0.6, y + down[1] * size * 0.6];
       if (!free(u, y) || !free(...lies) || side === 'south' && u > -1.25 && u < 4.35) return;
-      leaves.push({ side, at: at(u, y, relief(y) + d), out: face.map((v) => v / size1) as Vec3, down, size, tone: next(), shade: between(0.8, 1.22), tip });
+      leaves.push({ side, at: at(u, y, relief(y) + d), from, out: face.map((v) => v / size1) as Vec3, down, size, tone: next(), shade: between(0.8, 1.22), tip });
     };
 
     const todo = roots[side].map(([u, length, lean]) => { const [x, , z] = at(u, 0, 0.05); return { u, y: groundHeight(x, z), a: ((90 - lean) * Math.PI) / 180, length, radius: 0.013, order: 0 }; });
@@ -100,14 +100,14 @@ function grow(seed: number): { leaves: Leaf[]; shoots: Shoot[] } {
         const tip = i / path.length;
         // A share of a leaf is a leaf now and then.
         const many = THICK * between(2.1, 4.4) * (1 - 0.55 * tip ** 3); const n = Math.floor(many) + (next() < many % 1 ? 1 : 0);
-        for (let k = 0; k < n; k++) leaf(u + bell(0.115), y + bell(0.105), 0.012 + Math.abs(bell(0.035)) + 0.02 * next(), between(0.09, 0.18) * (1 - 0.35 * tip ** 2), tip, between(0.10, 0.75), bell(0.45));
+        for (let k = 0; k < n; k++) leaf(u + bell(0.115), y + bell(0.105), 0.012 + Math.abs(bell(0.035)) + 0.02 * next(), between(0.09, 0.18) * (1 - 0.35 * tip ** 2), tip, between(0.10, 0.75), bell(0.45), at(u, y, relief(y) + 0.004));
       });
     }
 
     // Over the edge of the roof it hangs in strands of uneven length.
     for (const [a, b, perMetre] of hang[side] ?? []) for (let i = 0; i < Math.floor((b - a) * perMetre); i++) {
       const u = between(a, b); const wave = 0.5 + 0.5 * Math.sin(u * 2.9 + 1.7 * Math.sin(u * 1.3 + w)); const long = 0.48 * (0.25 + 0.75 * wave) * between(0.35, 1); const d = between(0.03, 0.12); const ph = between(0, 6);
-      for (let t = 0; t < long; t += 0.045) leaf(u + 0.025 * Math.sin(t * 5 + ph), 6.36 - t + 0.04 * Math.min(1, t * 6), d + 0.02 * Math.sin(t * 4 + ph), between(0.05, 0.085) * (1 - (0.4 * t) / long), t / long, between(0, 1.1), bell(0.8));
+      for (let t = 0; t < long; t += 0.045) leaf(u + 0.025 * Math.sin(t * 5 + ph), 6.36 - t + 0.04 * Math.min(1, t * 6), d + 0.02 * Math.sin(t * 4 + ph), between(0.05, 0.085) * (1 - (0.4 * t) / long), t / long, between(0, 1.1), bell(0.8), at(u + 0.025 * Math.sin((t - 0.045) * 5 + ph), 6.41 - t, relief(6.36) + d));
     }
   });
   // In such an order that the first half, or quarter, of them is every second or fourth leaf of each shoot.

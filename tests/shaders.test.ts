@@ -6,6 +6,7 @@ import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
 import { Surfaces, familyOf, tint, underCloth, type BakedLight } from '../src/render/surfaces';
 import { tuck } from '../src/render/assets';
 import { GLASS_LAMP, SPILL } from '../src/world/Circuit';
+import { Creeper } from '../src/world/Creeper';
 import { NEAR_LAMPS } from '../src/render/warmth';
 import { AWNING } from '../src/weather/awning';
 import { Panes, rainStrikes } from '../src/weather/Panes';
@@ -47,6 +48,18 @@ describe('changes to three\'s shaders', () => {
     const lit = sparkle(f, 'vAt', '1.0');
     expect(lit).toContain('* 1.0 * glitter(vAt');
     expect(lit.indexOf('float glitter(')).toBeLessThan(lit.indexOf('void main() {'));
+  });
+
+  it('still finds where the creeper lays its leaves, their pictures and their shadows', () => {
+    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
+    const leaves = new Creeper(surfaces).group.children[0] as THREE.InstancedMesh;
+    for (const [m, lib] of [[leaves.material as THREE.Material, THREE.ShaderLib.physical], [leaves.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
+      const s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
+      m.onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+      for (const part of ['vMapUv = painted;', 'transformed *= swell;', 'attribute vec4 grown;']) expect(s.vertexShader).toContain(part);
+      expect(s.fragmentShader).toContain('diffuseColor.a = vStalk > 0.5'); expect(s.fragmentShader).not.toContain('#include <map_fragment>');
+      if (lib === THREE.ShaderLib.physical) { expect(s.vertexShader).toContain('modelMatrix * instanceMatrix * vec4(transformed, 1.0)'); expect(s.fragmentShader).toContain('diffuseColor.rgb = stalks;'); }
+    }
   });
 
   it('draws surfaces of one family with colour, gloss and nap from the corners', () => {

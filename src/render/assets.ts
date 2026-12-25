@@ -290,6 +290,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   surfaces.texture('woods-bed', 'normal', false);
   for (const n of ['grass', 'meadow', 'forest-floor', 'pebbles']) for (const kind of ['color', 'normal'] as const) if ((n !== 'meadow' && n !== 'forest-floor') || kind === 'color') surfaces.texture(n, kind, false);
   for (const kind of ['color', 'normal'] as const) surfaces.texture('bark', kind);
+  for (const kind of ['mask', 'normal'] as const) surfaces.texture('ivy', kind, false);
   manager.itemEnd('setup');
   await settled;
   const complain = (): void => { if (missing.length) throw new Error(`这些素材没能加载：${missing.slice(0, 3).join('、')}`); };

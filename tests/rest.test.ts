@@ -2,12 +2,13 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { JETTY, WATER_Y } from '../src/layout/grounds';
+import { JETTY, WATER_Y, jettySeat } from '../src/layout/grounds';
 import { expandHouse } from '../src/layout/house';
 import { Body, type Doing } from '../src/person/Body';
 import { Clips } from '../src/person/Clips';
 import { PEOPLE } from '../src/person/people';
 import { Build, HIPS, joint } from '../src/person/rig';
+import { barefoot, outOf } from '../src/player/Posture';
 import type { SeatSpec } from '../src/player/Seat';
 import { groundSeat, resting, seatSpec } from '../src/world/places';
 import { makeWorld } from './helpers';
@@ -54,5 +55,31 @@ describe('getting down and up again', () => {
       });
       expect(lowest, seat.id).toBeGreaterThan(floor + 0.03);
     }
+  });
+});
+
+describe('without shoes', () => {
+  const settle = (b: Body, d: Doing, seconds: number): void => { for (let i = 0; i < seconds * 60; i++) b.update(1 / 60, d); };
+  const sitting = (seat: SeatSpec, i = 0): Doing => { const rests = seat.place!(V(1, 0, 0)).rests; return { at: seat.position.clone(), velocity: V(0, 0, 0), look: seat.yaw, pitch: 0, grounded: true, rise: 0, crouch: 0, own: 0, eyes: 1, rest: { seat, from: rests[i - 1] ?? null, to: rests[i], u: 1 } }; };
+  it('dangles the toes in the lake and stirs it, but leaves the boots on in winter', async () => {
+    const w = await makeWorld(); const side = groundSeat(w.physics, V(3.6, JETTY.y, 18), -Math.PI / 2)!; const end = seatSpec(jettySeat());
+    for (const who of PEOPLE) for (const seat of [side, end]) {
+      const b = new Body(new Build(who), clips, { height: () => JETTY.y }); const d = sitting(seat); let stirred = 0; b.onDip = (at) => { stirred++; expect(Math.abs(at.y - WATER_Y)).toBeLessThan(0.12); }; settle(b, d, 1); let deep = 0; const toe = V(0, 0, 0);
+      for (let i = 0; i < 600; i++) { b.update(1 / 60, d); for (const k of [0, 1] as const) { b.toe(k, toe); deep = Math.min(deep, toe.y - WATER_Y); } }
+      expect(deep, who).toBeLessThan(-0.02); expect(deep, who).toBeGreaterThan(-0.14); expect(stirred).toBeGreaterThanOrEqual(3); expect(stirred).toBeLessThanOrEqual(8); expect(barefoot(d.rest!, false)).not.toBeNull();
+      b.boots = true; stirred = 0; settle(b, d, 1); for (let i = 0; i < 300; i++) { b.update(1 / 60, d); for (const k of [0, 1] as const) { b.toe(k, toe); expect(toe.y, who).toBeGreaterThan(WATER_Y + 0.005); } } expect(stirred).toBe(0); expect(barefoot(d.rest!, true)).toBeNull();
+    }
+  });
+  it('leaves the shoes on the boards beside, not over the edge', async () => {
+    const w = await makeWorld(); const e = 0.16;
+    for (const seat of [groundSeat(w.physics, V(3.6, JETTY.y, 18), -Math.PI / 2)!, groundSeat(w.physics, V(2.4, JETTY.y, 19), Math.PI / 2)!, groundSeat(w.physics, V(3.6, JETTY.y, 22.9), -Math.PI / 2)!, seatSpec(jettySeat())]) {
+      const { at } = barefoot(sitting(seat).rest!, false)!; expect(at.y).toBeCloseTo(JETTY.y, 2); expect(at.x).toBeGreaterThan(JETTY.x0 + e); expect(at.x).toBeLessThan(JETTY.x1 - e); expect(at.z).toBeLessThan(JETTY.z1 - e); expect(Math.hypot(at.x - seat.position.x, at.z - seat.position.z)).toBeGreaterThan(0.38);
+    }
+    // Not where there is a floor under the feet, and not on a chair.
+    expect(barefoot(sitting(groundSeat(w.physics, V(2, F1, 7.15), SOUTH)!).rest!, false)).toBeNull();
+  });
+  it('leaves them where the feet stood by the bed, in every season', async () => {
+    const w = await makeWorld(); let got: SeatSpec | null = null; const [bed] = resting(w.physics, () => V(-5, F2, 0), () => new THREE.PerspectiveCamera(), (s) => { got = s; }, () => true); bed.interact(); const seat = got as unknown as SeatSpec;
+    expect(barefoot({ ...sitting(seat, 0).rest! }, false)).toBeNull(); const off = barefoot(sitting(seat, 1).rest!, true)!; expect(off.at.y).toBeCloseTo(F2, 1); const [l, r] = seat.place!(V(1, 0, 0)).rests[0].feet.map((f) => outOf(seat, f, V(0, 0, 0))); expect(Math.hypot((l.x + r.x) / 2 - off.at.x, (l.z + r.z) / 2 - off.at.z)).toBeLessThan(0.08);
   });
 });

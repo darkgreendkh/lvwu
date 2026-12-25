@@ -18,7 +18,7 @@ type Free = (at: V3, near: number) => boolean;
 export function seatSpec(s: SeatPlace, f?: PlacedItem): SeatSpec {
   const h = f ? s.position[1] - f.base[1] : s.position[1] - s.stand[1]; const make = (place: (from: V3) => Place, pitch = 0): SeatSpec => ({ id: s.id, position: V(...s.position), yaw: s.yaw, standPosition: V(...s.stand), pitch, place, half: f && f.type !== 'chair' ? [f.size[0] / 2, f.size[2] / 2] : undefined });
   // The cushion at the end of the jetty: legs over the edge.
-  if (!f) return make(() => ({ stand: V(0, -h, 0.10), rests: [moved(onEdge(JETTY.y - WATER_Y, h), V(0, -h, -(JETTY.z1 - s.position[2])))] }));
+  if (!f) return make(() => ({ stand: V(0, -h, 0.10), rests: [moved(onEdge(JETTY.y - WATER_Y, h, 1), V(0, -h, -(JETTY.z1 - s.position[2])))] }));
   if (f.type === 'lounger') return make((from) => { const side = from.x > 0 ? 1 : -1; return { stand: V(side * (f.size[0] / 2 + 0.30), -h, -0.1), rests: [onSide(h, f.size[0] / 2 + 0.05, side, -0.1), onLounger()] }; }, 0.12);
   // Between chair and table there is no room to stand: one comes from the side.
   if (f.type === 'chair') return make((from) => ({ stand: V((from.x > 0 ? 1 : -1) * 0.37, -h, 0.02), rests: [onChair(h)] }));
@@ -27,7 +27,7 @@ export function seatSpec(s: SeatPlace, f?: PlacedItem): SeatSpec {
 
 /** The bed, to lie down on from either side. */
 function bed(f: PlacedItem, sit: (s: SeatSpec) => void, free: Free): Interactable {
-  const top = 0.555; const on = V(f.base[0], f.base[1] + top, f.base[2]); const spec = (side: number): SeatSpec => { const seat = { position: V(f.base[0], f.base[1] + top, f.base[2]), yaw: f.rotY }; return { id: 'bed', ...seat, pitch: 0.25, standPosition: outOf(seat, V(side * 1.24, -top, 0), V(0, 0, 0)), place: () => ({ stand: V(side * 1.2, -top, 0), rests: [onSide(top, 0.9, side, 0), inBed(side * 0.40)] }) }; };
+  const top = 0.555; const on = V(f.base[0], f.base[1] + top, f.base[2]); const spec = (side: number): SeatSpec => { const seat = { position: V(f.base[0], f.base[1] + top, f.base[2]), yaw: f.rotY }; return { id: 'bed', ...seat, pitch: 0.25, standPosition: outOf(seat, V(side * 1.24, -top, 0), V(0, 0, 0)), place: () => ({ stand: V(side * 1.2, -top, 0), rests: ((edge) => [edge, inBed(side * 0.40, edge)])(onSide(top, 0.9, side, 0)) }) }; };
   const object = hitbox([f.size[0], 0.62, f.size[2]], { x: f.base[0], y: f.base[1] + 0.31, z: f.base[2] }, f.rotY); let side = 1;
   return { object, hands: 0, prompt: () => (free(on, 1.1) ? '躺一会儿' : null), interact: () => sit(spec(side)), set from(p: V3) { side = -(p.x - f.base[0]) * Math.cos(f.rotY) > 0 ? -1 : 1; } } as Interactable & { from: V3 };
 }
@@ -71,7 +71,7 @@ export function groundSeat(physics: PhysicsWorld, p: V3, yaw: number): SeatSpec 
   if (edge) {
     // Edges of decks and jetty run along the axes.
     const square = Math.round(edge.yaw / (Math.PI / 2)) * (Math.PI / 2); const d = dir(square); let far = 0; while (far < 1.1 && level(p.x + d.x * far, p.z + d.z * far) >= p.y - 0.24) far += 0.01;
-    if (far < 1.05 && Math.abs(edge.yaw - square) < 0.8) { const at = V(p.x + d.x * far, p.y, p.z + d.z * far); const below = level(at.x + d.x * 0.35, at.z + d.z * 0.35); const deep = p.y - Math.max(below, shoreDistance(at.x + d.x * 0.35, at.z + d.z * 0.35) < 0 ? WATER_Y : -99); const back = at.clone().addScaledVector(d, -0.36); if (clear(p, V(back.x - p.x, 0, back.z - p.z), Math.max(0.01, Math.hypot(back.x - p.x, back.z - p.z)))) return { id: 'edge', position: at, yaw: square, standPosition: back, pitch: -0.1, place: () => ({ stand: V(0, 0, 0.36), rests: [onEdge(deep)] }) }; }
+    if (far < 1.05 && Math.abs(edge.yaw - square) < 0.8) { const at = V(p.x + d.x * far, p.y, p.z + d.z * far); const below = level(at.x + d.x * 0.35, at.z + d.z * 0.35); const deep = p.y - Math.max(below, shoreDistance(at.x + d.x * 0.35, at.z + d.z * 0.35) < 0 ? WATER_Y : -99); const lake = shoreDistance(at.x + d.x * 0.35, at.z + d.z * 0.35) < 0 && below < WATER_Y; const back = at.clone().addScaledVector(d, -0.36); const right = Math.abs(level(back.x - d.z * 0.62, back.z + d.x * 0.62) - p.y) < 0.05 ? 1 : -1; if (clear(p, V(back.x - p.x, 0, back.z - p.z), Math.max(0.01, Math.hypot(back.x - p.x, back.z - p.z)))) return { id: 'edge', position: at, yaw: square, standPosition: back, pitch: -0.1, place: () => ({ stand: V(0, 0, 0.36), rests: [onEdge(deep, 0, lake ? right : undefined)] }) }; }
   }
   // Behind one there has to be room to sit, else one takes it ahead.
   const d = dir(yaw); const flat = (r: number): boolean => Math.abs(level(p.x + d.x * r, p.z + d.z * r) - p.y) < 0.16; const at = p.clone();

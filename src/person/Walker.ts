@@ -20,6 +20,8 @@ export class Walker {
   spy: ((camera: THREE.PerspectiveCamera) => void) | null = null;
   /** The place under the eye, where that is not the walker's own. */
   readonly from = V();
+  /** Toes stir the lake there. */
+  onDip?: (at: THREE.Vector3) => void;
   /** What the hands do. */
   acts: Acts | null = null;
   /** Where the head is turned while one looks at somebody from outside who reads. */
@@ -33,7 +35,7 @@ export class Walker {
 
   constructor(physics: PhysicsWorld, private readonly player: PlayerController, private readonly eyes: THREE.PerspectiveCamera) {
     this.footing = new Footing(physics); this.person = new Person(this.footing); this.follow = new Follow(physics);
-    this.person.onBody = (b) => { if (this.acts) { this.acts.hands.body = b; b.onArms = () => this.acts!.hands.aim(); } b.gait.onStep = (k, weight) => { const { print } = b.gait.feet[k]; this.onStep?.(print.at, print.yaw, k ? 1 : -1, weight); }; };
+    this.person.onBody = (b) => { b.onDip = (at) => this.onDip?.(at); if (this.acts) { this.acts.hands.body = b; b.onArms = () => this.acts!.hands.aim(); } b.gait.onStep = (k, weight) => { const { print } = b.gait.feet[k]; this.onStep?.(print.at, print.yaw, k ? 1 : -1, weight); }; };
   }
 
   /** Whether there is a body in the world right now. */

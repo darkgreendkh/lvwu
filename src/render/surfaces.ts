@@ -235,7 +235,7 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
 }
 
 /** What lights somebody who goes everywhere: the room they come from, the one they are in, how far the light has gone over from one to the other, and the open air. `thin`: 0..1, how much of them is there to be seen. */
-export interface Air { from: { value: THREE.Texture | null }; to: { value: THREE.Texture | null }; gone: { value: number }; out: { value: number }; open: { value: number }; thin: { value: number }; /** 1: before everything else in the picture, as a book is that these hands hold (src/world/Book.ts). */ near: { value: number } }
+export interface Air { from: { value: THREE.Texture | null }; to: { value: THREE.Texture | null }; gone: { value: number }; out: { value: number }; open: { value: number }; thin: { value: number }; /** 1: before everything else in the picture, as a book is that these hands hold (src/world/Book.ts). */ near: { value: number }; /** How soaked they are, and how much snow lies on them. */ wet?: { value: number }; snowed?: { value: number } }
 
 /** Light for whoever walks about: from the pictures of the rooms and from the sky, never baked. The material needs some reflection picture of its own, which is not looked at. */
 export function wanders(m: THREE.MeshStandardMaterial, air: Air): void {

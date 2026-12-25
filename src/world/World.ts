@@ -475,6 +475,8 @@ export class World {
     return { ...voices, dawn: this.current?.spec.fog.low ?? false, rain: WEATHER.rain.value, snow: WEATHER.snow.value, fire: this.fire.burning ? 1 : 0, cloth: underCloth(this.feet) ? 1 : 0 };
   }
   /** Whether snow lies at a spot: winter, and nothing overhead. */
+  /** What comes down on somebody there. */
+  fallsOn(p: THREE.Vector3Like): 'rain' | 'snow' | null { const fall = this.current?.spec.fall ?? null; return fall && isOpen(WEATHER.shelterMap.value, p) && !underCloth(p) ? fall : null; }
   snowAt(p: THREE.Vector3Like): boolean { return WEATHER.snow.value > 0 && isOpen(WEATHER.shelterMap.value, p) && !(AWNING.state.value.w > 0.6 && overBoards(p)); }
 
   /** How deep fresh snow lies at a spot of the ground or of the boards, metres. */

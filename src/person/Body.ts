@@ -149,6 +149,12 @@ export class Body {
   /** Takes one arm, the fingers too, from another pose. */
   private arm(from: Pose, k: 0 | 1, share: number, fingers = false): void { const { pose } = this; const o = k ? 11 : 7; for (let i = o; i < o + 4; i++) pose.turn[i].slerp(from.turn[i], share); if (fingers) for (let i = k * HAND; i < (k + 1) * HAND; i++) pose.hands[i] = lerp(pose.hands[i], from.hands[i], share); }
 
+  /** Winter boots are on: they stay out of the lake. */
+  boots = false;
+  /** Toes dangling in the lake have stirred it. */
+  onDip?: (at: THREE.Vector3) => void;
+  /** The tip of a foot. */
+  toe(k: 0 | 1, out: THREE.Vector3): THREE.Vector3 { const f = this.gait.feet[k]; return out.copy(this.build.toe).applyQuaternion(f.turn).add(f.ankle); }
   /** 0 on one's feet .. 1 on a seat; 0 upright .. 1 on the back. */
   rested = 0; private lie = 0;
 
@@ -158,10 +164,17 @@ export class Body {
     for (const k of [0, 1] as const) {
       const f = gait.feet[k]; const { seat, from, to, u } = rest; const w = from ? smoothstep(u, 0, 0.9) : smoothstep(u, 0.30, 0.95); const m = k ? -1 : 1;
       if (from) { outOf(seat, from.feet[k], a0); f.yaw = seat.yaw + from.yaw + m * from.out; f.pitch = from.pitch; } else a0.copy(f.ankle);
-      outOf(seat, to.feet[k], a1); const far = a0.distanceTo(a1); a0.lerp(a1, w); a0.y += Math.sin(Math.PI * w) * Math.min(0.22, far * 0.24); f.ankle.copy(a0); f.yaw += wrap(seat.yaw + to.yaw + m * to.out - f.yaw) * w; f.pitch = lerp(f.pitch, to.pitch, w) - 0.25 * Math.sin(Math.PI * w) * Math.min(1, far * 3) * (1 - this.lie);
+      outOf(seat, to.feet[k], a1); const dip = to.dips && !this.boots; const low = to.dips ? (this.boots ? -9 : -40) * RAD : to.pitch; if (dip) this.dangle(k, seat.yaw + to.yaw, a1, w); else if (to.dips) a1.y += 0.02; const far = a0.distanceTo(a1); a0.lerp(a1, w); a0.y += Math.sin(Math.PI * w) * Math.min(0.22, far * 0.24); f.ankle.copy(a0); f.yaw += wrap(seat.yaw + to.yaw + m * to.out - f.yaw) * w; f.pitch = lerp(f.pitch, low, w) - 0.25 * Math.sin(Math.PI * w) * Math.min(1, far * 3) * (1 - this.lie);
       f.rise *= 1 - w; f.tip *= 1 - w; f.toes = lerp(f.toes, to.pitch < -0.1 ? 0.12 : 0, w); f.turn.setFromAxisAngle(Y, f.yaw).multiply(q0.setFromAxisAngle(X, f.pitch));
     }
   }
+
+  /** Feet over water swing slowly, one after the other. */
+  private dangle(k: 0 | 1, yaw: number, at: THREE.Vector3, w: number): void {
+    const p = this.idle * 1.3 + k * 2.6; const s = Math.sin(p); at.x -= Math.sin(yaw) * 0.045 * s; at.z -= Math.cos(yaw) * 0.045 * s; at.y -= 0.012 * (1 - s * s);
+    const turn = Math.floor(p / (2 * Math.PI)); if (turn !== this.dangled[k]) { this.dangled[k] = turn; if (w > 0.98) this.onDip?.(this.toe(k, a2)); }
+  }
+  private readonly dangled = [0, 0];
 
   /** Mixes the pose from what people do standing, walking, running, squatting, jumping. */
   private compose(dt: number, d: Doing): void {

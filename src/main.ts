@@ -63,7 +63,7 @@ async function start(): Promise<void> {
   const player = new PlayerController(eyes);
   const walker = new Walker(physics, player, eyes);
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting, feet: () => player.position, eyes: () => eyes });
-  const acts = new Acts(physics, player, eyes); walker.acts = acts;
+  const acts = new Acts(physics, player, eyes); walker.acts = acts; walker.onDip = (at) => { if (!world.iceAt(at.x, at.z)) world.strike(at.x, at.z, 0.13); };
   player.stairs = () => walker.footing.tread(player.position.x, player.position.z, player.position.y) !== null;
   walker.footing.snow = (x, y, z) => world.snowLies(x, y, z);
   world.scene.add(walker.person.group); world.company.push(walker.person.group);
@@ -119,7 +119,7 @@ async function start(): Promise<void> {
       await new Promise((r) => setTimeout(r, 30));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       getting = true;
-      acts.reset(); world.enter(next, renderer);
+      acts.reset(); walker.person.weather.reset(); world.enter(next, renderer);
       await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
@@ -294,7 +294,7 @@ async function start(): Promise<void> {
       const look = input.consumeMouseDelta();
       player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading && !walker.follow.on ? { dx: 0, dy: 0 } : look, active);
       if (reading && !apart) reading.tip(look.dx, look.dy);
-      walker.occupied = photo.on || !!reading; walker.update(dt, camera, (room) => world.roomLight(room));
+      walker.occupied = photo.on || !!reading; walker.person.weather.update(dt, world.fallsOn(player.position)); walker.update(dt, camera, (room) => world.roomLight(room));
       const home = world.household; if (home) { home.outside = walker.follow.share; walker.person.air.near.value = home.foremost ? 1 : 0; if (home.kettle.mug.held !== drinks) { drinks = home.kettle.mug.held; hud.setHint(doing()); } }
       if (acts.pebbles && acts.pebbles.held !== carries) { carries = acts.pebbles.held; hud.setHint(doing()); }
       world.update(dt, player.position, camera, walker.from, eyes);

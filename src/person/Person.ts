@@ -8,6 +8,8 @@ import { Body, type Doing } from './Body';
 import { Clips } from './Clips';
 import { Shade } from './Shade';
 import type { Ground } from './Gait';
+import { barefoot } from '../player/Posture';
+import { Weathered } from './Weathered';
 import { HEAD_LAYER, wearOf, type Wear, type Who } from './people';
 import { Build, JOINTS, joint, type Figure } from './rig';
 
@@ -55,7 +57,9 @@ class Bones extends THREE.Skeleton {
 }
 
 /** Everything that comes with one person in one set of clothes. */
-interface Dressed { who: Who; wear: Wear; meshes: THREE.SkinnedMesh[]; materials: THREE.Material[]; pictures: Set<string> }
+interface Dressed { who: Who; wear: Wear; meshes: THREE.SkinnedMesh[]; materials: THREE.Material[]; pictures: Set<string>; /** The shoes by themselves, side by side. */ pair: THREE.Group }
+/** What comes off with the shoes; of that, what stands about then. */
+const SHOD = new Set(['shoes', 'canvas', 'socks']); const SHOES = new Set(['shoes', 'canvas']);
 
 const HEADS = new Set(JOINTS.map((n, i) => (/^(head|neck|neck2|eye[LR]|lid[LR]|tail\d)$/.test(n) ? i : -1)).filter((i) => i >= 0));
 
@@ -80,7 +84,8 @@ function shod(g: THREE.BufferGeometry, low: (i: number) => boolean): void { cons
 export class Person {
   readonly group = new THREE.Group();
   body: Body | null = null;
-  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 }, near: { value: 0 } };
+  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 }, near: { value: 0 }, wet: { value: 0 }, snowed: { value: 0 } };
+  readonly weather = new Weathered();
   readonly shade = new Shade();
   readonly skeleton = new Bones();
   private dressed: Dressed | null = null; private clips: Promise<Clips> | null = null; private order = 0;
@@ -117,7 +122,7 @@ export class Person {
     if (m.normalMap) m.normalScale.set(bump, -bump); if (part === 'hair') m.alphaToCoverage = true;
     // Cloth is seen from within too: up a sleeve, down a collar, into a shoe.
     if (!['skin', 'arms', 'feet', 'eyes'].includes(part)) m.side = THREE.DoubleSide;
-    wanders(m, this.air); if (part === 'hair') strands(m); if (part === 'skin' || part === 'arms' || part === 'feet') flesh(m);
+    wanders(m, this.air); weathers(m, this.air, part); if (part === 'hair') strands(m); if (part === 'skin' || part === 'arms' || part === 'feet') flesh(m);
     return m;
   }
 
@@ -126,7 +131,7 @@ export class Person {
     const wear = wearOf(season); if (this.dressed?.who === who && this.dressed.wear === wear) { this.order++; return () => {}; }
     const mine = ++this.order; const used = new Set<string>(); this.clips ??= Clips.load(`${DIR}motions.bin`).catch((e: unknown) => { this.clips = null; throw e; });
     const [clips, body, clothes] = await Promise.all([this.clips, loadModel(`${DIR}${who}.glbz`), loadModel(`${DIR}${who}-${wear}.glbz`)]);
-    const parts: THREE.Mesh[] = []; for (const g of [body, clothes]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name !== 'feet' && (m.name !== 'arms' || wear === 'warm')) parts.push(m); });
+    const parts: THREE.Mesh[] = []; for (const g of [body, clothes]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.name !== 'arms' || wear === 'warm')) parts.push(m); });
     const materials = await Promise.all(parts.map((p) => this.material(p.name, who, wear, stage, used))); const meshes: THREE.SkinnedMesh[] = []; const box = new THREE.Group();
     parts.forEach((p, i) => {
       const g = p.geometry; for (const [from, to] of [['_joints', 'skinIndex'], ['_weights', 'skinWeight']]) { g.setAttribute(to, g.getAttribute(from)); g.deleteAttribute(from); }
@@ -135,13 +140,14 @@ export class Person {
       if (p.name === 'skin') shod(g, (v) => at.getY(v) < 0.5); const whole = p.name === 'hair' || p.name === 'eyes'; const test = p.name === 'skin' ? (v: number) => HEADS.has(main(v)) : p.name === 'scarf' ? (v: number) => at.getY(v) > 1.33 : () => whole;
       parted(g, test).forEach((piece, k) => { if (!piece) return; const m = new THREE.SkinnedMesh(piece, materials[i]); m.name = p.name; m.bindMode = THREE.DetachedBindMode; m.bind(this.skeleton, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; if (k === 0) m.layers.set(HEAD_LAYER); if (p.name === 'hair') m.renderOrder = 1; meshes.push(m); box.add(m); });
     });
+    const pair = new THREE.Group(); for (const [i, p] of parts.entries()) if (SHOES.has(p.name)) { const g = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(p.geometry.attributes)) if (!n.startsWith('skin')) g.setAttribute(n, a); g.setIndex(p.geometry.index); const own = await this.material(p.name, who, wear, stage, used); materials.push(own); const m = new THREE.Mesh(g, own); m.name = parts[i].name; m.receiveShadow = true; pair.add(m); } pair.visible = false; box.add(pair);
     box.updateMatrixWorld(true); this.skeleton.computeBoneTexture(); this.air.from.value ??= stage.blank; this.air.to.value ??= stage.blank;
     for (const p of await Promise.all([...used].map((k) => this.pictures.get(k)!))) stage.renderer.initTexture(p);
     await compileAll(stage.renderer, box, stage.camera, stage.scene); await compileAll(stage.renderer, this.shade.mesh, stage.camera, stage.scene);
-    const drop = (d: Dressed): void => { for (const m of d.meshes) { m.removeFromParent(); m.geometry.dispose(); } for (const m of d.materials) m.dispose(); }; const next: Dressed = { who, wear, meshes, materials, pictures: used };
+    const drop = (d: Dressed): void => { d.pair.removeFromParent(); for (const m of d.pair.children) (m as THREE.Mesh).geometry.dispose(); for (const m of d.meshes) { m.removeFromParent(); m.geometry.dispose(); } for (const m of d.materials) m.dispose(); }; const next: Dressed = { who, wear, meshes, materials, pictures: used, pair };
     if (mine !== this.order) { drop(next); return null; }
     return () => {
-      const was = this.dressed; this.dressed = next; if (was) drop(was); if (was?.who !== who) { this.body = new Body(new Build(who), clips, this.ground); this.skeleton.figure = this.body.figure; this.onBody?.(this.body); } this.body!.scarf = wear === 'cold'; this.group.add(...meshes); this.onDress?.(meshes);
+      const was = this.dressed; this.dressed = next; if (was) drop(was); if (was?.who !== who) { this.body = new Body(new Build(who), clips, this.ground); this.skeleton.figure = this.body.figure; this.onBody?.(this.body); } this.body!.scarf = this.body!.boots = wear === 'cold'; this.group.add(...meshes, pair); this.onDress?.(meshes.filter((m) => m.name !== 'feet'));
       for (const [k, t] of this.pictures) if (!used.has(k)) { this.pictures.delete(k); void t.then((p) => p.dispose()); }
     };
   }
@@ -153,7 +159,8 @@ export class Person {
   /** Moves them on. `light`: the picture of a room; `seen`: how much of them shows, 0..1. */
   update(dt: number, d: Doing, light: (room: RoomId) => THREE.Texture | null, seen: number): void {
     const { body, group, air } = this; if (!body) return;
-    body.update(dt, d); body.figure.finish(d.at); group.position.copy(d.at); group.visible = seen > 0.02; air.thin.value = seen; this.shade.follow(body, d.at, seen);
+    body.update(dt, d); body.figure.finish(d.at); group.position.copy(d.at); group.visible = seen > 0.02; const off = d.rest ? barefoot(d.rest, body.boots) : null; for (const m of this.dressed!.meshes) if (SHOD.has(m.name)) m.visible = !off; else if (m.name === 'feet') m.visible = off !== null; const { pair } = this.dressed!; pair.visible = off !== null; if (off) { pair.position.copy(off.at).sub(d.at); pair.rotation.y = off.yaw; }
+    air.wet!.value = this.weather.wet; air.snowed!.value = this.weather.snow; air.thin.value = seen; this.shade.follow(body, d.at, seen);
     const at = body.root; const { out, open } = airAt(at); air.out.value = out; air.open.value = open; const here = roomAt(at.x, at.y, at.z);
     // Between rooms the light goes over little by little; one that has a new picture taken gets it at once.
     if (here !== this.room && out < 0.99 && air.gone.value >= 1) { air.from.value = light(this.room) ?? air.from.value; this.room = here; air.gone.value = 0; } else if (out >= 0.99) { this.room = here; air.gone.value = 1; }
@@ -166,6 +173,33 @@ function strands(m: THREE.MeshStandardMaterial): void {
   const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
   m.onBeforeCompile = (s, r) => { onBeforeCompile.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', 'diffuseColor.a = min(1.0, diffuseColor.a * 1.4); if (diffuseColor.a < 0.12) discard;'); };
   m.customProgramCacheKey = () => `${key}-strands`;
+}
+
+/** How dark each part gets when it is soaked, how smooth, and how readily snow stays on it. */
+const TAKES: Record<string, readonly [dark: number, gloss: number, holds: number]> = { hair: [0.50, 0.16, 1], top: [0.62, 0.10, 1], rib: [0.62, 0.10, 0.8], scarf: [0.60, 0.10, 1], trousers: [0.58, 0.12, 0.25], canvas: [0.55, 0.12, 0], socks: [0.5, 0.1, 0], shoes: [0.15, 0.3, 0], skin: [0.04, 0.24, 0], arms: [0.04, 0.24, 0], feet: [0.04, 0.24, 0] };
+/** Rain darkens cloth and hair from the shoulders down; snow lies thinly on what faces up. */
+function weathers(m: THREE.MeshStandardMaterial, air: Air, part: string): void {
+  const takes = TAKES[part]; if (!takes) return; const [dark, gloss, holds] = takes.map((v) => v.toFixed(3)); const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
+  m.onBeforeCompile = (s, r) => {
+    onBeforeCompile.call(m, s, r); Object.assign(s.uniforms, { rainedOn: air.wet, snowedOn: air.snowed });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWorn; uniform float rainedOn; uniform float snowedOn;
+      float specks(vec3 p) { vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f); float s = 0.0; for (int n = 0; n < 8; n++) { vec3 o = vec3(n & 1, (n >> 1) & 1, (n >> 2) & 1); vec3 w = mix(1.0 - f, f, o); s += w.x * w.y * w.z * fract(sin(dot(i + o, vec3(12.99, 78.23, 37.72))) * 43758.55); } return s; }`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_SHEEN\nmaterial.sheenColor *= 1.0 - 0.85 * max(rainedOn, snowedOn * 0.3);\n#endif')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (rainedOn > 0.0) {
+        // Shoulders first, the rest later, never quite evenly.
+        float soaks = smoothstep(0.0, 0.35, rainedOn * 1.35 - (1.0 - smoothstep(0.55, 1.45, vWorn.y)) * 0.55 + 0.25 * (specks(vWorn * 14.0) - 0.5) * (1.0 - rainedOn));
+        diffuseColor.rgb *= 1.0 - ${dark} * soaks; roughnessFactor = max(0.12, roughnessFactor - ${gloss} * soaks);
+      }${takes[2] ? `
+      if (snowedOn > 0.0) {
+        vec3 upright = transformNormalByInverseViewMatrix(nonPerturbedNormal, viewMatrix); float lies = smoothstep(0.42, 0.95, upright.y) * ${holds} * snowedOn;
+        float grain = specks(vWorn * 260.0) * 0.45 + specks(vWorn * 70.0) * 0.55; float white = smoothstep(1.02 - lies, 1.30 - lies * 0.9, grain + 0.22) * 0.92;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.88, 0.91), white); roughnessFactor = mix(roughnessFactor, 0.9, white);
+      }` : ''}`);
+  };
+  m.customProgramCacheKey = () => `${key}-weathers-${part}`;
 }
 
 /** Light goes a little way into skin and comes out redder round the edge of a shadow. */

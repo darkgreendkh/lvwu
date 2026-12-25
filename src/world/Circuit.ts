@@ -13,6 +13,7 @@ export const LAMP_TUNING: Record<string, { power: number; shine: number; eyes: n
   bedroom: { power: 2.6, shine: 0.4, eyes: 0.15 }, study: { power: 2.6, shine: 0.5, eyes: 0.12 },
   'floor-lamp': { power: 3, shine: 1, eyes: 0.03 }, 'dining-pendant': { power: 3, shine: 1, eyes: 0.03 }, 'bed-lamp': { power: 2.6, shine: 0.4, eyes: 0.04 }, 'desk-lamp': { power: 2.6, shine: 0.6, eyes: 0.03 },
   porch: { power: 3, shine: 0.8, eyes: 0 }, garden: { power: 3, shine: 0.8, eyes: 0 }, roof: { power: 3, shine: 1, eyes: 0 },
+  glasshouse: { power: 3, shine: 0.8, eyes: 0 },
 };
 
 /** Lamp light burns out near the lamp: how firmly it is eased off, more where eyes open wide. Hall and landing share the stairwell's walls, so they share this too. */
@@ -31,6 +32,8 @@ export const ON_DOORS: Partial<Record<RoomId, { value: THREE.Vector4 }>> = {
 
 /** More circuits than one picture holds light the hall. The second picture has, in this order: the open fridge (src/world/Fridge.ts), the corridor's lamps shining down the stairwell, the floor lamp, the lamp over the table. */
 export const SPILL = levels();
+/** Both pictures are full, so what the lamp in the glasshouse sends into the hall sits beside the hearth's glow. */
+export const GLASS_LAMP = { value: 0 };
 
 /** Lamps that stand or hang as furniture, by the item's id. Where their light sits: in the second picture of the hall, or in a channel their room has free. */
 const STANDING: { id: string; name: string; room: RoomId; channel: number; spills?: boolean }[] = [
@@ -39,7 +42,7 @@ const STANDING: { id: string; name: string; room: RoomId; channel: number; spill
 ];
 
 /** What burns when one arrives at night for the first time. */
-export const NIGHT_ON: readonly string[] = ['living', 'stairs', 'corridor', 'bath', 'vanity', 'floor-lamp', 'dining-pendant', 'bed-lamp', 'desk-lamp', 'porch', 'garden', 'roof'];
+export const NIGHT_ON: readonly string[] = ['living', 'stairs', 'corridor', 'bath', 'vanity', 'floor-lamp', 'dining-pendant', 'bed-lamp', 'desk-lamp', 'porch', 'garden', 'roof', 'glasshouse'];
 
 /** `spills`: its light sits in SPILL rather than in LAMPLIGHT. Without a channel it lights no room. */
 export interface CircuitSpec { id: string; name: string; rooms: string[]; on: boolean; channel?: number; spills?: boolean }
@@ -81,6 +84,7 @@ export class Circuit {
     const { power, shine } = LAMP_TUNING[this.id]; const { channel, spills } = this.spec;
     if (channel !== undefined) for (const r of this.rooms) (spills ? SPILL : LAMPLIGHT[r]).value.setComponent(channel, this.level * power);
     if (this.id === 'corridor') SPILL.value.y = this.level * power;
+    if (this.id === 'glasshouse') GLASS_LAMP.value = this.level * power;
     for (const g of this.glowing) g.material.emissiveIntensity = this.level * shine;
   }
 }

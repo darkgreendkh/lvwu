@@ -14,6 +14,7 @@ const SPOTS: { at: [number, number, number]; from: Record<string, number> }[] = 
   { at: [-2.6, 1.7, SOUTH], from: { living: 0.24, 'floor-lamp': 0.08, fire: 0.08 } }, { at: [3.6, 1.7, SOUTH], from: { 'dining-pendant': 0.22, living: 0.08, kitchen: 0.08 } },
   { at: [0.6, 4.7, SOUTH], from: { study: 0.2, bedroom: 0.14, 'desk-lamp': 0.08, 'bed-lamp': 0.04 } }, { at: [-1.1, 1.75, OUTER.z0 - 0.5], from: { porch: 1.2 } },
   { at: [-5.5, 2.1, SOUTH], from: { garden: 1.3 } }, { at: [7, 2.1, SOUTH], from: { garden: 1.3 } }, { at: [0.4, 8.35, -1.9], from: { roof: 1.3 } }, { at: [1.9, 0.3, 11.2], from: { garden: 0.5 } },
+  { at: [-8.35, 2.5, 2.45], from: { glasshouse: 1.3, living: 0.1, fire: 0.06 } },
 ];
 export const SPOT_COUNT = SPOTS.length;
 /** xyz: where, w: how strongly it burns right now; 0 by day, when none of it shows. */

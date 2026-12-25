@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import house from '../../layout/house.json';
-import { inGlasshouse } from '../layout/glasshouse';
+import { GLASSHOUSE, inGlasshouse } from '../layout/glasshouse';
 import { HUT, INNER, OUTER, type Rect } from '../layout/house';
 
 export type RoomId = 'hall' | 'bed' | 'bath' | 'study' | 'landing';
@@ -59,7 +59,7 @@ export function facingShade(p: THREE.Vector3, south: number): number {
   const north = OUTER.z0 - p.z;
   if (p.y > 2 || north < -1) return 0;
   const { smoothstep } = THREE.MathUtils;
-  return (1 - smoothstep(north, 3, 7)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 2)) * smoothstep(south, -0.1, 0.7);
+  return (1 - 0.45 * smoothstep(north, 3, 8) - 0.55 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * smoothstep(south, -0.1, 0.7);
 }
 
 /** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */
@@ -86,6 +86,19 @@ export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean
 
 /** 0..1: how far one has walked out of the light of the house's lamps. */
 export const awayFromHouse = (p: THREE.Vector3): number => THREE.MathUtils.smoothstep(-depthIn(OUTER, p.x, p.z), 9, 26);
+
+/** What windows can throw back: the rooms, and at night the glasshouse to whoever stands in it. */
+export type Mirrored = RoomId | 'glasshouse';
+const middle = (r: { min: THREE.Vector3; max: THREE.Vector3 }): THREE.Vector3 => r.min.clone().add(r.max).multiplyScalar(0.5);
+/** Each one's walls, and where its picture is taken: the glasshouse's from low down, or the lamp overhead would fill it. */
+export const MIRRORED = {
+  ...Object.fromEntries(Object.entries(ROOMS).map(([id, r]) => [id, { min: r.min, max: r.max, from: middle(r) }])),
+  glasshouse: { from: new THREE.Vector3((GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, 0.95, GLASSHOUSE.mid), min: new THREE.Vector3(GLASSHOUSE.x0, GLASSHOUSE.floor, GLASSHOUSE.z0), max: new THREE.Vector3(GLASSHOUSE.x1, (GLASSHOUSE.eave + GLASSHOUSE.ridge) / 2, GLASSHOUSE.z1) },
+} as Record<Mirrored, { min: THREE.Vector3; max: THREE.Vector3; from: THREE.Vector3 }>;
+/** Which of these the panes show to someone at `p`; null: the sky. */
+export function mirrored(p: THREE.Vector3, night: boolean): Mirrored | null {
+  return insideness(p) > 0.5 ? roomAt(p.x, p.y, p.z) : night && inGlasshouse(p) ? 'glasshouse' : null;
+}
 
 /** From this far outside, furniture behind the windows needs no shadows of its own. All of the glasshouse is near. */
 export function farFromHouse(p: THREE.Vector3): boolean {

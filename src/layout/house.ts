@@ -29,11 +29,11 @@ export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; 
 /** Lamps that go on and off together. `channel`: where their light sits in the baked picture of each of `rooms`. */
 export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
 export const LIGHTS = data.lights as unknown as LightGroup[];
-/** A lamp out of doors (blender/lanterns.py): on a wall or a table, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
-export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
+/** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the glasshouse's ridge, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
+export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
   | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
   | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
-export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }
+export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof' | 'glasshouse'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }
 /** They have a model of their own, so the house and the light baked for it stay as they are. */
 export const OUTDOOR_LIGHTS = data.outdoorLights as unknown as OutdoorGroup[];
 

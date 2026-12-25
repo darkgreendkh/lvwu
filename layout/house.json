@@ -212,6 +212,9 @@
         { "type": "arm", "level": "f2", "at": [6.3, 0.72], "y": 2.56, "face": [0, 1] } ],
       "switches": [{ "level": "f2", "at": [1.14, 0.72], "y": 1.15, "face": [0, 1] }] }
   ],
+  "creeper": { "seed": 138, "top": 6.45,
+    "roots": { "west": [[-4.7, 9, 4], [-3.9, 8.5, -6], [-2.7, 8, -14], [-1.4, 8, -18]], "south": [[-5.9, 7, 3], [-5.8, 7, -12]], "north": [[-5.6, 8, -8], [-4.4, 8, 5], [-2.6, 7.5, -6], [0.5, 6.5, 9]] },
+    "hang": { "south": [[-5.9, -1.2, 24], [4.3, 7.3, 15]], "west": [[-3.4, 3.9, 18]] } },
   "outdoorLights": [
     { "id": "porch", "name": "门廊灯", "rooms": [], "channel": 9, "on": false,
       "fixtures": [
@@ -236,6 +239,9 @@
         { "type": "string", "from": [-2.42, 8.62, -1.75], "to": [4.1, 8.62, 0.55], "sag": 0.32, "bulbs": 10 },
         { "type": "string", "from": [4.1, 8.62, 0.68], "to": [0.9, 8.69, 3.6], "sag": 0.24, "bulbs": 6 },
         { "type": "candle", "level": "f3", "at": [-4.0, -3.1], "y": 1.9 } ],
-      "switches": [{ "level": "f3", "at": [5.81, 0.62], "y": 1.15, "face": [0, 1] }] }
+      "switches": [{ "level": "f3", "at": [5.81, 0.62], "y": 1.15, "face": [0, 1] }] },
+    { "id": "glasshouse", "name": "花房灯", "rooms": [], "channel": 12, "on": false,
+      "fixtures": [{ "type": "pendant", "level": "f1", "at": [-8.35, 2.45], "y": 2.3 }],
+      "switches": [{ "level": "f1", "at": [-5.75, 1.42], "y": 1.15, "face": [1, 0] }] }
   ]
 }

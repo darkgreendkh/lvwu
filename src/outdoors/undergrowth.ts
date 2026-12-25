@@ -15,7 +15,7 @@ const FADE = 5;
 const CASTS = 28;
 
 /** What is not there to see: under the snow in winter, over by autumn but for the last scabious. */
-const GONE: Partial<Record<SceneSpec['plants'], readonly string[]>> = { winter: ['fern', 'flower-0', 'flower-1', 'flower-2'], autumn: ['flower-0', 'flower-1'] };
+export const GONE: Partial<Record<SceneSpec['plants'], readonly string[]>> = { winter: ['fern', 'flower-0', 'flower-1', 'flower-2'], autumn: ['flower-0', 'flower-1'] };
 
 interface Batch { kind: string; spots: PlantSpot[]; places: Float32Array; near: { t: PlantSpot; i: number; d: number }[]; reach: number; meshes: THREE.InstancedMesh[]; casters: THREE.InstancedMesh[] }
 

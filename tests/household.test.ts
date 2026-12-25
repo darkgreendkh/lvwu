@@ -69,7 +69,7 @@ it('both books have an even spread of written pages', () => {
 
 it('pictures get a name one can sort by, fit for a file', () => {
   const name = pictureName('秋天的黄昏', new Date(2026, 0, 5, 7, 3, 9));
-  expect(name).toBe('湖边木屋 秋天的黄昏 2026-01-05 07.03.09.png');
+  expect(name).toBe('綠屋 秋天的黄昏 2026-01-05 07.03.09.png');
   expect(name).not.toMatch(/[\\/:*?"<>|]/);
 });
 

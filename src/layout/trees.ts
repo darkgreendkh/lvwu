@@ -2,7 +2,8 @@ import { GROUNDS, houseDistance, pathDistance, rectDistance, shoreDistance } fro
 
 const [PX, PZ] = GROUNDS.play.center;
 
-function random(seed: number): () => number {
+/** Numbers in 0..1, the same row for the same seed. */
+export function random(seed: number): () => number {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

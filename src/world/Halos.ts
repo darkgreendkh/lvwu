@@ -7,7 +7,7 @@ import { WEATHER } from '../weather/state';
 
 /** How strongly each kind of lamp blooms, and how wide, metres. */
 const BLOOM: Record<string, [strength: number, radius: number]> = {
-  lantern: [1, 0.55], downlight: [0.5, 0.35], candle: [0.35, 0.22], post: [0.6, 0.4], string: [0.45, 0.24],
+  lantern: [1, 0.55], downlight: [0.5, 0.35], candle: [0.35, 0.22], post: [0.6, 0.4], string: [0.45, 0.24], pendant: [0.45, 0.4],
   drum: [0.45, 0.6], dome: [0.5, 0.3], opal: [0.75, 0.42], disc: [0.4, 0.3], sconce: [0.6, 0.32], arm: [0.25, 0.2], bulb: [0.4, 0.2],
   'floor-lamp': [0.45, 0.5], 'dining-pendant': [0.4, 0.26], 'bed-lamp': [0.45, 0.34], 'desk-lamp': [0.3, 0.26], fire: [0.7, 1.0],
 };

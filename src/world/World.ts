@@ -3,6 +3,7 @@ import type { Airs } from '../audio/soundscape';
 import { EXPOSURE } from '../config';
 import type { Interactable } from '../interact/Interactable';
 import { groundSolids, jettySeat } from '../layout/grounds';
+import { GLASSHOUSE, inGlasshouse } from '../layout/glasshouse';
 import { expandHouse } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import type { SeatPlace } from '../layout/types';
@@ -31,6 +32,7 @@ import { KEEP, SCENES, lamplit, type SceneSpec } from '../scenes';
 import { QUALITY, type Quality } from '../settings';
 import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
+import { GlassRoof } from '../weather/GlassRoof';
 import { Rain } from '../weather/Rain';
 import { isOpen, mapShelter } from '../weather/shelter';
 import { AWNING, overBoards, underCloth } from '../weather/awning';
@@ -38,9 +40,10 @@ import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { Halos } from './Halos';
 import { Household } from './Household';
+import { Creeper } from './Creeper';
 import { GlowMixer, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
-import { ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, roomAt, storeysInSight, type RoomId } from './rooms';
+import { MIRRORED, ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, mirrored, roomAt, storeysInSight, type Mirrored, type RoomId } from './rooms';
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
 const OUT_THERE = 1.6;
@@ -72,6 +75,9 @@ export class World {
   private glass: THREE.MeshStandardMaterial[] = [];
   private outdoors: Outdoors | null = null;
   private reflections: Reflections | null = null;
+  /** Whether the glasshouse looks different from its picture in the panes, and how high its lamp burned in it. */
+  private pictureStale = true;
+  private lampPictured = 0;
   private assets: Assets | null = null;
   private current: SceneAssets | null = null;
   /** Sunlight arriving, for the lake. */
@@ -82,6 +88,7 @@ export class World {
   private readonly rain = new Rain();
   private readonly flakes = new Flakes();
   private readonly panes = new Panes();
+  private readonly roofWater = new GlassRoof();
   private readonly halos = new Halos();
   /** Hide the rooms until there is something in them. */
   private blinds: Blinds | null = null;
@@ -92,6 +99,7 @@ export class World {
   /** How far the curtains were drawn when their rooms were last dimmed. */
   private dimmed = '';
   private mixer: GlowMixer | null = null;
+  private creeper: Creeper | null = null;
   /** The hearth's glow as last painted on the world outside. */
   private fireShown = -1;
   private storeys: Record<'ground' | 'first' | 'roof', THREE.Object3D[]> = { ground: [], first: [], roof: [] };
@@ -187,10 +195,14 @@ export class World {
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,
       () => [models.room, models.suite, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
     this.surroundings.add(this.outdoors.group);
+    this.creeper = new Creeper(assets.surfaces);
+    this.scene.add(this.creeper.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
     // Windows reach this far into their frames (FRAME in src/layout/house.ts).
-    this.panes.cover(models.glass, clear, 0.056);
-    for (const d of this.doors) if (d.id === 'slider') this.panes.cover(d.object, clear);
+    const middle = [(GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, GLASSHOUSE.mid] as const;
+    for (const o of models.glass.children) this.panes.cover(o, clear, 0.056, o.name.startsWith('glasshouse') ? middle : undefined);
+    this.scene.add(this.roofWater.mesh);
+    for (const d of this.doors) if (d.id === 'slider' || d.id === 'glasshouse-west') this.panes.cover(d.object, clear, 0, d.id === 'slider' ? undefined : middle);
     this.scene.add(this.fire.flames, this.fire.back, this.fire.object, this.rain.group, this.flakes.group, this.halos.mesh);
     this.interactables.push(this.fire);
     this.scene.updateMatrixWorld(true);
@@ -318,7 +330,7 @@ export class World {
   }
 
   /** Rain, snowflakes and wet panes: left out of mirrors and of the rooms' reflections. */
-  private falling(): THREE.Object3D[] { return [this.rain.group, this.flakes.group, ...(this.blinds ? [this.blinds.mesh] : []), ...(this.outdoors ? [this.outdoors.litter.falling, this.outdoors.fireflies] : []), ...this.panes.meshes, ...(this.household?.passing ?? [])]; }
+  private falling(): THREE.Object3D[] { return [this.rain.group, this.flakes.group, ...(this.blinds ? [this.blinds.mesh] : []), ...(this.outdoors ? [this.outdoors.litter.falling, this.outdoors.fireflies] : []), ...this.panes.meshes, this.roofWater.mesh, ...(this.household?.passing ?? [])]; }
 
   private aimSun(sun: SceneSpec['sun']): void {
     const az = THREE.MathUtils.degToRad(sun.azimuthDeg);
@@ -347,10 +359,10 @@ export class World {
     // Out of doors at night, moonlight and lamps are added up beforehand (src/render/glow.ts).
     if (!glow) mixer.release();
     for (const [g, materials] of Object.entries(assets.lit) as [Group, THREE.MeshStandardMaterial[]][]) {
-      const map = glow && (g === 'outside' || g === 'terrace') ? mixer.target(g, next.light[g]) : next.light[g];
+      const map = glow && (g === 'outside' || g === 'terrace' || g === 'glasshouse') ? mixer.target(g, next.light[g]) : next.light[g];
       for (const m of materials) { m.lightMap = map; m.lightMapIntensity = night ? Math.PI / KEEP : Math.PI; }
     }
-    this.dimmed = '';
+    this.dimmed = ''; this.pictureStale = true;
     this.household?.enter(spec, this.sunlight, this.reflections);
     this.dim();
     outdoors.uniforms.groundLight.value = glow ? mixer.target('ground', next.groundLight) : next.groundLight;
@@ -366,7 +378,9 @@ export class World {
     if (before?.snow) this.scene.remove(before.snow);
     if (next.snow) { this.scene.add(next.snow); next.snow.updateMatrixWorld(true); }
     WEATHER.snow.value = spec.snow;
-    if (before?.plants !== next.plants) outdoors.wear(next.plants, spec.plants);
+    // Moss lies under the snow.
+    const moss = assets.models.garden.getObjectByName('moss'); if (moss) moss.visible = !spec.snow;
+    if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); }
     outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35);
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? spec.drops ?? 1 : 0;
@@ -389,6 +403,7 @@ export class World {
     this.flakes.group.visible = snows;
     outdoors.fireflies.visible = night && spec.plants === 'summer' && !spec.fall;
     this.panes.wears = spec.snow ? 'snow' : rains ? 'rain' : null;
+    this.roofWater.update();
     before?.dispose(next);
     this.shadowsStale = true;
     this.update(0, feet);
@@ -417,7 +432,7 @@ export class World {
     if (!current.glow) return;
     const there = night ? OUT_THERE : OUT_THERE * AT_DUSK;
     const power = (id: string): number => level(id) * LAMP_TUNING[id].power * there;
-    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
+    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, glasshouse: current.light.glasshouse, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
       // Two pairs share a picture.
       (id === 'fire' ? fire * there : id === 'stairs' ? (power('stairs') + power('corridor')) / 2 : id === 'bath' ? Math.max(power('bath'), power('vanity') / 2) : power(id)), night ? KEEP : 1);
   }
@@ -433,8 +448,14 @@ export class World {
     for (const g of ['shell', 'room', 'suite', 'upper'] as const) for (const m of assets.lit[g]) if (m.userData.room) m.lightMapIntensity = full * household.daylight(m.userData.room as RoomId);
   }
 
+  /** Hands the panes the picture of whatever they show to someone at `feet`. */
+  private showInPanes(feet: THREE.Vector3): void {
+    const what = mirrored(feet, this.current?.spec.night ?? false); const picture = what && this.reflections?.rooms[what] || null;
+    for (const m of this.glass) if (m.envMap !== picture) { m.envMap = picture; m.needsUpdate = true; }
+  }
+
   /** Renews the reflections, without glass and rain in the picture. */
-  private photograph(rooms: RoomId[], deck: boolean): void {
+  private photograph(rooms: Mirrored[], deck: boolean): void {
     this.unseen(() => this.reflections?.take(rooms, deck));
   }
 
@@ -532,7 +553,7 @@ export class World {
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;
       // At night the front door has a lamp of its own.
-      const dim = camera ? facingShade(feet, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : 1.3) : 0;
+      const dim = camera ? facingShade(feet, south) * (night ? 0.5 * (1 - this.circuits.get('porch').level) : 1.9) : 0;
       // Away from the lamps eyes open to the night, most of all under rain clouds.
       const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(feet) : 0;
       const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + dim + dark);
@@ -544,12 +565,11 @@ export class World {
       this.view *= (lerp(open, open * window, inside) / this.view) ** settle;
       this.halos.open.value = this.exposure; this.halos.within.value = inside;
       EYES_AT.value = night ? 0 : EVEN / this.exposure;
-      const pane = inside > 0.5 ? ROOMS[here] : null;
-      // Double glazing throws back three and a half times what a single face does; at night, with nothing behind it, the eye makes more of that.
-      PANE.paneGloss.value = pane ? (night ? 11 : 3.5) : 0;
-      if (pane) { PANE.paneMin.value.copy(pane.min); PANE.paneMax.value.copy(pane.max); }
-      const reflections = inside > 0.5 && this.reflections ? this.reflections.rooms[roomAt(feet.x, feet.y, feet.z)] : null;
-      for (const m of this.glass) if (m.envMap !== reflections) { m.envMap = reflections; m.needsUpdate = true; }
+      const inPanes = mirrored(feet, night); const pane = inPanes && MIRRORED[inPanes];
+      // Double glazing throws back three and a half times what a single face does; at night, with nothing behind it, the eye makes more of that, most of all among lit leaves.
+      PANE.paneGloss.value = pane ? (inPanes === 'glasshouse' ? 16 : night ? 11 : 3.5) : 0;
+      if (pane) { PANE.paneMin.value.copy(pane.min); PANE.paneMax.value.copy(pane.max); PANE.paneFrom.value.copy(pane.from); }
+      this.showInPanes(feet);
     }
     this.feet.copy(feet);
     // The floor must not go on mirroring a fire that is out.
@@ -565,6 +585,9 @@ export class World {
       if (this.blinds.update(dt)) { this.blinds.dispose(); this.blinds = null; }
     }
     if (changed.length) { if (dt === 0) this.photograph(changed, false); else this.reflections?.queue(changed); }
+    // The glasshouse's picture is only needed at night, by whoever comes near it.
+    if (changed.includes('hall') || this.circuits.get('glasshouse').level !== this.lampPictured) this.pictureStale = true;
+    if (this.pictureStale && this.current?.spec.night && inGlasshouse(feet, 1.5)) { this.pictureStale = false; this.lampPictured = this.circuits.get('glasshouse').level; if (dt === 0) { this.photograph(['glasshouse'], false); this.showInPanes(feet); } else this.reflections?.queue(['glasshouse']); }
     this.unseen(() => this.reflections?.step());
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
     // The terrace's lavender and vines have died back.
@@ -574,6 +597,7 @@ export class World {
     const cast = !camera || !farFromHouse(feet);
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     this.skip(feet, camera);
+    this.creeper?.thin(feet, this.quality);
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet);
     const resorted = this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null) ?? false;
     if (this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null)) moving = true;

@@ -12,6 +12,7 @@ DEPTH = 0.07
 EDGE = 0.055          # radius of the rounded rim
 UNDER = 0.30          # how far the thinning under a roof takes
 NOTHING = -100.0
+G = RAW['glasshouse']; GX0, GZ0, GX1, GZ1 = G['rect']
 TRIANGLES = 210000
 
 
@@ -78,6 +79,10 @@ class Down:
 def grow(top, tilt, down, first, X, Z):
     """One layer of surfaces -> vertices and faces of the snow on it. `first`: what the sky sees at every spot."""
     ok = (top > NOTHING) & (tilt > 0.42)
+    gx, gz = np.meshgrid(X, Z)
+    # The glass roof is warm from below: snow stays on its lower half only, and ends in a ragged line.
+    glassy = (gx > GX0 - 0.1) & (gx < GX1) & (gz > GZ0 - 0.1) & (gz < GZ1 + 0.1) & (top > G['eave'] - 0.3)
+    ok &= ~glassy | (top < 3.34 + 0.24 * (0.65 * _noise(gx, gz, 0.45, 6) + 0.35 * _noise(gx, gz, 0.13, 7) - 0.5))
     # Quads join spots of nearly the same height.
     c = [top[:-1, :-1], top[:-1, 1:], top[1:, 1:], top[1:, :-1]]; g = [ok[:-1, :-1], ok[:-1, 1:], ok[1:, 1:], ok[1:, :-1]]
     quad = np.logical_and.reduce(g) & (np.maximum.reduce(c) - np.minimum.reduce(c) < STEP * 2.2)
@@ -111,8 +116,7 @@ def grow(top, tilt, down, first, X, Z):
             if abs(down.hit(X[i] + out[0] * m, Z[j] + out[1] * m, y + 0.02, True)[0] - y) < 0.02: near = m
             else: far = m
         push[j, i] = out * near
-    gx, gz = np.meshgrid(X, Z)
-    depth = DEPTH * (0.78 + 0.42 * _noise(gx, gz, 0.9, 3) + 0.12 * (_noise(gx, gz, 0.17, 4) - 0.5))
+    depth = np.where(glassy, 5 / 7, 1) * DEPTH * (0.78 + 0.42 * _noise(gx, gz, 0.9, 3) + 0.12 * (_noise(gx, gz, 0.17, 4) - 0.5))
     edge = np.minimum(1, (_spread(drop, used, EDGE) + 0.006) / EDGE)
     thick = depth * np.sqrt(1 - (1 - edge) ** 2)
     if under.any():
@@ -154,9 +158,11 @@ def build(obs):
     for j, z in enumerate(Z):
         for i, x in enumerate(X): top[j, i], tilt[j, i] = down.hit(x, z, clear=True)
     first = top.copy()
+    # Nothing gets past the glass roof, however narrow its bars.
+    gx, gz = np.meshgrid(X, Z); glass = (gx > GX0 - 0.1) & (gx < GX1) & (gz > GZ0 - 0.1) & (gz < GZ1 + 0.1) & (top > G['eave'] - 0.3)
     layers = []
     for _ in range(16):
-        thin = top - _open(top, round(NARROW / 2 / STEP)) > 0.03
+        thin = (top - _open(top, round(NARROW / 2 / STEP)) > 0.03) & ~glass
         if not thin.any(): break
         layers.append((np.where(thin, top, NOTHING), np.where(thin, tilt, 0)))
         for j, i in zip(*np.nonzero(thin)): top[j, i], tilt[j, i] = down.hit(X[i], Z[j], top[j, i] - 0.003)

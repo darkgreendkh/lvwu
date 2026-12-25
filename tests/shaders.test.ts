@@ -4,9 +4,12 @@ import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
 import { expose, installSkyFog, installToneMapping } from '../src/render/tone';
 import { Surfaces, familyOf, tint, underCloth, type BakedLight } from '../src/render/surfaces';
-import { SPILL } from '../src/world/Circuit';
+import { tuck } from '../src/render/assets';
+import { GLASS_LAMP, SPILL } from '../src/world/Circuit';
 import { NEAR_LAMPS } from '../src/render/warmth';
 import { AWNING } from '../src/weather/awning';
+import { Panes, rainStrikes } from '../src/weather/Panes';
+import { WEATHER } from '../src/weather/state';
 import { sparkle } from '../src/weather/snow';
 import { wetSurface } from '../src/weather/wet';
 
@@ -81,6 +84,10 @@ describe('changes to three\'s shaders', () => {
     const spill = compiled('ceramic', { map, probe: room, lamps: { map, levels, ease: 1.6, spill: { map, level: SPILL } } });
     expect(spill.fragmentShader).toContain('dot(spilt.yzw, spillLevel.yzw)'); expect(spill.fragmentShader).toContain('vec3(0.86, 0.93, 1.00) * spilt.x * spillLevel.x');
     expect(spill.uniforms.spillLevel).toBe(SPILL);
+    // The lamp in the glasshouse shines in beside the hearth: only where both pictures are.
+    const both = compiled('ceramic', { map, probe: room, fire: map, lamps: { map, levels, ease: 1.6, spill: { map, level: SPILL } } });
+    expect(both.fragmentShader).toContain('+ hearth.a * glassLamp'); expect(both.uniforms.glassLamp).toBe(GLASS_LAMP);
+    for (const s of [spill, inside, compiled('ceramic', { map, probe: room, fire: map })]) expect(s.fragmentShader).not.toContain('glassLamp');
     expect(inside.fragmentShader.indexOf('lampGlow.g')).toBeGreaterThan(inside.fragmentShader.indexOf('vec3 lampGlow'));
     expect(compiled('ceramic', { map, probe: room }).fragmentShader).not.toContain('lampMap');
     const outside = compiled('ceramic', { map });
@@ -95,6 +102,25 @@ describe('changes to three\'s shaders', () => {
     underCloth(snow as unknown as THREE.WebGLProgramParametersWithUniforms);
     expect(snow.vertexShader).toContain('transformed.y -=');
     expect(snow.fragmentShader).toContain('if (vMelted > 0.7) discard;');
+  });
+
+  it('moves a channel from one picture into another, and only between pictures of one size', () => {
+    const picture = (...v: number[]): THREE.DataTexture => new THREE.DataTexture(Uint16Array.from(v), v.length / 4, 1);
+    const to = picture(1, 2, 3, 4, 5, 6, 7, 8);
+    tuck(to, 3, picture(10, 20, 30, 40, 50, 60, 70, 80), 2); expect([...to.image.data as unknown as Uint16Array]).toEqual([1, 2, 3, 30, 5, 6, 7, 70]);
+    tuck(to, 0); expect([...to.image.data as unknown as Uint16Array]).toEqual([0, 2, 3, 30, 0, 6, 7, 70]);
+    expect(() => tuck(to, 3, picture(1, 2, 3, 4), 2)).toThrow('大小不一样');
+  });
+
+  it('wets the outer side of a pane, as seen from the middle of its building', () => {
+    expect(rainStrikes([0, 0, 1], [1, 2, 3.9], [0, 0])).toBe(true); expect(rainStrikes([0, 0, -1], [1, 2, 3.9], [0, 0])).toBe(false);
+    // The glasshouse stands west of the house: its south side faces out at z 4.7, its north side at z 0.2.
+    expect(rainStrikes([0, 0, -1], [-8, 2, 0.24], [-8.35, 2.45])).toBe(true); expect(rainStrikes([0, 0, -1], [-8, 2, 0.24], [0, 0])).toBe(false);
+    const panes = new Panes(); const pane = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()); const root = new THREE.Group().add(pane);
+    panes.cover(root, () => true, 0, [-8.35, 2.45]); panes.wears = 'rain';
+    const m = panes.meshes[0].material as THREE.ShaderMaterial; expect((m.uniforms.middle.value as THREE.Vector2).toArray()).toEqual([-8.35, 2.45]); expect(m.uniforms.clock).toBe(WEATHER.clock);
+    expect(m.fragmentShader).toContain('vWorld.xz - middle');
+    panes.wears = 'snow'; expect(((panes.meshes[0].material as THREE.ShaderMaterial).uniforms.middle.value as THREE.Vector2).x).toBe(-8.35);
   });
 
   it('lets the sky through the cloth overhead', () => {

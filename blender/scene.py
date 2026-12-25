@@ -86,15 +86,17 @@ def assemble(what):
         for k, obs in glasshouse.build().items(): out[k] = out.get(k, []) + obs
         shut_doors(('glasshouse-west',))
     if 'ground' in what: out['ground'] = terrain()
+    if 'creeper' in what:
+        import creeper; out['creeper'] = creeper.build(weather()['plants'])
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
     if 'snow' in what:
         import snow
-        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'green', 'glass') for o in out.get(k, []) if k != 'green' or not weather()['snow']])]
+        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'glasshouse', 'green', 'glass') for o in out.get(k, []) if k != 'green' or not weather()['snow']])]
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
     for k, obs in out.items():
-        if k not in ('ground', 'plants'): obs += split_cards(obs)
+        if k not in ('ground', 'plants', 'creeper'): obs += split_cards(obs)
     light()
     return out
 

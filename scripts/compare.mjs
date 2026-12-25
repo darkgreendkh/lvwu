@@ -10,7 +10,7 @@ import { join } from 'node:path';
 const PAGE = process.env.PAGE?.replace(/\/$/, '') ?? 'http://localhost:5197'; const OUT = 'build/compare'; const KEPT = 'tests/pictures'; const WIDTH = 640;
 /** Brightness steps (of 255) by which a picture may differ on average, and the share of clearly different pixels: ducks, birds and leaves are never quite where they were. */
 const MEAN = 2.5; const SHARE = 0.02;
-const ALL = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'study', 'bath', 'terrace', 'north'];
+const ALL = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'study', 'bath', 'terrace', 'north', 'glasshouse', 'porch', 'west', 'bed-west'];
 const FEW = ['lakeside', 'living', 'study', 'terrace'];
 
 const args = process.argv.slice(2); const keep = args.includes('--keep'); const asked = args.filter((a) => !a.startsWith('--'));

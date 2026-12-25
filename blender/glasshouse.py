@@ -214,6 +214,39 @@ def hanging():
     return g.object('glasshouse-hanging')
 
 
+def moss():
+    """Outside, where the sun never comes: cushions along the edges of the porch's steps and on the stone at the foot of the north wall. It has the same file as
+    what grows in the glasshouse, being lit the same way. The page leaves it out in winter."""
+    g = Green(12); q = g.q; shades = ((.030, .056, .008), (.030, .056, .008), (.020, .040, .007), (.020, .040, .007), (.052, .074, .013)); z0 = OZ0
+
+    def cushion(x, y, z, r, h):
+        """A few small lumps grown into one another, close as velvet, with a fringe of tips along the rim."""
+        for _ in range(q.choice((1, 2, 2))):
+            rr = r * q.uniform(0.6, 1.0); cx, cz, top = x + q.uniform(-.7, .7) * r, z + q.uniform(-.25, .25) * r, rr * h * q.uniform(0.8, 1.3); c = g.tint(q.choice(shades)); n = 9
+            edge = [q.uniform(0.75, 1.15) for _ in range(n)]; first = len(g.v); g.v.append(Vector((cx, y + top, cz))); g.c.append([v * 1.25 for v in c])
+            for k, drop, shade in ((0.45, 0.80, 1.15), (0.80, 0.42, 0.95), (1.0, 0.0, 0.6)):
+                for a in range(n):
+                    t = 6.283 * a / n; g.v.append(Vector((cx + math.cos(t) * rr * k * edge[a], y + top * drop * q.uniform(0.85, 1.12), cz + math.sin(t) * rr * k * edge[a]))); g.c.append([v * shade * q.uniform(0.85, 1.15) for v in c])
+            for a in range(n):
+                b = (a + 1) % n; g.f.append((first, first + 1 + b, first + 1 + a))
+                for ring in (0, 1): u, w = first + 1 + ring * n, first + 1 + (ring + 1) * n; g.f.append((u + a, u + b, w + b, w + a))
+            for _ in range(int(900 * rr)):
+                a, k = q.uniform(0, 6.283), q.uniform(0.3, 1.0); at = Vector((cx + math.cos(a) * rr * k * 0.95, y + top * (1 - k * k) * 0.9, cz + math.sin(a) * rr * k * 0.95)); o = Vector((math.cos(a) * k, 0.8, math.sin(a) * k)).normalized() * q.uniform(0.005, 0.010); side = Vector((o.z, 0, -o.x)).normalized() * 0.0022 if abs(o.x) + abs(o.z) > 1e-4 else Vector((0.002, 0, 0))
+                m = len(g.v); g.v += [at - side, at + side, at + o]; t = g.tint(q.choice(shades)); g.c += [t, t, [v * 1.3 for v in t]]; g.f.append((m, m + 1, m + 2))
+    # Not where one treads.
+    for z, y, n in ((z0 - 1.58, 0.14, 26), (z0 - 1.19, 0.30, 16)):
+        for _ in range(n): cushion(q.choice((q.uniform(-2.09, -1.55), q.uniform(-0.65, -0.11), q.uniform(-2.09, -0.11))), y - 0.004, z + q.uniform(0.01, 0.10), q.uniform(0.02, 0.055), 0.32)
+    for _ in range(90):
+        x = -5.9 + 9.5 * q.random() ** 1.5
+        if -2.2 < x < 0.0: continue
+        # On the ledge of the plinth, and down where it meets the ground.
+        if q.random() < 0.45: cushion(x, 0.278, z0 - 0.026, q.uniform(0.012, 0.024), 0.4)
+        else: cushion(x, -0.01, z0 - 0.045 - 0.10 * q.random(), q.uniform(0.03, 0.08), 0.4)
+    n = sum(len(f) - 2 for f in g.f); print('moss', n, 'triangles', flush=True)
+    if n > 15000: raise SystemExit(f'{n} triangles of moss; 15000 are allowed')
+    return g.object('moss', 'moss')
+
+
 def clear_aisle(obs):
     """One walks here: no leaf may hang into it."""
     z0, z1, y0, y1 = AISLE
@@ -231,4 +264,4 @@ def build():
     leaves = sum(len(p.vertices) - 2 for o in green if o.name != 'glasshouse-fruit' for p in o.data.polygons)
     if leaves > 60000: raise SystemExit(f'{leaves} triangles of leaves in the glasshouse; 60000 are allowed')
     print('glasshouse leaves', leaves, 'triangles', flush=True)
-    return {'glasshouse': [body, *place(MAKE, {}, ()), baskets()], 'glass': glazing(), 'garden': green}
+    return {'glasshouse': [body, *place(MAKE, {}, ()), baskets()], 'glass': glazing(), 'garden': green + [moss()]}

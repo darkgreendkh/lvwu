@@ -82,13 +82,13 @@ def shell():
     return quad_mesh('shell-f1', f1, grain), {r: quad_mesh(f'shell-{r}', q, grain) for r, q in upper.items()}, quad_mesh('shell-rest', rest, grain)
 
 
-def frames(level_f1):
-    out = []
+def frames():
+    """Frames of all windows by the room they are in, whose light falls on them: 'hall' downstairs."""
+    out = {r: [] for r in ('hall', *ROOMS)}
     for s in S:
         if s['kind'] != 'frame': continue
         c, z = s['center'], s['size']
-        if (F1 - 0.1 < c[1] < F2) != level_f1: continue
-        out.append(box(z, c, 'frame', bevel=0.004))
+        out['hall' if F1 - 0.1 < c[1] < F2 else 'landing' if c[1] > 6.3 else room_at(c[0], c[2])].append(box(z, c, 'frame', bevel=0.004))
     return out
 
 
@@ -183,6 +183,72 @@ def deck():
     return parts
 
 
+def outline(points, steps=4):
+    """One closed outline of a character (layout/sign.json) as a row of points: between two points that only pull at the line there is one on it, half way."""
+    ring = []
+    for i, (x, y, on) in enumerate(points):
+        nx, ny, after = points[(i + 1) % len(points)]; ring.append((x, y, on))
+        if not on and not after: ring.append(((x + nx) / 2, (y + ny) / 2, 1))
+    first = next(i for i, p in enumerate(ring) if p[2]); ring = ring[first:] + ring[:first]; out, i = [], 0
+    while i < len(ring):
+        x, y, _ = ring[i]; out.append((x, y)); cx, cy, on = ring[(i + 1) % len(ring)]
+        if on: i += 1; continue
+        ex, ey, _ = ring[(i + 2) % len(ring)]
+        out += [((1 - t) ** 2 * x + 2 * t * (1 - t) * cx + t * t * ex, (1 - t) ** 2 * y + 2 * t * (1 - t) * cy + t * t * ey) for t in (k / steps for k in range(1, steps))]; i += 2
+    return out
+
+
+def name_board():
+    """Walnut beside the front door, the house's name cut 4 mm deep into it and gilded."""
+    sign = json.load(open(path('layout/sign.json'), encoding='utf8')); x, y, w, h, deep, tall = -1.87, 1.50, 0.28, 0.68, 0.004, 0.225
+    face, floor = OZ0 - 0.0625, OZ0 - 0.0625 + deep
+    # Seen from the north, a line of writing runs toward -x.
+    marks = [[(x - (px / 1000 - 0.5) * tall, at + (py / 1000 - 0.38) * tall) for px, py in outline(o)] for glyph, at in zip(sign['glyphs'].values(), (1.65, 1.35)) for o in glyph]
+
+    def sheet(rings, z, mat):
+        """The area between closed lines, flat, looking north."""
+        c = bpy.data.curves.new('sheet', 'CURVE'); c.dimensions = '2D'; c.fill_mode = 'BOTH'
+        for ring in rings:
+            s = c.splines.new('POLY'); s.points.add(len(ring) - 1); s.use_cyclic_u = True
+            for p, (u, v) in zip(s.points, ring): p.co = (u, v, 0, 1)
+        o = bpy.data.objects.new('sheet', c); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o, do_unlink=True)
+        bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.triangulate(bm, faces=bm.faces[:]); layer = bm.loops.layers.uv.get('UVMap') or bm.loops.layers.uv.new('UVMap')
+        for v in bm.verts: v.co.z = z
+        for f in bm.faces:
+            f.normal_update()
+            if f.normal.z > 0: f.normal_flip()
+            for lp in f.loops: lp[layer].uv = (lp.vert.co.y, lp.vert.co.x)
+        assert bm.faces, 'nothing to carve'
+        return finish(bm, 'sheet', mat, uv=True)
+
+    def band(ring, z0, z1, mat, more=None):
+        """A strip along a closed line from depth z0 to z1, at which it may have become another line."""
+        bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); n = len(ring); a, b = ([bm.verts.new((u, v, z)) for u, v in r] for r, z in ((ring, z0), (more or ring, z1)))
+        for i in range(n):
+            f = bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+            for lp in f.loops: lp[layer].uv = (lp.vert.co.y, lp.vert.co.x + lp.vert.co.z)
+        return bm, mat
+
+    rim = lambda e: [(x - w / 2 + e, y - h / 2 + e), (x + w / 2 - e, y - h / 2 + e), (x + w / 2 - e, y + h / 2 - e), (x - w / 2 + e, y + h / 2 - e)]
+    parts = [box((w, h, 0.0405), (x, y, floor + 0.02025), 'walnut', bevel=0, grain='y'), sheet([rim(0.003), *marks], face, 'walnut'), sheet(marks, floor - 0.0003, 'gilt')]
+    bm, mat = band(rim(0.003), face, face + 0.003, 'walnut', rim(0)); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    c = Vector((x, y, floor))
+    for f in bm.faces:
+        if f.normal.dot(f.calc_center_median() - c) < 0: f.normal_flip()
+    parts.append(finish(bm, 'rim', mat, uv=True))
+    for ring in marks:
+        bm, mat = band(ring, face, floor, 'gilt'); bm.normal_update()
+        # The walls of a cut look into it. Which side that is, an even or odd number of outlines around tells.
+        f = max(bm.faces, key=lambda q: q.calc_area()); m = f.calc_center_median() + f.normal * 0.0004; inside = False
+        for other in marks:
+            for (x0, y0), (x1, y1) in zip(other, other[1:] + other[:1]):
+                if (y0 > m.y) != (y1 > m.y) and m.x < (x1 - x0) * (m.y - y0) / (y1 - y0) + x0: inside = not inside
+        if not inside: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        parts.append(finish(bm, 'cut', mat, uv=True))
+    return parts
+
+
 def facade():
     """What stands proud of the walls outside: battens, window surrounds, stone plinth, roof edges, the entrance canopy."""
     walls = RAW['walls']
@@ -242,7 +308,7 @@ def facade():
         parts.append(box((0.05, 0.012, 0.05), (x, 1.945, OZ0 - 0.07), 'wax', bevel=0.002))
     parts.append(tube([(-5.8, 6.12, OZ0 - 0.075), (-5.8, 0.05, OZ0 - 0.075)], 0.036, 'black-metal', segs=12))
     for y in (0.7, 2.4, 4.1, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, OZ0 - 0.05))
-    return parts
+    return parts + name_board()
 
 
 def fireplace():
@@ -486,6 +552,8 @@ def build():
     stone, chimney = fireplace()
     rail_parts, rail_glass = rails()
     fixed = upper_fixed()
+    held = frames()
+    for room in ROOMS: fixed[room] += held[room]
     fixed['landing'] += stairs('f2')
     fixed['bed'].append(chimney[0])
     import upstairs
@@ -500,8 +568,8 @@ def build():
         for o in rooms[-2:]: o['room'] = r
     return {
         'shell-f1': [f1],
-        'fixed-f1': [join('fixed-f1', flat([frames(True), stairs('f1'), stone, trims(), curtains(), things.hall(), lamps['hall']])), *switches['hall']],
+        'fixed-f1': [join('fixed-f1', flat([held['hall'], stairs('f1'), stone, trims(), curtains(), things.hall(), lamps['hall']])), *switches['hall']],
         'upper': rooms + [o for r in ROOMS for o in switches[r]],
-        'outside': [rest, join('fixed-rest', flat([frames(False), chimney[1:], rail_parts, facade()])), join('deck', deck()), *things.yard()],
+        'outside': [rest, join('fixed-rest', flat([chimney[1:], rail_parts, facade()])), join('deck', deck()), *things.yard()],
         'glass': [glass(), rail_glass],
     }

@@ -52,8 +52,8 @@ export class Photo {
   }
 }
 
-/** 湖边木屋 秋天的黄昏 2026-12-24 10.30.05.png */
+/** 綠屋 秋天的黄昏 2026-12-24 10.30.05.png */
 export function pictureName(scene: string, at: Date): string {
   const two = (n: number): string => String(n).padStart(2, '0');
-  return `湖边木屋 ${scene} ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}.png`;
+  return `綠屋 ${scene} ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}.png`;
 }

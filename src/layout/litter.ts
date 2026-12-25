@@ -1,5 +1,6 @@
 import { glasshouseDistance } from './glasshouse';
 import { GROUNDS, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint, smoothstep } from './grounds';
+import { OUTER } from './house';
 import { blossoming, chance, treeSpots, type TreeSpot } from './trees';
 
 const [PX, PZ] = GROUNDS.play.center;
@@ -82,6 +83,22 @@ export function leavesOnBoards(open: (p: { x: number; y: number; z: number }) =>
     }
   });
   return out;
+}
+
+/** What the creeper has shed: along the foot of the north and west walls, and on the step before the front door. */
+export function belowCreeper(): { ground: Fallen[]; boards: Fallen[] } {
+  const step = GROUNDS.platforms.find((p) => p.id === 'porch-step')!; const { x0, z0 } = OUTER;
+  const lies = (x: number, y: number, z: number, i: number, tilt: number): Fallen =>
+    ({ x, y, z, yaw: chance(i, 5, 61) * 6.283, tilt: (chance(i, 6, 61) - 0.5) * tilt, scale: 0.65 + 0.5 * chance(i, 7, 61), kind: Math.floor(chance(i, 8, 61) * 4) });
+  const ground: Fallen[] = [];
+  for (let i = 0; i < 46; i++) {
+    // Most of them close to the wall, more towards the corner where it grows thickest.
+    const off = 0.08 + 0.9 * chance(i, 1, 61) ** 1.8; const along = 5 * chance(i, 2, 61) ** 1.3; const [x, z] = i % 2 ? [x0 + along, z0 - off] : [x0 - off, z0 + along];
+    if (onBoards(x, z) || glasshouseDistance(x, z) < 0.15) continue;
+    ground.push(lies(x, groundHeight(x, z) + 0.02 + 0.05 * chance(i, 4, 61), z, i, 0.7));
+  }
+  const inset = 0.08; const boards = Array.from({ length: 6 }, (_, i) => lies(step.min[0] + inset + (step.max[0] - step.min[0] - 2 * inset) * chance(i, 1, 62) ** 1.4, step.max[1] + 0.004, step.min[2] + inset + (step.max[2] - step.min[2] - 2 * inset) * chance(i, 2, 62), i + 100, 0.12));
+  return { ground, boards };
 }
 
 /** Leaves (or petals) afloat close to the shore. */

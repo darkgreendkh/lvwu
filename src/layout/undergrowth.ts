@@ -3,7 +3,7 @@ import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, 
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
-export interface PlantSpot { kind: PlantKind; x: number; z: number; scale: number; yaw: number; /** There only in spring. */ spring?: true }
+export interface PlantSpot { kind: PlantKind; x: number; z: number; scale: number; yaw: number; /** There only in spring. */ spring?: true; /** Set where someone would have planted it, not where it would seed itself. */ byHand?: true }
 
 const [PX, PZ] = GROUNDS.play.center;
 /** Rocks this big (radius, metres) stop the player. */
@@ -25,6 +25,9 @@ function layOut(): PlantSpot[] {
     if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || byJetty(x, z) || onPath(x, z, r)) return;
     out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, ...(spring && { spring }) });
   };
+
+  // Ferns on both sides of the front door, on the shady side of the house.
+  for (const [x, z, scale] of [[-2.45, -5.5, 0.75], [-2.60, -6.0, 0.9], [-2.40, -6.5, 0.65], [0.25, -5.6, 0.85], [0.40, -6.1, 0.7], [0.20, -6.6, 0.8]]) out.push({ kind: 'fern', x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true });
 
   // A loose grid with jitter covers the woods evenly without clumps on top of each other.
   const step = 2.1;

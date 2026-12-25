@@ -2,22 +2,26 @@ import * as THREE from 'three';
 import { FIRE_COLOR, LAMP_COLOR } from './warmth';
 import { KEEP } from '../scenes';
 
-/** What the lamps throw on everything out of doors, five pictures of three lamps each, as blender/fixtures.py GLOW_PASSES bakes them. */
-export const GLOW = [['living', 'dining-pendant', 'kitchen'], ['bedroom', 'study', 'stairs'], ['porch', 'garden', 'roof'], ['entry', 'bath', 'fire'], ['floor-lamp', 'bed-lamp', 'desk-lamp']] as const;
-export const GLOW_PICTURES = ['a', 'b', 'c', 'd', 'e'] as const;
+/** What the lamps throw on everything out of doors, six pictures of up to three lamps each, as blender/fixtures.py GLOW_PASSES bakes them. */
+export const GLOW = [['living', 'dining-pendant', 'kitchen'], ['bedroom', 'study', 'stairs'], ['porch', 'garden', 'roof'], ['entry', 'bath', 'fire'], ['floor-lamp', 'bed-lamp', 'desk-lamp'], ['glasshouse']] as const;
+export const GLOW_PICTURES = ['a', 'b', 'c', 'd', 'e', 'f'] as const;
 export type GlowSource = (typeof GLOW)[number][number];
-export const GLOW_PARTS = ['outside', 'terrace', 'ground', 'snow'] as const;
+export const GLOW_PARTS = ['outside', 'terrace', 'glasshouse', 'ground', 'snow'] as const;
 export type GlowPart = (typeof GLOW_PARTS)[number];
-/** By part, the five pictures. Snow is only there in winter. */
+/** By part, the six pictures. Snow is only there in winter. */
 export type GlowMaps = Partial<Record<GlowPart, THREE.Texture[]>>;
 
 /** Lamp light close to its lamp would burn out for eyes used to the dark. */
 const EASE = 1.4;
 
+/** How strongly the lamps of one picture burn, a channel each. The hearth is left out: it has a colour of its own. */
+export const powerOf = (ids: readonly string[], level: (id: string) => number): [number, number, number] =>
+  [0, 1, 2].map((i) => (ids[i] === undefined || ids[i] === 'fire' ? 0 : level(ids[i]))) as [number, number, number];
+
 interface Painted { target: THREE.WebGLRenderTarget; size: number }
 
-/** At night the light on the house, the terrace, the ground and the snow is moonlight plus whichever lamps burn. Adding that up in every pixel of every frame
- *  would cost five more pictures there; so it is added up here, once, whenever a lamp changes, and the surfaces go on reading a single picture. */
+/** At night the light on the house, the terrace, the glasshouse, the ground and the snow is moonlight plus whichever lamps burn. Adding that up in every pixel of every frame
+ *  would cost six more pictures there; so it is added up here, once, whenever a lamp changes, and the surfaces go on reading a single picture. */
 export class GlowMixer {
   private readonly painted = new Map<GlowPart, Painted>();
   private readonly scene = new THREE.Scene();
@@ -33,7 +37,7 @@ export class GlowMixer {
         uniform sampler2D base; uniform sampler2D glow[${GLOW.length}]; uniform vec3 power[${GLOW.length}]; uniform float fire; uniform vec2 scale; uniform vec3 lampColor; uniform vec3 fireColor; varying vec2 vUv;
         void main() {
           vec3 d = texture2D(glow[3], vUv).rgb;
-          float lamps = dot(texture2D(glow[0], vUv).rgb, power[0]) + dot(texture2D(glow[1], vUv).rgb, power[1]) + dot(texture2D(glow[2], vUv).rgb, power[2]) + dot(d, power[3]) + dot(texture2D(glow[4], vUv).rgb, power[4]);
+          float lamps = dot(texture2D(glow[0], vUv).rgb, power[0]) + dot(texture2D(glow[1], vUv).rgb, power[1]) + dot(texture2D(glow[2], vUv).rgb, power[2]) + dot(d, power[3]) + dot(texture2D(glow[4], vUv).rgb, power[4]) + dot(texture2D(glow[5], vUv).rgb, power[5]);
           vec3 warm = lampColor * max(lamps, 0.0) + fireColor * max(d.b, 0.0) * fire;
           warm /= 1.0 + ${EASE.toFixed(1)} * dot(warm, vec3(0.3, 0.6, 0.1));
           gl_FragColor = vec4((texture2D(base, vUv).rgb * scale.x + warm) * scale.y, 1.0);
@@ -61,7 +65,7 @@ export class GlowMixer {
   /** Paints every part anew. `level`: how strongly each lamp burns. `base` holds the scene's own light, `keep` times as strong as it is (KEEP at night, 1 at dusk). */
   paint(maps: GlowMaps, base: Partial<Record<GlowPart, THREE.Texture>>, level: (id: GlowSource) => number, keep = KEEP): void {
     const { renderer, material: { uniforms: u } } = this;
-    GLOW.forEach((ids, i) => (u.power.value as THREE.Vector3[])[i].fromArray(ids.map((id) => (id === 'fire' ? 0 : level(id)))));
+    GLOW.forEach((ids, i) => (u.power.value as THREE.Vector3[])[i].fromArray(powerOf(ids, (id) => level(id as GlowSource))));
     u.fire.value = level('fire');
     const before = renderer.getRenderTarget();
     for (const part of GLOW_PARTS) {

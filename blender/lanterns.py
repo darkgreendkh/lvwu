@@ -34,7 +34,7 @@ def bulbs(f):
     if f['type'] == 'string': return [p - Vector((0, 0.075, 0)) for p in hang(f)]
     (x, z), y = f['at'], foot(f); fx, fz = f.get('face', (0, 0))
     if f['type'] == 'lantern': return [Vector((x + fx * OUT, y, z + fz * OUT))]
-    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0}[f['type']], z))]
+    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0, 'pendant': 0.0}[f['type']], z))]
 
 
 def lantern(glow):
@@ -50,6 +50,16 @@ def post(glow):
     """Path light: a slim dark post, a ring of frosted glass under its cap."""
     return [lathe([(0.045, -0.12), (0.045, POST - 0.115), (0, POST - 0.115)], (0, 0, 0), 'black-metal', segs=28), lathe([(0.036, POST - 0.115), (0.036, POST - 0.035)], (0, 0, 0), f'lamp@{glow}', segs=28),
             lathe([(0, POST - 0.036), (0.05, POST - 0.036), (0.052, POST - 0.03), (0.052, POST - 0.004), (0.048, POST), (0, POST)], (0, 0, 0), 'black-metal', segs=28)]
+
+
+def pendant(glow, up):
+    """Work lamp under the glasshouse's ridge: a wide dark green enamel shade, pale inside, on a cord. Its zero is the bulb, `up` the length to the ridge."""
+    skin = [(0.19, -0.062), (0.19, -0.056), (0.155, -0.020), (0.105, 0.022), (0.062, 0.050), (0.044, 0.072), (0.036, 0.105), (0.030, 0.135)]
+    lining = [(r - 0.003, y - 0.001) for r, y in skin[1:6]]
+    return [lathe(skin, (0, 0, 0), 'enamel-green', segs=56), lathe([*lining, *[(max(r - 0.004, 0.0), y - 0.003) for r, y in lining[::-1]], lining[0]], (0, 0, 0), 'enamel', segs=56),
+            lathe([(0.030, 0.133), (0.026, 0.142), (0.014, 0.146), (0.012, 0.166), (0.005, 0.172), (0, 0.172)], (0, 0, 0), 'brass', segs=24),
+            lathe([(0, -0.052), (0.020, -0.047), (0.033, -0.030), (0.036, -0.010), (0.030, 0.012), (0.018, 0.034), (0.016, 0.050), (0, 0.050)], (0, 0, 0), f'lamp@{glow}', segs=28),
+            tube([(0, 0.165, 0), (0, up, 0)], 0.0035, 'black-metal', segs=6), lathe([(0.026, up - 0.022), (0.024, up - 0.004), (0, up - 0.004)], (0, 0, 0), 'black-metal', segs=20)]
 
 
 def string(f, glow):
@@ -72,6 +82,7 @@ def build():
             at = (f['at'][0], foot(f), f['at'][1])
             if t == 'lantern': lamps += [move(o, at, fixtures.turned(f['face'])) for o in lantern(g['id'])]
             elif t == 'post': lamps += [move(o, at) for o in post(g['id'])]
+            elif t == 'pendant': lamps += [move(o, at) for o in pendant(g['id'], RAW['glasshouse']['ridge'] - 0.03 - at[1])]
             elif t == 'downlight': lamps.append(box((0.046, 0.004, 0.046), at, f"lamp@{g['id']}", bevel=0.001))      # the lens under the box that hangs there already (blender/house.py)
             else: lamps.append(lathe([(0, -0.014), (0.0055, -0.008), (0.007, 0.0), (0.004, 0.012), (0, 0.022)], at, f"lamp@{g['id']}", segs=12))
         for i, s in enumerate(g['switches']):
@@ -82,7 +93,7 @@ def build():
 
 
 # Watts and radius of one bulb.
-SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01)}
+SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01), 'pendant': (24, 0.03)}
 
 
 def shine(circuits):
@@ -93,9 +104,11 @@ def shine(circuits):
             watts, r = SHINE[f['type']]
             for k, p in enumerate(bulbs(f)):
                 down = f['type'] == 'downlight'
-                d = bpy.data.lights.new(f"Lamp-{g['id']}-{k}", 'AREA' if down else 'POINT'); d.energy = watts; d.color = circuits[g['id']]
+                d = bpy.data.lights.new(f"Lamp-{g['id']}-{k}", 'AREA' if down else 'SPOT' if f['type'] == 'pendant' else 'POINT'); d.energy = watts; d.color = circuits[g['id']]
                 if down: d.shape = 'DISK'; d.size = r * 2
                 else: d.shadow_soft_size = r
+                # As far up as its shade lets it, also where the shade itself is not there to stop it (`lamps`).
+                if d.type == 'SPOT': d.spot_size = math.radians(146); d.spot_blend = 0.12
                 o = bpy.data.objects.new(d.name, d); bpy.context.scene.collection.objects.link(o)
                 # Free of the lens and the box it sits in.
                 o.location = V(p.x, p.y - (0.008 if down else 0), p.z)

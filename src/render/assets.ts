@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OUTER, SWITCHES, expandHouse } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, lamplit, type SceneId, type SceneSpec } from '../scenes';
-import { ROOMS, insideness, roomAt, type RoomId } from '../world/rooms';
+import { MIRRORED, ROOMS, insideness, roomAt, type Mirrored, type RoomId } from '../world/rooms';
 import { LAMPLIGHT, LAMP_EASE, ON_DOORS, SPILL } from '../world/Circuit';
 import { merging } from './merge';
 import { withTwins } from './twins';
@@ -90,7 +90,14 @@ function asLight(t: THREE.Texture): THREE.Texture {
   return t;
 }
 
-interface LampLight { map: THREE.Texture; spill: THREE.Texture | null }
+/** One channel of a picture moves into another's; without `from` it goes dark. */
+export function tuck(to: THREE.DataTexture, channel: number, from?: THREE.DataTexture, of = 0): void {
+  const into = to.image.data as unknown as Uint16Array; const source = from?.image.data as unknown as Uint16Array | undefined;
+  if (source && source.length !== into.length) throw new Error('两张灯光图大小不一样，请重新运行 npm run assets bake');
+  for (let i = 0; i < into.length; i += 4) into[i + channel] = source ? source[i + of] : 0;
+}
+
+interface LampLight { map: THREE.Texture; spill: THREE.Texture | null; /** Its blue: the lamp in the glasshouse. */ last?: THREE.DataTexture }
 
 /** The lamps' light on one group of meshes, a circuit per channel. The hall has more than a picture holds: its fourth comes in the red of a second one, beside the light from the corridor upstairs and the floor lamp; a third has the lamp over the table and the open fridge. Those go where the first two have room: in the fourth channels, and in the red one that has just been emptied. */
 async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<LampLight | null> {
@@ -98,21 +105,16 @@ async function loadLamps(group: string, stamps: Record<string, number>, manager:
   if (stamp !== stamps[group]) return null;
   const four = group === 'shell' || group === 'room';
   const [rgb, a, b] = await Promise.all(['', ...(four ? ['-a', '-b'] : [])].map((part) => loadLight(`/assets/house/lamps-${group}${part}.exr?${stamp}`, manager))) as [THREE.DataTexture, THREE.DataTexture?, THREE.DataTexture?];
-  // One channel of a picture moves into another.
-  const tuck = (to: THREE.DataTexture, channel: number, from?: THREE.DataTexture, of = 0): void => {
-    const into = to.image.data as unknown as Uint16Array; const source = from?.image.data as unknown as Uint16Array | undefined;
-    for (let i = 0; i < into.length; i += 4) into[i + channel] = source ? source[i + of] : 0;
-  };
   tuck(rgb, 3, a);
   if (a) { tuck(a, 3, b); tuck(a, 0, b, 1); }
   b?.dispose();
-  return { map: asLight(rgb), spill: a ? asLight(a) : null };
+  return { map: asLight(rgb), spill: a ? asLight(a) : null, last: b };
 }
 
 /** Lamp light on the outside, once fetched, stays for every other night. */
 const glowing = new Map<GlowPart, Promise<THREE.Texture[]>>();
 async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<GlowMaps> {
-  const parts: GlowPart[] = ['outside', 'terrace', 'ground', ...(snowy ? ['snow'] as const : [])];
+  const parts: GlowPart[] = ['outside', 'terrace', 'glasshouse', 'ground', ...(snowy ? ['snow'] as const : [])];
   const maps = await Promise.all(parts.map((part) => {
     const stamp = stamps[`glow-${part}`];
     if (stamp === undefined || stamp !== stamps[part === 'ground' ? 'outside' : part]) throw new Error(`灯光 glow-${part} 和模型不是同一次生成的，请重新运行 npm run assets bake`);
@@ -223,11 +225,17 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const fire: Partial<Record<ModelName, THREE.Texture>> = {}; const lamps: Partial<Record<ModelName, LampLight>> = {};
   const loadFire = async (n: 'shell' | 'room', from: THREE.LoadingManager): Promise<void> => { const t = await loadLight(`/assets/house/fire-${n}.exr?${manifest[`fire-${n}`]}`, from); if (manifest[`fire-${n}`] === manifest[n]) fire[n] = asLight(t); };
   const loadLamp = async (n: (typeof LAMPLIT)[number], from: THREE.LoadingManager): Promise<void> => { const t = await loadLamps(n, manifest, from); if (t) lamps[n] = t; };
+  /** The hearth's picture and the lamps' of one group. The first has room for one lamp more. */
+  const loadGlowing = async (n: 'shell' | 'room', from: THREE.LoadingManager): Promise<void> => {
+    await Promise.all([loadFire(n, from), loadLamp(n, from)]);
+    const hearth = fire[n]; const lit = lamps[n];
+    if (hearth && lit) { tuck(hearth as THREE.DataTexture, 3, lit.last, 2); lit.last = undefined; }
+  };
   const [plants, models, scene] = await Promise.all([
     loadModel(`/assets/plants/plants.glbz?${manifest.plants ?? 0}`, manager),
     Promise.all(soon.map((n) => fetchModel(n))),
     loadScene(id, manifest, surfaces, null, manager, LATER),
-    loadFire('shell', manager), ...LAMPLIT.filter((g) => !isLater(g)).map((g) => loadLamp(g, manager)),
+    loadGlowing('shell', manager), ...LAMPLIT.filter((g) => g !== 'shell' && !isLater(g)).map((g) => loadLamp(g, manager)),
   ]);
 
   const blank = new THREE.WebGLCubeRenderTarget(16).texture;
@@ -293,7 +301,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
     const [extras, room, suite, inside, cold, asleep, awake] = await Promise.all([
       fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'),
-      loadFire('room', quiet), loadLamp('room', quiet), loadLamp('suite', quiet),
+      loadGlowing('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
     result.coats = { asleep, awake };
@@ -386,19 +394,22 @@ function topNode(o: THREE.Object3D, root: THREE.Object3D): THREE.Object3D {
 
 /** Reflections of every finished room, and of the wet deck. */
 export class Reflections {
-  readonly rooms = {} as Record<RoomId, THREE.Texture>;
-  private readonly kept = new Map<RoomId | 'deck', THREE.WebGLRenderTarget>();
+  readonly rooms = {} as Partial<Record<Mirrored, THREE.Texture>>;
+  private readonly kept = new Map<Mirrored | 'deck', THREE.WebGLRenderTarget>();
   /** Rooms waiting for a new picture, and the one being taken: how many of its six sides are done. */
-  private readonly waiting = new Set<RoomId>();
-  private taking: { id: RoomId; side: number; target: THREE.WebGLCubeRenderTarget; cube: THREE.CubeCamera } | null = null;
+  private readonly waiting = new Set<Mirrored>();
+  private taking: { id: Mirrored; side: number; target: THREE.WebGLCubeRenderTarget; cube: THREE.CubeCamera } | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly assets: Assets) {}
 
   /** Asks for new pictures of these rooms, to be taken a side at a time so that no single frame has to wait for them. */
-  queue(ids: RoomId[]): void { for (const id of ids) this.waiting.add(id); }
+  queue(ids: Mirrored[]): void { for (const id of ids) this.waiting.add(id); }
+
+  /** What wears a room's picture all the time. The glasshouse's is only for its panes, which World hands round. */
+  private showing(id: Mirrored): THREE.MeshStandardMaterial[] { return id === 'glasshouse' ? [] : this.assets.reflecting[id]; }
 
   /** Rooms whose picture is still to come. */
-  get overdue(): RoomId[] { return [...this.waiting, ...(this.taking ? [this.taking.id] : [])]; }
+  get overdue(): Mirrored[] { return [...this.waiting, ...(this.taking ? [this.taking.id] : [])]; }
 
   /** Takes one more side, if any room is waiting. */
   step(): void {
@@ -409,7 +420,7 @@ export class Reflections {
       waiting.delete(id);
       const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
       const cube = new THREE.CubeCamera(0.05, 900, target);
-      cube.position.addVectors(ROOMS[id].min, ROOMS[id].max).multiplyScalar(0.5);
+      cube.position.copy(MIRRORED[id].from);
       cube.coordinateSystem = renderer.coordinateSystem;
       cube.updateCoordinateSystem();
       cube.updateMatrixWorld();
@@ -430,7 +441,7 @@ export class Reflections {
     this.rooms[id] = made.texture;
     if (id === 'landing') LANDING.map.value = made.texture;
     // The same kind of picture as before: no surface needs another program for it.
-    for (const m of this.assets.reflecting[id]) m.envMap = made.texture;
+    for (const m of this.showing(id)) m.envMap = made.texture;
     old?.dispose();
     pmrem.dispose();
     target.dispose();
@@ -438,7 +449,7 @@ export class Reflections {
   }
 
   /** Photographs rooms at once from their middle and hands each picture to the surfaces in it; `deck` also does the deck. */
-  take(ids: RoomId[], deck: boolean): void {
+  take(ids: Mirrored[], deck: boolean): void {
     const { renderer, assets } = this;
     for (const id of ids) this.waiting.delete(id);
     this.taking?.target.dispose();
@@ -450,9 +461,9 @@ export class Reflections {
     renderer.toneMapping = THREE.NoToneMapping;
     const planks = assets.lit.outside.filter((m) => m.name === 'deck');
     // So no room is photographed with a picture already in its surfaces. Doors have no baked light: the sky stands in for it.
-    for (const id of ids) for (const m of assets.reflecting[id]) { m.envMap = m.lightMap ? assets.blank : null; m.needsUpdate = true; }
+    for (const id of ids) for (const m of this.showing(id)) { m.envMap = m.lightMap ? assets.blank : null; m.needsUpdate = true; }
     if (deck) for (const m of planks) { m.envMap = null; m.needsUpdate = true; }
-    const take = (id: RoomId | 'deck', at: THREE.Vector3): THREE.Texture => {
+    const take = (id: Mirrored | 'deck', at: THREE.Vector3): THREE.Texture => {
       cube.position.copy(at);
       withTwins(this.scene, () => cube.update(renderer, this.scene));
       const made = pmrem.fromCubemap(target.texture);
@@ -461,10 +472,10 @@ export class Reflections {
       return made.texture;
     };
     if (ids.includes('landing')) LANDING.on.value = 0;
-    for (const id of ids) this.rooms[id] = take(id, ROOMS[id].min.clone().add(ROOMS[id].max).multiplyScalar(0.5));
-    if (ids.includes('landing')) { LANDING.map.value = this.rooms.landing; LANDING.on.value = 1; }
+    for (const id of ids) this.rooms[id] = take(id, MIRRORED[id].from);
+    if (ids.includes('landing')) { LANDING.map.value = this.rooms.landing!; LANDING.on.value = 1; }
     const front = deck ? take('deck', DECK.at) : null;
-    for (const id of ids) for (const m of assets.reflecting[id]) { m.envMap = this.rooms[id]; m.needsUpdate = true; }
+    for (const id of ids) for (const m of this.showing(id)) { m.envMap = this.rooms[id]!; m.needsUpdate = true; }
     if (front) {
       for (const m of planks) { m.envMap = front; m.needsUpdate = true; }
       DECK.min.value.set(-26, -1, 4);

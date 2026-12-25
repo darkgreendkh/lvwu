@@ -5,11 +5,14 @@ import { WEATHER } from '../weather/state';
 import { sparkle } from '../weather/snow';
 import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
+import { GLASS_LAMP } from '../world/Circuit';
 import { MOON_INDOORS, SHADOW_CENTRE, withDarkRooms } from './shadows';
 import { FRIDGE_COLOR, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
+  /** How much of the sky's light reaches it, where something close by keeps the rest away. */
+  sky?: number;
   sheen?: number; translucent?: number; vertexColor?: boolean; glass?: boolean; glow?: number[]; lamp?: number[];
   /** 0..1: how much rain its paint keeps out. */
   sealed?: number;
@@ -20,7 +23,7 @@ interface TextureDef { size: number | number[]; res?: number }
 export interface BakedLight {
   map: THREE.Texture;
   probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
-  /** The hearth's glow in the same layout, in the hall only. */
+  /** The hearth's glow in the same layout, in the hall only; beside lamps its alpha holds the light from the glasshouse. */
   fire?: THREE.Texture;
   /** Light of the fixed lamps in the same layout, one circuit per channel, and how far each is on. */
   lamps?: { map: THREE.Texture; levels: { value: THREE.Vector4 }; /** Further circuits in a second picture. */ spill?: { map: THREE.Texture; level: { value: THREE.Vector4 } }; /** Eases off where it would burn out: more in rooms the eyes open wide for. */ ease: number };
@@ -53,7 +56,7 @@ const LOCAL = 0.35;
 const GLOW = 2.2;
 
 /** The room one looks out of, for its reflection in the windows; `paneGloss` 0 outdoors. */
-export const PANE = { paneMin: { value: new THREE.Vector3() }, paneMax: { value: new THREE.Vector3() }, paneGloss: { value: 0 } };
+export const PANE = { paneMin: { value: new THREE.Vector3() }, paneMax: { value: new THREE.Vector3() }, paneFrom: { value: new THREE.Vector3() }, paneGloss: { value: 0 } };
 
 /** Gaps between deck boards every 14.5 cm (BOARD in blender/house.py). Averaged over the pixel, so they fade
  *  into a slightly darker deck with distance where real slits would break up into dots. */
@@ -125,6 +128,7 @@ export class Surfaces {
     m.color.copy(color);
     m.roughness = d.rough ?? 1;
     m.metalness = d.metal ?? 0;
+    m.envMapIntensity = d.sky ?? 1;
     m.vertexColors = d.vertexColor ?? false;
     if (d.glow) { m.emissive.setRGB(...(d.glow as [number, number, number])); m.emissiveIntensity = GLOW; }
     if (d.lamp) { m.emissive.setRGB(...(d.lamp as [number, number, number])); m.emissiveIntensity = 0; }
@@ -136,7 +140,7 @@ export class Surfaces {
         Object.assign(s.uniforms, PANE);
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld; uniform vec3 paneMin; uniform vec3 paneMax; uniform float paneGloss;')
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld; uniform vec3 paneMin; uniform vec3 paneMax; uniform vec3 paneFrom; uniform float paneGloss;')
           .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
             'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', `
             vec3 seenAt = reflectVec;
@@ -145,7 +149,7 @@ export class Surfaces {
               vec3 from = clamp(vProbeWorld, paneMin + 0.02, paneMax - 0.02);
               vec3 inv = 1.0 / (reflectVec + step(abs(reflectVec), vec3(1e-5)) * 1e-5);
               vec3 far3 = max((paneMax - from) * inv, (paneMin - from) * inv);
-              seenAt = normalize(from + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - (paneMin + paneMax) * 0.5);
+              seenAt = normalize(from + reflectVec * max(0.0, min(min(far3.x, far3.y), far3.z)) - paneFrom);
             }
             vec4 envMapColor = textureLod( envMap, envMapRotation * seenAt, roughnessToMip( roughness ) );`))
           // Two panes with two faces each: together they throw back some three and a half times as much as one.
@@ -262,11 +266,12 @@ ${probe ? `
           if (eyesAt > 0.0) lightMapIrradiance *= pow(clamp(eyesAt / max(grey, 1e-6), 0.2, 12.0), ${LOCAL.toFixed(2)});` : ''}
 ${fire ? `
           // Right by the flames it would burn out: ease off there.
-          vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
+          vec4 hearth = texture2D(fireMap, vLightMapUv);
+          vec3 glow = hearth.rgb * PI * fireLight;
           lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${lamps ? `
           ${lamps.spill ? 'vec4 spilt = texture2D(spillMap, vLightMapUv);' : ''}
-          vec3 lampGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + dot(spilt.yzw, spillLevel.yzw)' : ''}) * PI${lamps.spill ? ` + vec3(${FRIDGE_COLOR.map((v) => v.toFixed(2)).join(', ')}) * spilt.x * spillLevel.x * PI` : ''};
+          vec3 lampGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + dot(spilt.yzw, spillLevel.yzw)' : ''}${lamps.spill && fire ? ' + hearth.a * glassLamp' : ''}) * PI${lamps.spill ? ` + vec3(${FRIDGE_COLOR.map((v) => v.toFixed(2)).join(', ')}) * spilt.x * spillLevel.x * PI` : ''};
           lightMapIrradiance += lampGlow / (1.0 + ${lamps.ease.toFixed(2)} * dot(lampGlow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;
@@ -289,6 +294,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       if (lamps.spill) {
         s.uniforms.spillMap = { value: lamps.spill.map };
         s.uniforms.spillLevel = lamps.spill.level;
+        if (fire) { s.uniforms.glassLamp = GLASS_LAMP; f = f.replace('#include <common>', '#include <common>\nuniform float glassLamp;'); }
         f = f.replace('#include <common>', '#include <common>\nuniform sampler2D spillMap;\nuniform vec4 spillLevel;');
       }
     }

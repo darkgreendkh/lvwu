@@ -2,6 +2,8 @@
 
 全部照片素材来自 [Poly Haven](https://polyhaven.com)，以 [CC0](https://polyhaven.com/license) 发布，可自由使用，无需署名。逐个文件的下载地址和校验值见 `sources.json`。
 
+门牌上“綠屋”两个字的轮廓取自霞鹜文楷（[LXGW WenKai](https://github.com/lxgw/LxgwWenKai) Medium 1.530，[SIL OFL 1.1](https://openfontlicense.org)），用 `scripts/make_sign.py` 抄进 `layout/sign.json`；字体文件本身不在仓库里。
+
 房屋、家具、树木、灌木、石头等模型全部由本仓库 `blender/` 里的脚本生成。
 
 | 名称 | 用途 |

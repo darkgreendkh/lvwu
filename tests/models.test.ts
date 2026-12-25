@@ -1,9 +1,11 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { GLASSHOUSE, inGlasshouse } from '../src/layout/glasshouse';
 import { OUTER, SWITCHES, expandHouse, rotate } from '../src/layout/house';
 import { openModel } from '../src/render/unpack';
 import { SCENES } from '../src/scenes';
+import { rainStrikes } from '../src/weather/Panes';
 
 const DIR = 'public/assets/house';
 interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
@@ -116,6 +118,43 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   it('give every lamp a shade that can light up', () => {
     const names = ['room', 'suite', 'terrace'].flatMap((m) => readModel(m).nodes.map((n) => n.name));
     for (const f of items.values()) if (f.lamp) expect(names).toContain(`${f.id}_shade`);
+  });
+
+  /** Corners of every triangle of a node, in the world. */
+  const triangles = (model: string, name: string): number[][][] => {
+    const file = files.get(model)!; const g = readModel(model); const body = 28 + file.getUint32(12, true); const n = g.nodes.find((o) => o.name === name)!; const move = n.translation ?? [0, 0, 0];
+    const start = (i: number): number => { const a = g.accessors[i]; return body + (g.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0); };
+    return g.meshes[n.mesh!].primitives.flatMap((p) => {
+      const { count, componentType } = g.accessors[p.indices]; const from = start(p.indices); const at = start(p.attributes.POSITION);
+      const corner = (k: number): number[] => { const q = componentType === 5125 ? file.getUint32(from + k * 4, true) : file.getUint16(from + k * 2, true); return [0, 1, 2].map((i) => file.getFloat32(at + (q * 3 + i) * 4, true) + move[i]); };
+      return Array.from({ length: count / 3 }, (_, k) => [corner(k * 3), corner(k * 3 + 1), corner(k * 3 + 2)]);
+    });
+  };
+
+  it('get wet on the outer face of every pane of the glasshouse', () => {
+    const middle = [(GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, GLASSHOUSE.mid] as const; let faces = 0;
+    for (const [a, b, c] of triangles('glass', 'glasshouse-glass')) {
+      const [u, v] = [b, c].map((q) => q.map((w, i) => w - a[i])); const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const size = Math.hypot(...n);
+      // The narrow edges of a pane sit in its frame.
+      if (size < 0.02 || Math.abs(n[1]) / size > 0.5) continue;
+      const out = n.map((w) => w / size); const at = [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3);
+      const within = inGlasshouse({ x: at[0] + out[0] * 0.4, y: Math.min(at[1], 2), z: at[2] + out[2] * 0.4 });
+      expect(rainStrikes(out, at, middle), `${at.map((w) => w.toFixed(2))}`).toBe(!within); faces++;
+    }
+    expect(faces).toBeGreaterThan(20);
+  });
+
+  it('leave the upper half of the glass roof clear of snow', () => {
+    const lying = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat().filter(([x, y, z]) => inGlasshouse({ x, y: 1, z }) && y > 2.6 && x < GLASSHOUSE.x1 - 0.1);
+    expect(lying.length).toBeGreaterThan(200);
+    const within = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat().filter(([x, y, z]) => y < 2.6 && x > GLASSHOUSE.x0 + 0.3 && x < GLASSHOUSE.x1 - 0.1 && z > GLASSHOUSE.z0 + 0.3 && z < GLASSHOUSE.z1 - 0.3);
+    expect(within.length, 'under the glass').toBe(0);
+    for (const [x, y, z] of lying) expect(y, `${x} ${z}`).toBeLessThan(3.53);
+  });
+
+  it('light the frame of every window upstairs with the lamps of its own room', () => {
+    const named = (model: string, node: string): string[] => { const g = readModel(model) as unknown as { nodes: Node[]; materials: { name: string }[]; meshes: { primitives: { material: number }[] }[] }; return g.meshes[g.nodes.find((n) => n.name === node)!.mesh!].primitives.map((p) => g.materials[p.material].name.split('@')[0]); };
+    for (const room of ['bed', 'bath', 'study', 'landing']) expect(named('upper', `fixed-${room}`), room).toContain('frame');
   });
 
   it('have a leaf for every door', () => {

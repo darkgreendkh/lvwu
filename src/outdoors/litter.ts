@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { afloat, fallenLeaves, fallenPetals, leavesOnBoards, letsGo, type Fallen } from '../layout/litter';
+import { afloat, belowCreeper, fallenLeaves, fallenPetals, leavesOnBoards, letsGo, type Fallen } from '../layout/litter';
 import type { Surfaces } from '../render/surfaces';
 import type { SceneSpec } from '../scenes';
 import { isOpen } from '../weather/shelter';
@@ -48,10 +48,10 @@ export class Litter {
     if (plants !== 'autumn' && plants !== 'spring') return;
     let now = this.made.get(plants);
     if (!now) {
-      const petals = plants === 'spring';
+      const petals = plants === 'spring'; const own = petals ? null : belowCreeper();
       const lying = new THREE.Group();
-      const ground = petals ? fallenPetals() : fallenLeaves();
-      const boards = [...afloat(petals), ...(petals ? [] : leavesOnBoards((p) => isOpen(WEATHER.shelterMap.value, p)))];
+      const ground = own ? [...fallenLeaves(), ...own.ground] : fallenPetals();
+      const boards = [...afloat(petals), ...(own ? [...leavesOnBoards((p) => isOpen(WEATHER.shelterMap.value, p)), ...own.boards] : [])];
       // On the ground they stand in its baked light; boards and water lie open to the sky.
       lying.add(...this.lay(ground, petals, true), ...this.lay(boards, petals, false));
       now = { lying, falling: this.drop(petals) };

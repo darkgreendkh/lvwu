@@ -6,6 +6,7 @@ const vite = await createServer({ server: { middlewareMode: true, ws: false, wat
 const { expandHouse } = await vite.ssrLoadModule('/src/layout/house.ts');
 const g = await vite.ssrLoadModule('/src/layout/grounds.ts');
 const { treeSpots } = await vite.ssrLoadModule('/src/layout/trees.ts');
+const { creeper } = await vite.ssrLoadModule('/src/layout/creeper.ts');
 
 const [cx, cz] = g.GROUNDS.play.center;
 const n = 201;
@@ -14,10 +15,11 @@ const heights = [];
 for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
   heights.push(+g.groundHeight(cx - size / 2 + (i * size) / (n - 1), cz - size / 2 + (j * size) / (n - 1)).toFixed(4));
 }
+const fine = (_, v) => (typeof v === 'number' ? +v.toFixed(4) : v);
 await mkdir('build', { recursive: true });
 await writeFile('build/layout.json', JSON.stringify({
   house: expandHouse(), decks: g.groundSolids(), waterY: g.WATER_Y, shoreline: g.SHORELINE,
-  ground: { center: [cx, cz], size, samples: n, heights }, trees: treeSpots(),
+  ground: { center: [cx, cz], size, samples: n, heights }, trees: treeSpots(), creeper: JSON.parse(JSON.stringify(creeper(), fine)),
 }));
 await vite.close();
 console.log('build/layout.json');

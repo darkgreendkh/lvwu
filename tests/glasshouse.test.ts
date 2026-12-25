@@ -7,7 +7,9 @@ import { fallenLeaves, fallenPetals } from '../src/layout/litter';
 import { undergrowth } from '../src/layout/undergrowth';
 import { snowDepth } from '../src/outdoors/terrain';
 import { SQUARE, coverGlasshouse, isOpen } from '../src/weather/shelter';
-import { farFromHouse, insideness } from '../src/world/rooms';
+import { GlassRoof } from '../src/weather/GlassRoof';
+import { WEATHER } from '../src/weather/state';
+import { MIRRORED, farFromHouse, insideness, mirrored } from '../src/world/rooms';
 
 const house = expandHouse();
 /** Whether anything stands in the way at breast height. */
@@ -20,6 +22,21 @@ describe('the glasshouse', () => {
     expect([G.x0, G.z0, G.x1, G.z1]).toEqual([-10.7, 0.2, OUTER.x0, 4.7]);
     expect([0.2, 1.325, 2.45].map((z) => +glassAt(z).toFixed(2))).toEqual([2.75, 3.34, 3.93]);
     expect(footOf('f2-west-window-glass') - G.ridge).toBeGreaterThan(0.1);
+  });
+
+  it('has water running down its roof while it rains, just above the glass', () => {
+    const roof = new GlassRoof(); const p = roof.mesh.geometry.getAttribute('position'); const flow = roof.mesh.geometry.getAttribute('flow');
+    for (let i = 0; i < p.count; i++) { const over = p.getY(i) - glassAt(p.getZ(i)); expect(over).toBeGreaterThan(0); expect(over).toBeLessThan(0.06); expect(flow.getY(i)).toBeCloseTo(p.getY(i) > 3.5 ? 0 : 2.51, 1); }
+    WEATHER.rain.value = 1; roof.update(); expect(roof.mesh.visible).toBe(true);
+    WEATHER.rain.value = 0; roof.update(); expect(roof.mesh.visible).toBe(false);
+  });
+
+  it('is mirrored in its own panes at night, and only while one stands in it', () => {
+    const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+    expect(mirrored(at(-8.35, 0.3, 2.45), true)).toBe('glasshouse'); expect(mirrored(at(-8.35, 0.3, 2.45), false)).toBeNull();
+    expect(mirrored(at(-3, 0.3, 2.45), true)).toBe('hall'); expect(mirrored(at(-3, 0.3, 2.45), false)).toBe('hall');
+    expect(mirrored(at(-12, 0, 2.45), true)).toBeNull(); expect(mirrored(at(-8.35, 0, 7), true)).toBeNull();
+    const { min, max } = MIRRORED.glasshouse; expect(min.toArray()).toEqual([G.x0, G.floor, G.z0]); expect([max.x, max.z]).toEqual([G.x1, G.z1]); expect(max.y).toBeGreaterThan(G.eave);
   });
 
   it('can be entered by two doorways and nowhere else', () => {

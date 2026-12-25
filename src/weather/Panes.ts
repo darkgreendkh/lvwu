@@ -37,22 +37,42 @@ export function paneEdges(position: Float32Array, normal: Float32Array, index: A
   return out;
 }
 
+/** Whether rain strikes a pane at `at` on the face that looks along `out`: the one turned away from the `middle` (x, z) of its building. The shaders below say the same. */
+export function rainStrikes(out: readonly number[], at: readonly number[], middle: readonly [number, number]): boolean {
+  return (Math.abs(out[2]) > 0.7 ? out[2] * (at[2] - middle[1]) : out[0] * (at[0] - middle[0])) > 0;
+}
+
+/** Copies what has been drawn so far into `to`, in the middle of drawing. The picture is drawn with several samples a dot, and those the browser only hands over by a blit: a plain copy (copyFramebufferToTexture) is refused, and leaves black. */
+export function copyDrawn(renderer: THREE.WebGLRenderer, to: THREE.WebGLRenderTarget): void {
+  const from = renderer.getRenderTarget(); const gl = renderer.getContext() as WebGL2RenderingContext; const { state } = renderer;
+  const kept = from && renderer.properties.get(from) as { __webglFramebuffer: WebGLFramebuffer; __webglMultisampledFramebuffer?: WebGLFramebuffer };
+  renderer.setRenderTarget(to);
+  state.bindFramebuffer(gl.READ_FRAMEBUFFER, kept ? kept.__webglMultisampledFramebuffer ?? kept.__webglFramebuffer : null);
+  gl.blitFramebuffer(0, 0, to.width, to.height, 0, 0, to.width, to.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  // three remembers what is bound: leave nothing behind that it does not expect.
+  state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  renderer.setRenderTarget(from);
+}
+
 /** Drops and trickles on the outer faces of windows and glass rails. Each drop is a small lens: it shows the picture behind it, already drawn, bent and upside down.
  *  In winter: a little snow caught along the lower edge, and frost creeping in from the corners. */
 export class Panes {
   readonly meshes: THREE.Mesh[] = [];
-  private readonly behind = new THREE.FramebufferTexture(16, 16);
+  /** What each skin wears in rain and in snow. */
+  private readonly coats = new Map<THREE.Mesh, { rain: THREE.ShaderMaterial; snow: THREE.ShaderMaterial }>();
+  // Same bytes as the picture itself (src/render/post.ts), or they could not be handed over.
+  private readonly behind = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   private readonly size = new THREE.Vector2();
   private readonly material: THREE.ShaderMaterial;
   private readonly frost: THREE.ShaderMaterial;
   private copied = -1;
 
   constructor() {
-    this.behind.minFilter = this.behind.magFilter = THREE.LinearFilter;
+    this.behind.texture.internalFormat = 'RGBA8';
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-      uniforms: { behind: { value: this.behind }, screen: { value: this.size }, clock: WEATHER.clock, amount: WEATHER.rain, day: WEATHER.day },
+      uniforms: { behind: { value: this.behind.texture }, screen: { value: this.size }, clock: WEATHER.clock, amount: WEATHER.rain, day: WEATHER.day },
       vertexShader: /* glsl */`
         varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace; varying float vFar;
         void main() {
@@ -63,7 +83,7 @@ export class Panes {
           gl_Position = projectionMatrix * v;
         }`,
       fragmentShader: /* glsl */`
-        uniform sampler2D behind; uniform vec2 screen; uniform float clock; uniform float amount; uniform float day;
+        uniform vec2 middle; uniform sampler2D behind; uniform vec2 screen; uniform float clock; uniform float amount; uniform float day;
         varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace; varying float vFar;
         vec3 hash3(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
         // xy: where in the drop (-1..1), z: how solid it is
@@ -98,7 +118,8 @@ export class Panes {
         void main() {
           // Only the skin that faces away from the house.
           bool ns = abs(vOut.z) > 0.7;
-          if (abs(vOut.y) > 0.5 || (ns ? vOut.z * vWorld.z : vOut.x * vWorld.x) < 0.0) discard;
+          vec2 away = vWorld.xz - middle;
+          if (abs(vOut.y) > 0.5 || (ns ? vOut.z * away.y : vOut.x * away.x) < 0.0) discard;
           vec2 at = vec2(abs(vFace.z) > 0.7 ? vAt.x : vAt.z, vAt.y);
           float fine = max(fwidth(at.x), fwidth(at.y));
           vec3 d = runs(at);
@@ -111,7 +132,7 @@ export class Panes {
           float len = dot(d.xy, d.xy);
           // Upside down, as through a tiny ball of water.
           vec2 bend = -d.xy * (0.35 + 0.65 * len) * vec2(screen.y / screen.x, 1.0) * clamp(0.075 / vFar, 0.012, 0.09);
-          if (dot(vOut, cameraPosition - vWorld) < 0.0) bend.x *= ns == (vOut.z * vWorld.z > 0.0) ? 1.0 : -1.0;
+          if (dot(vOut, cameraPosition - vWorld) < 0.0) bend.x *= ns == (vOut.z * away.y > 0.0) ? 1.0 : -1.0;
           vec3 c = texture2D(behind, clamp(uv + bend, 0.002, 0.998)).rgb;
           // Dark toward the top rim, a spark of sky low inside.
           c *= 1.0 - 0.42 * smoothstep(0.25, 1.0, len) * smoothstep(-0.5, 0.9, d.y);
@@ -133,12 +154,13 @@ export class Panes {
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 haze; varying vec3 vLamps; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
+        uniform vec2 middle; uniform vec3 haze; varying vec3 vLamps; varying vec4 vPane; varying vec3 vAt; varying vec3 vWorld; varying vec3 vOut; varying vec3 vFace;
         float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         void main() {
           bool ns = abs(vOut.z) > 0.7;
-          if (abs(vOut.y) > 0.5 || (ns ? vOut.z * vWorld.z : vOut.x * vWorld.x) < 0.0) discard;
+          vec2 away = vWorld.xz - middle;
+          if (abs(vOut.y) > 0.5 || (ns ? vOut.z * away.y : vOut.x * away.x) < 0.0) discard;
           float u = abs(vFace.z) > 0.7 ? vAt.x : vAt.z;
           vec2 at = vec2(u + vPane.x * 7.0, vAt.y);
           float side = min(u - vPane.z, vPane.w - u); float up = vAt.y - vPane.x; float down = vPane.y - vAt.y;
@@ -165,32 +187,31 @@ export class Panes {
     });
   }
 
-  /** Lays the wet skin over every pane found under `root`; it moves with it. */
-  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean, framed = 0): void {
+  /** Lays the wet skin over every pane found under `root`; it moves with it. `middle`: of the building the panes belong to. */
+  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean, framed = 0, middle: readonly [number, number] = [0, 0]): void {
+    // Without its uniforms while it is copied: they are to stay the same objects, not copies.
+    const own = (m: THREE.ShaderMaterial): THREE.ShaderMaterial => { const { uniforms } = m; m.uniforms = {}; const c = m.clone(); m.uniforms = uniforms; c.uniforms = { ...uniforms, middle: { value: new THREE.Vector2(...middle) } }; return c; };
+    const coat = { rain: own(this.material), snow: own(this.frost) };
     const panes: THREE.Mesh[] = [];
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh && isGlass(o as THREE.Mesh)) panes.push(o as THREE.Mesh); });
     for (const p of panes) {
       const g = p.geometry;
       if (!g.getAttribute('pane') && g.index) g.setAttribute('pane', new THREE.BufferAttribute(paneEdges(plain(g.getAttribute('position')), plain(g.getAttribute('normal')), g.index.array, framed), 4));
-      const skin = new THREE.Mesh(p.geometry, this.material);
+      const skin = new THREE.Mesh(p.geometry, coat.rain);
       skin.renderOrder = 6;
       skin.raycast = () => {};
       skin.onBeforeRender = (renderer) => {
         // One copy per picture is enough for all panes; frost needs none.
-        if (skin.material === this.frost || this.copied === renderer.info.render.frame) return;
+        if (skin.material === coat.snow || this.copied === renderer.info.render.frame) return;
         this.copied = renderer.info.render.frame;
         renderer.getDrawingBufferSize(this.size);
-        if (this.behind.image.width !== this.size.x || this.behind.image.height !== this.size.y) {
-          this.behind.dispose();
-          this.behind.image = { width: this.size.x, height: this.size.y };
-          this.behind.needsUpdate = true;
-        }
-        renderer.copyFramebufferToTexture(this.behind);
+        this.behind.setSize(this.size.x, this.size.y);
+        copyDrawn(renderer, this.behind);
       };
       p.add(skin);
-      this.meshes.push(skin);
+      this.meshes.push(skin); this.coats.set(skin, coat);
     }
   }
 
-  set wears(what: 'rain' | 'snow' | null) { for (const m of this.meshes) { m.visible = what !== null; m.material = what === 'snow' ? this.frost : this.material; } }
+  set wears(what: 'rain' | 'snow' | null) { for (const [m, coat] of this.coats) { m.visible = what !== null; m.material = coat[what ?? 'rain']; } }
 }

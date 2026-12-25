@@ -25,6 +25,7 @@ export const STILLS: View[] = [
   { id: 'bank', name: '西岸小路', feet: [-21.6, 0, 47.4], yaw: 292, pitch: -8 },
   { id: 'shallows', name: '草岸低头', feet: [-11.6, 0, 18.8], yaw: 205, pitch: -32 },
   { id: 'stairs', name: '楼梯', feet: [5.6, 0.3, 1.9], yaw: 352, pitch: 6 },
+  { id: 'moss', name: '门廊苔藓', feet: [-0.2, 0, -7.35], yaw: 160, pitch: -48 },
   { id: 'north', name: '入户门', feet: [-7, 0, -13], yaw: 208, pitch: 6 },
   { id: 'jetty', name: '栈桥', feet: [3, -0.55, 21.5], yaw: 15, pitch: 6 },
   { id: 'fireside', name: '壁炉边', feet: [-0.9, 0.3, 2.3], yaw: 62, pitch: -9 },
@@ -53,5 +54,6 @@ export const STILLS: View[] = [
   { id: 'pergola', name: '棚架', feet: [-2.0, 6.3, 0.2], yaw: 32, pitch: -4 },
   { id: 'west', name: '花房外', feet: [-15.5, 0, 10.5], yaw: 318, pitch: 5 },
   { id: 'garden-door', name: '花房后门', feet: [-10.0, 0.3, 2.45], yaw: 270, pitch: -8 },
+  { id: 'bed-west', name: '卧室看花房', feet: [-4.6, 3.3, 2.4], yaw: 90, pitch: -12 },
   { id: 'west-window', name: '卧室西窗', feet: [-4.7, 3.3, 2.2], yaw: 95, pitch: -30 },
 ];

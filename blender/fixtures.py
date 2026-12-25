@@ -142,10 +142,10 @@ def prepare():
 
 
 RGB = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-# What one group of meshes is lit by. The hall has six circuits, the corridor's lamps shine down the stairwell into it, and the open fridge throws its light on the floor: three pictures there.
+# What one group of meshes is lit by. The hall has six circuits, the corridor's lamps shine down the stairwell into it, the open fridge throws its light on the floor, and the lamp in the glasshouse shines in through the double door: three pictures there.
 # `channel` in layout/house.json and STANDING_CHANNEL in src/world/Circuit.ts say where to find each.
-PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1], 'floor-lamp': RGB[2]}), ('-b', {'dining-pendant': RGB[0], 'fridge': RGB[1]})] for g in ('shell', 'room')}
+PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1], 'floor-lamp': RGB[2]}), ('-b', {'dining-pendant': RGB[0], 'fridge': RGB[1], 'glasshouse': RGB[2]})] for g in ('shell', 'room')}
 PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'bed-lamp': RGB[1], 'desk-lamp': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}
-# What the lamps throw on everything out of doors, through the windows and from the lamps out there: five pictures, in the order of GLOW in src/render/glow.ts.
+# What the lamps throw on everything out of doors, through the windows and from the lamps out there: six pictures, in the order of GLOW in src/render/glow.ts.
 GLOW_PASSES = [('-a', {'living': RGB[0], 'dining-pendant': RGB[1], 'kitchen': RGB[2]}), ('-b', {'bedroom': RGB[0], 'study': RGB[1], 'stairs': RGB[2], 'corridor': RGB[2]}),
-               ('-c', {'porch': RGB[0], 'garden': RGB[1], 'roof': RGB[2]}), ('-d', {'entry': RGB[0], 'bath': RGB[1], 'fire': RGB[2]}), ('-e', {'floor-lamp': RGB[0], 'bed-lamp': RGB[1], 'desk-lamp': RGB[2]})]
+               ('-c', {'porch': RGB[0], 'garden': RGB[1], 'roof': RGB[2]}), ('-d', {'entry': RGB[0], 'bath': RGB[1], 'fire': RGB[2]}), ('-e', {'floor-lamp': RGB[0], 'bed-lamp': RGB[1], 'desk-lamp': RGB[2]}), ('-f', {'glasshouse': RGB[0]})]

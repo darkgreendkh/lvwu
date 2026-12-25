@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { readFileSync } from 'node:fs';
-import { GLOW, GLOW_PICTURES } from '../src/render/glow';
+import { GLOW, GLOW_PARTS, GLOW_PICTURES, powerOf } from '../src/render/glow';
 import { LIGHTS, OUTDOOR_LIGHTS, SWITCHES, bulbsOf, expandHouse } from '../src/layout/house';
-import { Circuits, LAMPLIGHT, LAMP_TUNING, NIGHT_ON, SPILL } from '../src/world/Circuit';
+import { Circuits, GLASS_LAMP, LAMPLIGHT, LAMP_TUNING, NIGHT_ON, SPILL } from '../src/world/Circuit';
 import { exposureAt, roomAt, type RoomId } from '../src/world/rooms';
 
 const house = expandHouse();
@@ -64,7 +64,7 @@ describe('lamps', () => {
 
 describe('lamps out of doors', () => {
   it('have a switch each, a setting, and hang off the walls', () => {
-    expect(OUTDOOR_LIGHTS.map((g) => g.id)).toEqual(['porch', 'garden', 'roof']);
+    expect(OUTDOOR_LIGHTS.map((g) => g.id)).toEqual(['porch', 'garden', 'roof', 'glasshouse']);
     for (const g of OUTDOOR_LIGHTS) { expect(g.switches.length, g.id).toBeGreaterThan(0); expect(LAMP_TUNING[g.id], g.id).toBeDefined(); }
     for (const g of OUTDOOR_LIGHTS) for (const f of g.fixtures) for (const at of bulbsOf(f, () => 0)) {
       expect(house.solids.some((s) => (s.kind === 'wall' || s.kind === 'wall-exterior') && within(s, at)), `${g.id} ${f.type} ${at}`).toBe(false);
@@ -76,6 +76,25 @@ describe('lamps out of doors', () => {
     const at = bulbsOf(f, () => 0);
     expect(at).toHaveLength(5); expect(at[2][1]).toBeCloseTo(3 - 0.3 - 0.075); expect(at[0][1]).toBeGreaterThan(at[2][1]); expect(at[0][0]).toBeCloseTo(0.4);
     expect(bulbsOf({ type: 'post', at: [1, 2], ground: true }, () => 0.5)[0][1]).toBeGreaterThan(0.9);
+  });
+
+  it('has a lamp in the glasshouse, lit on the first night, above every head', () => {
+    const lamp = OUTDOOR_LIGHTS.find((g) => g.id === 'glasshouse')!;
+    expect(lamp.name).toBe('花房灯');
+    const [[x, y, z], ...more] = lamp.fixtures.flatMap((f) => bulbsOf(f, () => 0));
+    expect(more).toEqual([]); expect(x).toBeCloseTo(-8.35); expect(y).toBeCloseTo(2.6); expect(z).toBeCloseTo(2.45);
+    expect(NIGHT_ON).toContain('glasshouse'); expect(GLOW_PARTS).toContain('glasshouse');
+    expect(powerOf(['glasshouse'], () => 0.7)).toEqual([0.7, 0, 0]);
+    // The hearth burns in a colour of its own, and is added apart from the lamps.
+    expect(powerOf(['entry', 'bath', 'fire'], () => 0.5)).toEqual([0.5, 0.5, 0]);
+  });
+
+  it('sends its light into the hall in the place Blender put it', () => {
+    const src = readFileSync('blender/fixtures.py', 'utf8') as string;
+    expect(src).toContain("('-b', {'dining-pendant': RGB[0], 'fridge': RGB[1], 'glasshouse': RGB[2]})");
+    const c = new Circuits(house.levels); c.get('glasshouse').set(true);
+    expect(GLASS_LAMP.value).toBeCloseTo(LAMP_TUNING.glasshouse.power);
+    c.get('glasshouse').set(false); expect(GLASS_LAMP.value).toBe(0);
   });
 
   it('are added to the light outside in the order Blender baked them', () => {

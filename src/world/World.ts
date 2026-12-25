@@ -501,7 +501,7 @@ export class World {
   addSection(y: number): void {
     const ink = new THREE.MeshBasicMaterial({ color: 0x4a4642 });
     for (const s of expandHouse().solids) {
-      if (!['wall', 'wall-exterior', 'stone', 'frame', 'rail'].includes(s.kind)) continue;
+      if (!['wall', 'wall-exterior', 'stone', 'frame', 'rail', 'glasshouse', 'glasshouse-glass'].includes(s.kind)) continue;
       const base = s.center[1] - s.size[1] / 2;
       // Rails are lower than the cut: draw them at their own top.
       const at = s.kind === 'rail' ? base + s.size[1] : y - 0.02;

@@ -59,7 +59,7 @@ describe('house', () => {
   });
 
   it('has doors wide enough to walk through', () => {
-    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'slider', 'study', 'terrace']);
+    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'glasshouse', 'glasshouse-west', 'slider', 'study', 'terrace']);
     for (const d of house.doors) expect(d.width, d.id).toBeGreaterThanOrEqual(0.8);
   });
 
@@ -78,14 +78,22 @@ describe('house', () => {
       for (const side of [-1, 1]) for (const out of [0.45, 0.8]) {
         expect(blockers(column(d.center[0] + n[0] * side * out, d.center[1], d.center[2] + n[1] * side * out, 0.25)), `${d.id} ${side} ${out}`).toEqual([]);
       }
-      if (d.type !== 'door') continue;
-      const k = (d.hinge === 'start' ? -1 : 1) * (d.width / 2);
-      for (const r of [0.3, 0.55, d.width]) {
+      if (d.type === 'slider') continue;
+      const double = d.type === 'double';
+      for (const end of double ? [-1, 1] : [d.hinge === 'start' ? -1 : 1]) for (const r of [0.3, 0.55, double ? d.width / 2 : d.width]) {
+        const k = end * (d.width / 2);
         const x = d.center[0] + d.along[0] * k + d.swing[0] * (r + d.thickness / 2);
         const z = d.center[2] + d.along[1] * k + d.swing[1] * (r + d.thickness / 2);
         expect(items.filter((s) => overlaps(column(x, d.center[1], z, 0.02), s)).map((s) => s.id), d.id).toEqual([]);
       }
     }
+  });
+
+  it('keeps the aisle of the glasshouse free and its chair facing the lake', () => {
+    const aisle: Solid = { id: 'aisle', kind: 'furniture', collide: true, rotY: 0, center: [-8.35, 1.3, 2.45], size: [4.7, 2, 1.3] };
+    expect(items.filter((s) => overlaps(s, aisle)).map((s) => s.id)).toEqual([]);
+    // Yaw 180 degrees looks due south, over the lake.
+    expect(Math.cos(house.seats.find((s) => s.id === 'glasshouse-armchair')!.yaw - Math.PI)).toBeGreaterThan(Math.cos((32 * Math.PI) / 180));
   });
 
   it('stands the player up on free floor from every seat', () => {

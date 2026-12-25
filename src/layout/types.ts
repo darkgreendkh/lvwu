@@ -4,7 +4,7 @@ export type LevelId = 'f1' | 'f2' | 'f3';
 /** An upright box, turned `rotY` radians about Y. */
 export interface Solid {
   id: string;
-  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'handrail' | 'furniture' | 'deck';
+  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'handrail' | 'furniture' | 'deck' | 'glasshouse' | 'glasshouse-glass';
   center: Vec3;
   size: Vec3;
   rotY: number;
@@ -21,7 +21,8 @@ export interface Handrail { x: number; points: [number, number][] }
 export interface DoorSpec {
   id: string;
   name: string;
-  type: 'door' | 'slider';
+  /** `double`: two leaves that meet in the middle, hung on the outer face of the wall. */
+  type: 'door' | 'slider' | 'double';
   /** Threshold centre at floor height. */
   center: Vec3;
   /** Unit vector along the wall, from the opening's start to its end. */

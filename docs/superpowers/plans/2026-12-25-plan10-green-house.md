@@ -80,7 +80,7 @@ export function leafShare(metres: number, quality: Quality): number;
 
 每个任务同一个节奏：先写列出的测试，`npx vitest run tests/<文件>` 看它红；写代码到它绿；`npx vitest run` 和 `npx tsc --noEmit` 同时跑，全过；提交，信息用任务标题。任务 6 到 13 之间只有 `tests/light.test.ts` 可以红：另外二十三套光还没跟上新模型。
 
-### 任务 1：花房的位置、尺寸和素模
+### Task 1：花房的位置、尺寸和素模
 
 **文件：** 新建 `src/layout/glasshouse.ts`、`tests/glasshouse.test.ts`；改 `layout/house.json`、`src/layout/types.ts`、`house.ts`、`src/world/palette.ts`、`tests/layout.test.ts`、`rooms.test.ts`
 
@@ -116,7 +116,7 @@ it('can be entered by two doorways and nowhere else', () => {
 - [ ] 家具（一楼，位置照设计）：`glasshouse-orange` 0.9×2.2×0.9；四盆阔叶按设计里的次序 `glasshouse-leaf-nw` 0.6×1.8×0.6、`-ne` 0.55×1.8×0.55、`-sw` 0.5×1.5×0.5、`-n` 0.4×1.2×0.4；`glasshouse-shrub` 0.5×1.2×0.5；`glasshouse-staging` 1.5×0.85×0.5；`glasshouse-table` 0.42×0.5×0.42；`glasshouse-armchair` 0.8×0.8×0.85，`rot` 205，`seat` `{ "h": 0.42, "stand": [-0.78, 0] }`；客厅 `plant-living` 0.5×1.8×0.5。
 - [ ] 写 `glasshouse.ts`：矮墙到 `sill`，上面是玻璃，方块都厚 0.18（真正的薄玻璃由 Blender 画）；西门两侧、门上方和东头 z 4.0–4.7 都要有。踏脚石的方块取半径的 0.85 倍，顶面 `stoneTop`。`expandHouse()` 并入方块和西门。`rooms.test.ts` 查家具在不在房间里时跳过花房的；`models.test.ts` 查家具节点时先跳过 `glasshouse-*` 和 `plant-living`，任务 6 去掉这个例外。
 
-### 任务 2：两处门，走通一圈
+### Task 2：两处门，走通一圈
 
 **文件：** 改 `src/world/Door.ts`、`Blinds.ts`、`World.ts`、`src/interact/doorShut.ts`、`src/main.ts`；测试 `door.test.ts`、`walk.test.ts`
 **接口：** 产出 `inSwing(feet: Vector3Like | null, spec: DoorSpec): boolean`（`doorShut.ts`）、`blindPlaces(): { at: Vector3; size: Vector3 }[]`（`Blinds.ts`）、认得 `double` 的 `Door`
@@ -137,7 +137,7 @@ it.each([['walking', false, 1 / 60], ['running', true, 1 / 60], ['at ten picture
 - [ ] 双开门两扇各半宽，合页在墙的外皮（`center + swing × thickness / 2`），z 1.65 和 3.25 各一；两扇用同一个模型，第二扇转 π。`inSwing`：在 `swing` 那一侧，离任一合页不到半个门宽加 0.25 米；只有 `double` 关门时多查这一条。
 - [ ] `glasshouse` 和 `slider` 一样，打开网页时是开的。`main.ts` 里通室外的门加上这两扇，声音按合页门。任务 6 之前模型里还没有这两扇，先用素模的门扇，不报错。
 
-### 任务 3：花房哪些算屋里，哪些算室外
+### Task 3：花房哪些算屋里，哪些算室外
 
 **文件：** 改 `src/world/rooms.ts`、`src/weather/shelter.ts`、`src/audio/soundscape.ts`、`echo.ts`、`Sound.ts`、`src/main.ts`、`src/layout/undergrowth.ts`、`litter.ts`、`src/outdoors/grass.ts`、`terrain.ts`、`Outdoors.ts`、`wildlife.ts`；测试 `glasshouse`、`audio`、`undergrowth`
 **接口：** 产出 `coverGlasshouse(heights: Float32Array, n: number): void`（`shelter.ts`）、`Opening.glass?: true`、`ECHOES: Record<RoomId | 'glasshouse', Echo>`
@@ -150,7 +150,7 @@ it.each([['walking', false, 1 / 60], ['running', true, 1 / 60], ['at ten picture
 - [ ] 数值。`coverGlasshouse` 把 `glassAt(z)` 写进高度图（取大的），`mapShelter` 去掉细东西之后再调用。`farFromHouse` 加 `&& !inGlasshouse(p, 0.5)`。花房里 `rainIndoors` = 1.15 × 雨，`outside` = 0.35 + 0.5 × 西门开度 /（1 +（距离 / 2.6）²）；客厅加 0.35 × 雨 ×（0.35 + 0.65 × 双开门开度）/（1 +（距离 / 2.6）²）；`glass` 的门透进来的室外声只算三成半。回声 `{ seconds: 0.5, wet: 0.24, bright: 7000, walls: [2.1, 2.3, 3.4, 4.6] }`。
 - [ ] 草离花房和石头 0.1 米，植物 0.2 米加自身半径；`snowDepth` 离花房 0.2–1.0 米渐薄；蝴蝶和萤火虫的去处去掉离花房 1.5 米以内的。雾（十二米外才起）、鸟（二十六米以上）、飘着的叶子和花瓣（离花房五米以上）量过，不用改。
 
-### 任务 4：猫去花房
+### Task 4：猫去花房
 
 **文件：** 改 `src/world/CatWalk.ts`、`CatMind.ts`、`Cat.ts`、`Household.ts`、`World.ts`；测试 `cat.test.ts`
 **接口：** 产出 `zoneOf(x: number, z: number): 'hall' | 'glasshouse' | 'garden'`、`isOut(x, z)`、`CatWalk.open: { slider: boolean; glasshouse: boolean }`、`CatMind.between(door: 'slider' | 'glasshouse'): boolean`；`Haunt.likes` 的第三个数是雨雪天有多想去
@@ -168,7 +168,7 @@ it('goes into the glasshouse by the double door only', () => {
   - `is noticed by the door it stands in`：猫在 (−5.9, 2.45) 和 (−6.5, 2.0) 时 `between('glasshouse')` 为真，`between('slider')` 为假。
 - [ ] `LAND.x0` 改 −11；`CLUTTER` 里柴筐那块的 z1 改 1.45；`footing` 加花房地面、门槛、平台西阶。两处新去处：(−7.2, 2.95) 趴着晒太阳；(−10.2, 2.95) 朝西坐在玻璃前，雨雪天最想去。等门的点各离门 0.45 米。两扇门的 `heed` 都问 `between`。
 
-### 任务 5：墙色、木框和屋里的绿
+### Task 5：墙色、木框和屋里的绿
 
 **文件：** 改 `layout/materials.json`、`blender/house.py`、`furniture.py`、`upstairs.py`、`things.py`、`src/render/surfaces.ts`（`tint`）、`src/weather/wet.ts`；新建 `tests/materials.test.ts`
 **接口：** 产出材质 `deck-skirt`、`celadon`、`wool-moss`、`glasshouse-frame`、`gilt`；`SurfaceDef.sealed?: number`；`wetShade(soaked: number, sealed: number): number`（着色器用同一个式子）
@@ -178,7 +178,7 @@ it('goes into the glasshouse by the double door only', () => {
 - [ ] Blender：平台侧板用 `deck-skirt`；`frame` 的木纹顺着长边；卫生间两行 `zellige` 改 `celadon`，厨房的不动；沙发盖毯和一个靠垫、床尾盖毯用 `wool-moss`；书墙顶上两盆垂下来的绿植；客厅 `plant-living`。黑色金属件都不变。
 - [ ] 看：`npm run assets layout`，再 `$BLENDER -b --factory-startup -P blender/preview.py -- house+room+suite+terrace+ground lakeside,living,bath,bedroom,books 64 960`，和 `look.jpg` 并排。墙不发亮、不发黑，屋里不到处是绿。
 
-### 任务 6：花房的模型和它自己的光
+### Task 6：花房的模型和它自己的光
 
 **文件：** 新建 `blender/glasshouse.py`、`tests/light.test.ts`；改 `blender/scene.py`、`bake.py`、`doors.py`、`src/render/assets.ts`、`surfaces.ts`、`src/world/World.ts`、`src/views.ts`；测试 `models.test.ts`
 **接口：** `GROUPS` 加 `glasshouse`，`PLAIN` 加 `garden`；`LeafLight` 的 `z` 改成 `axis: 'x' | 'z'` 和 `at: number`；`VIEWS` 第九个 `{ id: 'glasshouse', name: '花房', feet: [-6.75, 0.3, 2.3], yaw: 115, pitch: -6 }`
@@ -188,7 +188,7 @@ it('goes into the glasshouse by the double door only', () => {
 - [ ] `doors.py`：`glasshouse` 一扇宽 0.79 的木框玻璃门，0.95 高处横档，两面黄铜把手；`glasshouse-west` 同花房框。算光时西门关着、双开门敞着。`SIZE['glasshouse'] = 1024`；`$BLENDER -b --factory-startup -P blender/bake.py -- summer-clear 16` 出模型和粗光。
 - [ ] 网页：`glasshouse` 和外壳一起最先加载；朝西的门按 x 分里外；花房进影子图和湖面倒影，盆、花台、桌椅这些小东西不进倒影；扶手椅不进 `storeys.ground`，不然从卧室西窗看下去它会消失；雪天只藏 `moss`，花房的植物留着。`npm run dev -- --port 5190`，看 `?view=glasshouse`、`living`、`lakeside`。
 
-### 任务 7：花房灯
+### Task 7：花房灯
 
 **文件：** 改 `layout/house.json`、`src/layout/house.ts`、`blender/lanterns.py`、`fixtures.py`、`bake.py`、`src/render/glow.ts`、`warmth.ts`、`assets.ts`、`surfaces.ts`、`src/world/Circuit.ts`、`Halos.ts`；测试 `lights.test.ts`
 **接口：** `OutdoorFixture` 加 `pendant`；`GLOW[5] = ['glasshouse']`，`GLOW_PICTURES` 加 `f`，`GLOW_PARTS` 加 `glasshouse`；产出 `powerOf(ids: readonly string[], level: (id: string) => number): [number, number, number]`（`glow.ts`）、`GLASS_LAMP: { value: number }`（`Circuit.ts`）
@@ -198,7 +198,7 @@ it('goes into the glasshouse by the double door only', () => {
 - [ ] 光：第六张图；花房这一组也收客厅灯和炉火。照进客厅的那份放在 `-b` 的蓝通道（去掉 `bake.py` 里把它清零的那行），网页把它挪进炉火那张图空着的 alpha，乘 `GLASS_LAMP`；两张图大小不同就报错。`LAMP_TUNING.glasshouse` `{ power: 3, shine: 0.8, eyes: 0 }`；`SPOTS` 加 (−8.35, 2.5, 2.45)：花房灯 1.3、客厅灯 0.1、炉火 0.06；`BLOOM.pendant` [0.45, 0.4]。花房里的曝光走室外那条式子，和平台灯下一样，不另写。
 - [ ] 看：粗算 `lamps 32`、`glow 32`、`summer-clear-night 16 … light`。夜里关掉客厅所有的灯，门口地板上看得见花房灯的光；花房图里除灯罩外，亮度 ≥250 的像素少于 1%。
 
-### 任务 8：爬山虎
+### Task 8：爬山虎
 
 **文件：** 新建 `src/layout/creeper.ts`、`src/world/Creeper.ts`、`blender/creeper.py`、`tests/creeper.test.ts`；改 `layout/house.json`、`scripts/export-layout.mjs`、`blender/scene.py`、`src/world/World.ts`、`src/layout/litter.ts`
 
@@ -239,7 +239,7 @@ it('grows thinner, not bald, when fewer leaves are drawn', () => {
 - [ ] `Creeper.ts`：叶子三个尖、往下垂，每片 6 个三角形，`InstancedMesh`，只改 `count`；藤贴着墙，做成半圆的条，每段 4 个三角形；画得少时放大 `share^-0.5`，不超过 1.5 倍；受光、淋湿、夜里的灯和露台植物同一套。颜色随 `SEASON`：夏秋照设计，秋天五色按 6 : 5 : 4 : 2 : 1.2；春天 (.13, .20, .04)、(.10, .17, .035)，大小六成，枝尖的不画；冬天只剩藤。叶子不动。进湖面倒影和影子图，疏密变了不重画影子。
 - [ ] `export-layout.mjs` 写出 `creeper`；`blender/creeper.py` 按季节搭出藤和叶，算光时在场、不导出。秋天北墙、西墙脚和门口石阶加三十来片落叶。粗算一遍，走到墙跟前、墙角、平台上看。
 
-### 任务 9：名字、门牌和门口
+### Task 9：名字、门牌和门口
 
 **文件：** 新建 `scripts/make_sign.py`、`layout/sign.json`、`tests/name.test.ts`；改 `index.html`、`src/ui/Hud.ts`、`Photo.ts`、`README.md`、`assets/CREDITS.md`、`blender/house.py`、`glasshouse.py`（`moss`）、`src/layout/undergrowth.ts`；测试 `household.test.ts`、`undergrowth.test.ts`
 **接口：** `sign.json`：`{ font, unitsPerEm: 1000, glyphs: { 綠, 屋 } }`，每个字是一组轮廓，轮廓是 `[x, y, 在线上]` 的列表；`PlantSpot.byHand?: true`
@@ -248,7 +248,7 @@ it('grows thinner, not bald, when fewer leaves are drawn', () => {
 - [ ] 门牌：北墙 (−1.87, 中心 y 1.50)，0.28 × 0.68 × 0.035 胡桃木；字高 0.225，中心 y 1.65 和 1.35，刻进去 4 毫米，底和壁用 `gilt`。小图标换墨绿的屋。README 的按键“1–8”改“1–9”。
 - [ ] 门口：蕨六丛，(−2.45, −5.5) (−2.60, −6.0) (−2.40, −6.5) (0.25, −5.6) (0.40, −6.1) (0.20, −6.6)；`moss` 沿门廊石阶边和北墙脚的石头，照草图 `cushion_of_moss`，≤1.5 万三角形，冬天不画。看 `?view=porch`、`north`。
 
-### 任务 10：玻璃上的雨、雪和夜里的倒影
+### Task 10：玻璃上的雨、雪和夜里的倒影
 
 **文件：** 新建 `src/weather/GlassRoof.ts`；改 `src/weather/Panes.ts`、`src/render/assets.ts`（`Reflections`）、`src/world/World.ts`、`blender/snow.py`、`scene.py`；测试 `glasshouse.test.ts`、`models.test.ts`
 **接口：** `Panes.cover(root, isGlass, framed = 0, middle: readonly [number, number] = [0, 0])`；产出 `rainStrikes(out, at, middle: readonly [number, number]): boolean`（着色器用同一条式子）、`class GlassRoof { readonly mesh: Mesh; update(): void }`
@@ -257,24 +257,24 @@ it('grows thinner, not bald, when fewer leaves are drawn', () => {
 - [ ] 雨：竖直的玻璃照现有的雨滴，按各自的 `middle` 分里外；屋面的水顺坡一道道往下淌，只在下雨时画，一条绘制命令。雪：`snow.py` 里玻璃屋面只积 y ≤3.34 的下半截，边缘参差 ±0.12 米，厚 5 厘米；石阶、踏脚石照常盖雪。霜照现有窗子，只在下沿和角上。
 - [ ] 倒影：`Reflections` 加 `glasshouse`，人在花房里、夜里才用，`PANE` 取花房的盒子；开关灯后重拍一次。动手前看 `rain-panes` 分支并入没有，它也改 `Panes.ts`。
 
-### 任务 11：夏天晴天，一套完整的样子，停下给用户看
+### Task 11：夏天晴天，一套完整的样子，停下给用户看
 
 - [ ] 告诉用户要占显卡约半小时。关掉这边的网页，依次跑 `summer-clear 256`、`fire 64`、`lamps 96`、`fridge 512`、脚本 `lanterns`、`extras`。
 - [ ] 逐处看：湖边、平台、客厅、扶手椅上、花房里、入户门外、西侧、卧室西窗、卫生间、书墙。对照设计“做坏了会是什么样”七条，不对就改了再算。
 - [ ] 给用户六张图（和 `look.jpg` 同一角度的放在一起）和 `http://localhost:5190`，说明这时只能看夏天晴天。**等用户点头再往下。**
 
-### 任务 12：最难的五套，粗算定色
+### Task 12：最难的五套，粗算定色
 
 - [ ] `glow 48`；`autumn-clear`、`winter-clear-dusk`、`summer-rain`、`winter-snow-night`、`autumn-rain-night` 各跑 `32 … light`；清晨另看一套 `summer-clear-dawn`。
 - [ ] 每套看六处，并量：白天和黄昏三套，湖边、入户门外两张里墙面平均的绿比红和蓝都高 10% 以上；夜里两套，门廊灯照到的墙绿高过红；从客厅看西边，亮度 ≥250 的像素少于 2%；雪夜和雨夜花房里没有雨雪；黄昏客厅地上有叶影。只改颜色、曝光、灯的强弱，不动模型。
 
-### 任务 13：合并 `main`，二十四套一起算
+### Task 13：合并 `main`，二十四套一起算
 
 - [ ] `git merge main`。人物已经并入的话，按那边测试的写法各补一条：坐扶手椅脚着地；手碰得到两扇门的把手；V 退到身后时镜头不穿玻璃。花房里凡是问“人在哪”的地方都用脚下的位置，不用镜头。
 - [ ] 模型从此冻结：`npm run assets layout`，`summer-clear` 重出一次模型。
 - [ ] 和用户定一个晚上。脚本仿照 `/d/vibe/lvwu-kitchen/build/rebake/run.sh`：做完的记下来，断了能接着跑，出错就停；`fire 256`、`lamps 384`、`fridge 2048`、`glow 192`、`glow-snow 192`、`lanterns`、`extras` 也在里面。跑完 `tests/light.test.ts` 要绿。提交（光照走 Git LFS，约 0.4 GB）。
 
-### 任务 14：收尾、并入、推送
+### Task 14：收尾、并入、推送
 
 - [ ] 二十四套 × 六处（湖边、平台、客厅、花房、入户门外、卧室西窗）拼成对照图逐张看；湖面倒影里有花房和藤。
 - [ ] 显卡空着时测流畅度：`?debug=1`，`__lvwu.bench()` 和 `__lvwu.walk()` 走原来三条路加新的一圈，夏天、雨天、雪夜各一遍，再用 `__lvwu.info()` 数湖边和平台的绘制命令。量首次下载：最重的一套、和 `main` 相比多出多少。流畅度超了就依次减：远处叶子再减半；花房小东西不进倒影；花台上的小盆。墙色、木框、花房本身不减。

@@ -29,7 +29,7 @@ export function buildSolids(solids: Solid[], handrails: Handrail[] = []): THREE.
   const group = new THREE.Group();
   for (const [tone, list] of byTone) {
     const mesh = new THREE.Mesh(mergeGeometries(list), material(tone));
-    const clear = tone === 'glass' || tone === 'rail';
+    const clear = tone === 'glass' || tone === 'rail' || tone === 'glasshouse-glass';
     mesh.name = `solids-${tone}`;
     mesh.castShadow = !clear;
     mesh.receiveShadow = !clear;

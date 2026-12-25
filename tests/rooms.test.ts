@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { inGlasshouse } from '../src/layout/glasshouse';
 import { expandHouse } from '../src/layout/house';
 import { VIEWS } from '../src/views';
 import { ROOMS, behindHouse, exposureAt, facingShade, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
@@ -13,8 +14,8 @@ describe('rooms', () => {
     expect(ids).toEqual({ living: 'hall', kitchen: 'hall', bedroom: 'bed', study: 'study', bath: 'bath' });
     expect(roomAt(2, 3.3, 0)).toBe('landing');
     for (const f of expandHouse().furniture) {
-      // The terrace and the deck are outdoors.
-      if (f.level === 'f3' || f.base[2] > 4) continue;
+      // The terrace and the deck are outdoors, and the glasshouse is a place of its own.
+      if (f.level === 'f3' || f.base[2] > 4 || inGlasshouse({ x: f.base[0], y: f.base[1], z: f.base[2] })) continue;
       const r = ROOMS[roomAt(f.base[0], f.base[1], f.base[2])];
       expect(f.base[0] >= r.min.x && f.base[0] <= r.max.x && f.base[2] >= r.min.z && f.base[2] <= r.max.z, f.id).toBe(true);
     }

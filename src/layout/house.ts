@@ -1,4 +1,5 @@
 import data from '../../layout/house.json';
+import { glasshouseDoor, glasshouseSolids } from './glasshouse';
 import type { DoorSpec, Handrail, House, LevelId, PlacedItem, Ramp, SeatPlace, Solid, Vec3 } from './types';
 
 interface Opening {
@@ -184,6 +185,8 @@ export function expandHouse(): House {
   }
   for (const w of data.walls as Wall[]) expandWall(w, solids, doors);
   expandStairs(solids, ramps, handrails);
+  solids.push(...glasshouseSolids());
+  doors.push(glasshouseDoor());
   for (const b of data.blocks) solids.push(box(b.id, b.kind as Solid['kind'], b.min as Vec3, b.max as Vec3));
   for (const r of data.rails) {
     const y = levels[r.level as LevelId];

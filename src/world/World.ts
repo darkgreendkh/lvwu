@@ -201,7 +201,7 @@ export class World {
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
     this.surroundings.clear();
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,
-      () => [models.room, models.suite, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
+      () => [models.room, models.suite, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.doors.filter((d) => d.id !== 'slider').map((d) => d.object), ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
     this.surroundings.add(this.outdoors.group);
     this.creeper = new Creeper(assets.surfaces);
     this.scene.add(this.creeper.group);

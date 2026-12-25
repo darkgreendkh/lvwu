@@ -107,7 +107,7 @@ export class World {
   /** Exposure of everything beyond the walls; the same as `exposure` when one stands out there. */
   view = 1;
 
-  constructor(physics: PhysicsWorld, hooks: SitHooks) {
+  constructor(private readonly physics: PhysicsWorld, hooks: SitHooks) {
     const house = expandHouse();
     buildColliders(physics, house);
     this.scene.background = new THREE.Color(HORIZON);
@@ -155,10 +155,10 @@ export class World {
     this.addSeat(end, cushion, hooks);
   }
 
-  /** Ids of whatever the player can use: seats, lamps, switches, the awning. */
+  /** Ids of whatever the player can use: seats, lamps, switches, the awning, the fridge's doors. */
   usable(): Set<string> {
     const house = expandHouse();
-    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp || f.type === 'awning').map((f) => f.id), ...this.circuits.switches.map((s) => s.id)]);
+    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp || f.type === 'awning').map((f) => f.id), ...this.circuits.switches.map((s) => s.id), 'fridge-door', 'freezer-door']);
   }
 
   /** Swaps the whitebox for the finished house. Interactions and collisions stay as they are; what stands in the rooms comes with `furnish`. */
@@ -222,7 +222,7 @@ export class World {
       household.enter(this.current!.spec, this.sunlight, reflections);
       for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) for (const m of list) m.envMap ??= reflections.rooms[room] ?? assets.blank;
     };
-    const household = new Household(assets); for (const b of household.books) b.warm(renderer);
+    const household = new Household(assets, rest, this.physics); for (const b of household.books) b.warm(renderer);
     household.group.updateMatrixWorld(true);
     // Everything as it will be drawn, before its programs are made ready: whatever changes one afterwards has the picture stand still.
     for (const l of this.lamps) for (const g of LATER) { const shade = rest.models[g].children.find((n) => n.name === `${l.id}_shade`); if (shade) Lamp.glowing(shade as THREE.Mesh); }
@@ -270,7 +270,8 @@ export class World {
     }
     this.setQuality(this.quality);
     this.survey([models.room, models.suite, ...this.items.values()]);
-    this.household = household;
+    this.household = household; this.storeys.ground.push(household.fridge.group);
+    household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
     this.slider.heed = () => household.cat.spot.awake && household.cat.mind.between;
     this.scene.add(household.group);
     this.interactables.push(...household.interactables);
@@ -553,7 +554,7 @@ export class World {
     if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet, this.doorShut) : { ground: true, first: true, roof: true };
-    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, wayOut: this.slider.isOpen && this.slider.openness > 0.6, outside: !camera || !this.lakeHidden(feet) }) ?? false;
+    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, wayOut: this.slider.isOpen && this.slider.openness > 0.6, outside: !camera || !this.lakeHidden(feet) }) ?? false;
     if (this.household) { this.dim(); for (const r of this.household.changed) if (!changed.includes(r)) changed.push(r); }
     this.paintLamps();
     if (this.blinds) {

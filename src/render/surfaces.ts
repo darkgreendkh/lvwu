@@ -6,7 +6,7 @@ import { sparkle } from '../weather/snow';
 import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
 import { MOON_INDOORS, SHADOW_CENTRE, withDarkRooms } from './shadows';
-import { LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
+import { FRIDGE_COLOR, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
@@ -263,7 +263,8 @@ ${fire ? `
           vec3 glow = texture2D(fireMap, vLightMapUv).rgb * PI * fireLight;
           lightMapIrradiance += glow / (1.0 + 4.0 * dot(glow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${lamps ? `
-          vec3 lampGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + dot(texture2D(spillMap, vLightMapUv), spillLevel)' : ''}) * PI;
+          ${lamps.spill ? 'vec4 spilt = texture2D(spillMap, vLightMapUv);' : ''}
+          vec3 lampGlow = vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * (dot(texture2D(lampMap, vLightMapUv), lampLevels)${lamps.spill ? ' + dot(spilt.yzw, spillLevel.yzw)' : ''}) * PI${lamps.spill ? ` + vec3(${FRIDGE_COLOR.map((v) => v.toFixed(2)).join(', ')}) * spilt.x * spillLevel.x * PI` : ''};
           lightMapIrradiance += lampGlow / (1.0 + ${lamps.ease.toFixed(2)} * dot(lampGlow, vec3(0.3, 0.6, 0.1)));` : ''}
 ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           vec3 toWindow = (viewMatrix * vec4(${WINDOW}, 0.0)).xyz;

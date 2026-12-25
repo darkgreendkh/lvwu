@@ -25,8 +25,8 @@ def drum(glow, up):
 
 def dome(glow, up):
     """Spun metal dome over the island, pale inside; `y` is its rim."""
-    out = [(0.135, 0), (0.133, 0.03), (0.115, 0.075), (0.075, 0.112), (0.03, 0.128), (0.022, 0.16), (0, 0.162)]
-    return [lathe(out, (0, 0, 0), 'ceramic-dark', segs=48), lathe([(0.03, 0.122), (0.073, 0.107), (0.112, 0.072), (0.13, 0.03), (0.133, 0.0)], (0, 0, 0), 'linen-white', segs=48),
+    out = [(0.138, 0), (0.138, 0.004), *[(0.024 + 0.111 * math.cos(a), 0.006 + 0.124 * math.sin(a) ** 0.9) for a in np.linspace(0, math.pi / 2, 14)], (0.024, 0.136)]
+    return [lathe(out, (0, 0, 0), 'enamel', segs=48), lathe([(0.024, 0.134), (0.026, 0.138), (0.024, 0.142), (0.017, 0.146), (0.015, 0.166), (0.006, 0.174), (0, 0.174)], (0, 0, 0), 'brass', segs=28), tube([(math.cos(a) * 0.1375, 0.001, math.sin(a) * 0.1375) for a in np.linspace(0, 2 * math.pi, 49)], 0.0022, 'brass', segs=6, caps=False), lathe([(0.03, 0.122), (0.073, 0.107), (0.112, 0.072), (0.13, 0.03), (0.133, 0.0)], (0, 0, 0), 'linen-white', segs=48),
             lathe([(0.0, 0.028), (0.028, 0.036), (0.038, 0.062), (0.026, 0.095), (0, 0.10)], (0, 0, 0), f'lamp@{glow}', segs=24)] + rod(0, 0, 0.155, up)
 
 
@@ -100,6 +100,11 @@ def shine(circuits):
             o = bpy.data.objects.new(d.name, d); bpy.context.scene.collection.objects.link(o)
             c, s = math.cos(f['rotY']), math.sin(f['rotY']); x, y, z = f['base']
             o.location = V(x + dx * c + dz * s, y + up, z - dx * s + dz * c)
+    if 'fridge' in circuits:
+        # What comes out of the open fridge: a pale sheet of light before its mouth, turned away from the door that stands open.
+        x, y, z = next(f['base'] for f in HOUSE['furniture'] if f['id'] == 'fridge')
+        d = bpy.data.lights.new('Lamp-fridge', 'AREA'); d.shape = 'RECTANGLE'; d.size, d.size_y = 0.5, 1.1; d.energy = 9; d.color = circuits['fridge']; d.spread = math.radians(150)
+        o = bpy.data.objects.new(d.name, d); bpy.context.scene.collection.objects.link(o); o.location = V(x - 0.40, y + 1.2, z); o.rotation_euler = V(-1, -0.06, 0.24).to_track_quat('-Z', 'Y').to_euler()
     for g in LIGHTS:
         if g['id'] not in circuits: continue
         for i, f in enumerate(g['fixtures']):
@@ -137,9 +142,9 @@ def prepare():
 
 
 RGB = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
-# What one group of meshes is lit by. The hall has six circuits, and the corridor's lamps shine down the stairwell into it: three pictures there.
+# What one group of meshes is lit by. The hall has six circuits, the corridor's lamps shine down the stairwell into it, and the open fridge throws its light on the floor: three pictures there.
 # `channel` in layout/house.json and STANDING_CHANNEL in src/world/Circuit.ts say where to find each.
-PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1], 'floor-lamp': RGB[2]}), ('-b', {'dining-pendant': RGB[0]})] for g in ('shell', 'room')}
+PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-a', {'entry': RGB[0], 'corridor': RGB[1], 'floor-lamp': RGB[2]}), ('-b', {'dining-pendant': RGB[0], 'fridge': RGB[1]})] for g in ('shell', 'room')}
 PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'bed-lamp': RGB[1], 'desk-lamp': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}
 # What the lamps throw on everything out of doors, through the windows and from the lamps out there: five pictures, in the order of GLOW in src/render/glow.ts.
 GLOW_PASSES = [('-a', {'living': RGB[0], 'dining-pendant': RGB[1], 'kitchen': RGB[2]}), ('-b', {'bedroom': RGB[0], 'study': RGB[1], 'stairs': RGB[2], 'corridor': RGB[2]}),

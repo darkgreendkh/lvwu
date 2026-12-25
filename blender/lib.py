@@ -216,6 +216,8 @@ def slab(size, at, mat, radius=0.05, bevel=0.004, grain='x', corner=8, rot=0):
 def tube(points, radii, mat, segs=12, caps=True, smooth_path=0):
     """A round bar along points; radii: one number or one per point. UV: u round it, v along it, in metres."""
     pts = [Vector(p) for p in points]
+    # Fewer radii than points: spread along them.
+    if not isinstance(radii, (int, float)) and len(radii) < len(pts): radii = list(np.interp(np.linspace(0, 1, len(pts)), np.linspace(0, 1, len(radii)), radii))
     if smooth_path:
         out = []
         for i in range(len(pts) - 1):
@@ -489,6 +491,56 @@ def pillow(s, t, at, mat, rot=(0, 0, 0), chop=0.0, seed=0, n=24, tall=None):
     return [finish(bm, 'pillow', mat, uv=True), tube([m @ Vector(spot(u, v, 1)) for u, v in ring], 0.0032, mat, segs=6, caps=False)]
 
 
+def two_skins(middle, long, wide, mat, thick, bands=(), hems=False):
+    """Cloth with a front, a back and closed sides round the points `middle`[along][across]; `long` = metres along at each row. `bands`: (from, to, material) woven in along the way."""
+    last, n = len(middle) - 1, len(middle[0]) - 1; out = []; fu = _along(middle[len(middle) // 2])
+    def up(i, j): return ((middle[min(i + 1, last)][j] - middle[max(i - 1, 0)][j]).cross(middle[i][min(j + 1, n)] - middle[i][max(j - 1, 0)])).normalized()
+    of = [next((k for k, (a, b, _) in enumerate(bands) if a <= (long[i] + long[i + 1]) / 2 < b), -1) for i in range(last)]
+    for piece in sorted(set(of)):
+        bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat')
+        for side in (-1, 1):
+            ox, oy = sheet(); rows = [[bm.verts.new(middle[i][j] + up(i, j) * side * thick / 2) for j in range(n + 1)] for i in range(last + 1)]
+            for i in range(last):
+                if of[i] != piece: continue
+                for j in range(n):
+                    corners = ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))[::-side]; f = bm.faces.new([rows[a][b] for a, b in corners])
+                    for lp, (a, b) in zip(f.loops, corners): lp[layer].uv = (b / n * wide, long[a]); lp[cut].uv = (ox + fu[b], oy + long[a])
+        for v in [v for v in bm.verts if not v.link_faces]: bm.verts.remove(v)
+        out.append(finish(bm, 'cloth', bands[piece][2] if piece >= 0 else mat, uv=True))
+    # The selvedge closes the two layers along the sides, a hem at the ends.
+    for j in (0, n): out.append(tube([row[j] for row in middle], thick * 0.62, mat, segs=6))
+    if hems:
+        for i in (0, last): out.append(tube(middle[i], thick * 0.62, mat, segs=6))
+    return out
+
+
+def smooth_way(points, k=8, marks=()):
+    """A soft curve through (x, y) points, and the metres along it; `marks` = metres where a row must lie, from the end when negative."""
+    pts = [Vector((x, y, 0)) for x, y in points]; fine = []
+    for i in range(len(pts) - 1):
+        p0, p1, p2, p3 = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(len(pts) - 1, i + 2)]
+        for q in range(k):
+            t = q / k; fine.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    fine.append(pts[-1]); long = _along(fine)
+    for m in marks:
+        m = m if m >= 0 else long[-1] + m; i = next(i for i, l in enumerate(long) if l > m)
+        if min(m - long[i - 1], long[i] - m) > 1e-4: fine.insert(i, fine[i - 1].lerp(fine[i], (m - long[i - 1]) / (long[i] - long[i - 1]))); long = _along(fine)
+    return fine, long
+
+
+def towel_over(points, wide, mat, thick=0.008, bands=(), bend=lambda x: 0.0, ripple=0.004, seed=0, step=0.014, lift=0.0):
+    """A folded towel hung over something, lying smooth: `points` is its way over, [(out, y), ...] from one hem to the other; `bend`(x) = how much further out what it hangs over lies there.
+    Item-local: it runs along x and hangs down on the -z side."""
+    fine, long = smooth_way(points, marks=[m for a, b, _ in bands for m in (a, b)]); top = max(p.y for p in fine); n = max(6, round(wide / step))
+    def spot(i, x):
+        d = (fine[min(i + 1, len(fine) - 1)] - fine[max(i - 1, 0)]).normalized(); q = fine[i]; hang = min(1, (top - q.y) / 0.2)
+        nx, ny = (-d.y, d.x); s = 1 if (nx * (q.x - fine[len(fine) // 2].x) + ny * 0.2) >= 0 else -1
+        # Falls in a few long, shallow waves that open towards the hem.
+        wave = ripple * hang * (math.sin(x * 34 + seed) + 0.6 * math.sin(x * 57 + seed * 2.3 + long[i] * 2)); out = q.x + s * nx * lift + wave; y = q.y + s * ny * lift
+        return Vector((x * (1 - 0.035 * hang) + 0.006 * hang * math.sin(seed + long[i] * 4), y, -(bend(x) + out)))
+    return two_skins([[spot(i, (j / n - 0.5) * wide) for j in range(n + 1)] for i in range(len(fine))], long, wide, mat, thick, bands, hems=True)
+
+
 def throw_over(path_, wide, at, mat, thick=0.007, seed=0, turn=0, fringe=0.05):
     """A woollen throw lying over an edge: `path_` is its way across, [(x, y), ...]; it runs `wide` metres along z in soft folds that deepen where it hangs."""
     pts = [Vector((x, y, 0)) for x, y in path_]; fine = []
@@ -506,21 +558,9 @@ def throw_over(path_, wide, at, mat, thick=0.007, seed=0, turn=0, fringe=0.05):
         fold = (0.5 + 0.5 * math.sin(u * 31 + 1.4 * math.sin(u * 9 + seed) + long[i] * 1.5)) * (0.004 + 0.022 * hang) + 0.004 * noise.noise(Vector((z * 9, long[i] * 9, seed)))
         skew = 0.035 * math.sin(long[i] * 5 + seed)
         return p + n * (0.004 + fold) + Vector((0, 0, z * (1 - 0.10 * hang) + skew))
-    bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); cut = bm.loops.layers.uv.new('Flat')
-    middle = [[spot(i, (j / nz - 0.5) * wide) for j in range(nz + 1)] for i in range(len(fine))]; last = len(fine) - 1
-    def up(i, j): return ((middle[min(i + 1, last)][j] - middle[max(i - 1, 0)][j]).cross(middle[i][min(j + 1, nz)] - middle[i][max(j - 1, 0)])).normalized()
-    fu = _along(middle[len(fine) // 2])
-    for side in (-1, 1):
-        ox, oy = sheet(); rows = [[bm.verts.new(middle[i][j] + up(i, j) * side * thick / 2) for j in range(nz + 1)] for i in range(len(fine))]
-        for i in range(last):
-            for j in range(nz):
-                f = bm.faces.new([rows[a][b] for a, b in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))][::-side])
-                for lp, (a, b) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))[::-side]): lp[layer].uv = (b / nz * wide, long[a]); lp[cut].uv = (ox + fu[b], oy + long[a])
+    middle = [[spot(i, (j / nz - 0.5) * wide) for j in range(nz + 1)] for i in range(len(fine))]
     m = Matrix.Translation(at) @ Matrix.Rotation(math.radians(turn), 4, 'Y')
-    bm.transform(m)
-    out = [finish(bm, 'throw', mat, uv=True)]
-    # The selvedge closes the two layers along the sides.
-    for j in (0, nz): out.append(tube([m @ middle[i][j] for i in range(len(fine))], thick * 0.62, mat, segs=6))
+    out = two_skins([[m @ q for q in row] for row in middle], long, wide, mat, thick)
     if fringe:
         for i, down in ((0, -1), (len(fine) - 1, 1)):
             for j in range(1, nz, 2):

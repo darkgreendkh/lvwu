@@ -3,6 +3,8 @@ import { OUTER } from '../layout/house';
 
 /** Colour of every lamp, and of the hearth. */
 export const LAMP_COLOR = [1, 0.77, 0.54] as const;
+/** The lamp in the fridge is a cool one. */
+export const FRIDGE_COLOR = [0.86, 0.93, 1] as const;
 export const FIRE_COLOR = [1, 0.4, 0.115] as const;
 
 /** Where lamp light comes from as seen by things without baked light: rain, flakes, the terrace's plants and cloth, the outer face of doors.

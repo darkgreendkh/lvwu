@@ -246,11 +246,12 @@ def bathtub(w, h, d):
     y = h + 0.018
     p += [lathe([(0, 0), (0.034, 0), (0.036, 0.075), (0.033, 0.075), (0.032, 0.05), (0, 0.05)], (-0.30, y, 0.2), 'ceramic', segs=28), pot(0.05, 0.02, (-0.30, y, -0.24), 'ceramic-dark', wall=0.004, foot=0.7), slab((0.07, 0.022, 0.045), (-0.30, y + 0.018, -0.24), 'wax', radius=0.018, bevel=0.007, rot=25)]
     p += book((-0.30, y, -0.02), 0.12, 0.18, 0.018, BOOK[6], rot=(0, 97, 0))
-    hard = [box((w - 0.1, 0.35, 0.05), (0, h - 0.176, -b + 0.028), 'towel', bevel=0.018, seg=3)]
-    tw = drape(0.42, 0.62, (0.42, h + 0.06, -b + 0.05), 'towel', hard, frames=55, step=0.024, thickness=0.011)
-    for v in tw.data.vertices: v.co.y = min(v.co.y, b + 0.055)
-    gone(hard)
-    return p + [tw]
+    # A bath towel, folded once lengthwise, hung smoothly over the near rim; it follows the curve of the tub.
+    x0 = 0.27; rim = lambda x: b * (1 - min(1, abs(x + x0) / a) ** 2.7) ** (1 / 2.7)
+    way = lambda out, into: [(0.017, h - out), (0.018, h - out / 2), (0.014, h - 0.03), (0.006, h - 0.002), (-0.018, h + 0.009), (-0.042, h - 0.004), (-0.062, h - 0.05), (-0.078, h - into * 0.6), (-0.100, h - into)]
+    for lift, out, into, wide in ((0.0, 0.33, 0.21, 0.35), (0.013, 0.31, 0.225, 0.342)):
+        p += [move(o, (x0, 0, 0)) for o in towel_over(way(out, into), wide, 'towel', thick=0.011, bend=rim, bands=((0.055, 0.075, 'linen-sand'), (0.085, 0.092, 'linen-sand')) if lift else (), seed=3, lift=lift)]
+    return p
 
 
 def shower(w, h, d):

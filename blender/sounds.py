@@ -238,7 +238,26 @@ def shutter():
     return band(r, 1200, 6000) * (np.exp(-t * 170) + 0.8 * np.exp(-np.maximum(0, t - 0.09) * 130) * (t > 0.09)) + np.sin(2 * np.pi * 180 * t) * np.exp(-t * 55) * 0.3
 
 
-MADE = {'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
+
+def fridge(opens):
+    """The seal lets go with a soft kiss and the bottles in the door touch; shut, it lands on its magnet and they chatter longer."""
+    q = np.random.default_rng(21 if opens else 34); n = int(RATE * (0.7 if opens else 0.85)); t = np.arange(n) / RATE; r = q.normal(size=n); hit = 0.05
+    since = np.maximum(0, t - hit); after = t > hit
+    if opens: y = band(r, 180, 900) * np.exp(-((t - hit) / 0.018) ** 2) * 1.0 + band(np.roll(r, 501), 500, 2400) * np.exp(-((t - 0.12) / 0.05) ** 2) * 0.16 + np.sin(2 * np.pi * 105 * since) * np.exp(-since * 38) * after * 0.35
+    else: y = np.sin(2 * np.pi * (72 + 40 * np.exp(-since * 40)) * since) * np.exp(-since * 22) * after * 1.0 + band(r, 120, 700) * np.exp(-since * 48) * after * 0.9
+    for k in range(5 if opens else 9):
+        s = hit + 0.02 + abs(q.normal(0, 0.10 if opens else 0.13)); f = q.uniform(2100, 4300); u = np.maximum(0, t - s)
+        y += sum(np.sin(2 * np.pi * f * m * u) * g for m, g in ((1, 1), (2.32, 0.45), (3.9, 0.2))) * np.exp(-u * q.uniform(35, 70)) * (t > s) * q.uniform(0.02, 0.07) * (0.7 if opens else 1)
+    return y * np.clip((t[-1] - t) / 0.1, 0, 1)
+
+
+def hum():
+    """Its compressor, heard while a door stands open. Loops."""
+    n = RATE * 4; t = np.arange(n) / RATE
+    return sum(np.sin(2 * np.pi * f * t + p) * g for f, p, g in ((50, 0, 0.6), (100, 1, 1.0), (150, 2, 0.35), (200, 0.4, 0.4), (300, 1.7, 0.16), (100.25, 0, 0.3))) + band(rng.normal(size=n), 160, 900) * 0.25
+
+
+MADE = {'fridge-open': (lambda: fridge(True), 80), 'fridge-close': (lambda: fridge(False), 80), 'fridge-hum': (hum, 64), 'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
         'quack-1': (lambda: quack(1), 64), 'quack-2': (lambda: quack(5), 64), 'quack-3': (lambda: quack(8), 64), 'oar-1': (lambda: stroke(1), 80), 'oar-2': (lambda: stroke(2), 80), 'oar-3': (lambda: stroke(3), 80), 'page-1': (lambda: page(1), 80), 'page-2': (lambda: page(2), 80), 'knob': (knob, 64), 'shutter': (shutter, 64)}
 os.makedirs(OUT, exist_ok=True)
 wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else list(MADE)

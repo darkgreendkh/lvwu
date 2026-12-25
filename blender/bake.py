@@ -3,6 +3,7 @@ blender -b -P blender/bake.py -- <scene> [samples] [group,...] [light]   -> publ
 
 The first scene (BASE) also makes the models, public/assets/house/<group>.glb, and lays out their light texture; the others
 light the same layout, kept in build/uv. The settled snow comes from the first winter scene in the same way. `light`: only light the models there are, make none, so the other scenes stay valid. `fire` as the scene bakes the hearth's glow on the hall, `lamps` that of the lamps on every room; all scenes share both.
+`fridge` bakes and exports what is inside the fridge (blender/fridge.py), by its own lamp: it stands apart from the house's models.
 `mend` with the first scene: lays out anew only the smallest faces of the groups named, over the light there is, and exports them; all scenes stay valid.
 `glow` bakes what every lamp, indoors and out, throws on the outside of the house, the terrace and the ground, `glow-snow` the same on the settled snow; the nights share these.
 Baked light = sky (direct and bounced) + sun (bounced only). The web page adds the sun itself.
@@ -21,7 +22,7 @@ BASE = 'summer-clear'
 WINTER = 'winter-snow'
 SCENE = args[0] if args else BASE
 FIRE, LAMPS, SPILT = SCENE == 'fire', SCENE == 'lamps', SCENE in ('glow', 'glow-snow')
-SHARED = FIRE or LAMPS or SPILT
+SHARED = FIRE or LAMPS or SPILT or SCENE == 'fridge'
 if not SHARED: scene.NOW['scene'] = SCENE; scene.weather()
 if SCENE == 'glow-snow': scene.NOW['scene'] = WINTER
 KEEP = 16 if not SHARED and scene.weather().get('night') else 1      # src/render/assets.ts divides by it
@@ -36,6 +37,9 @@ LIT = OUT if SHARED else path('public/assets/scenes', SCENE)
 for d in (OUT, LIT, path('build/uv')): os.makedirs(d, exist_ok=True)
 clock = time.time()
 def say(*a): print(f'[{time.time() - clock:5.1f}s]', *a, flush=True)
+
+
+def read_json(f): return json.load(open(f)) if os.path.exists(f) else {}
 
 
 def select(obs):
@@ -69,7 +73,7 @@ def unwrap(obs, size):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.average_islands_scale()
-    bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 4) / size, shape_method='AABB')
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 2.5) / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
     for o in obs: o.data.polygons.foreach_set('hide', np.zeros(len(o.data.polygons), bool))
     borrow_light(obs)
@@ -262,14 +266,14 @@ def bake(group, obs, name=None):
     nor = look('NORMAL', normal_space='OBJECT')
     # Surfaces no lamp reaches are dark, not empty: their neighbours' light must not flow into them.
     if LAMPS or SPILT: total[..., :3] += 1e-6 * (np.abs(pos).sum(2, keepdims=True) > 0)
-    lit = total[..., :3].sum(2) > 0
-    total[..., :3] = tidy(total[..., :3], pos, nor, group in ('upper', 'suite') if LAMPS else group in ('shell', 'upper') and not SHARED)
+    total[..., :3] = tidy(total[..., :3], pos, nor, group in ('upper', 'suite') if LAMPS else group == 'fridge' or group in ('shell', 'upper') and not SHARED)
     turn = np.array(whole.matrix_world.to_3x3().normalized(), np.float32)
-    moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], lit) if SCENE == BASE else 0
+    # By where the surface lies, not by its light: what stands wedged between two books is black and still has a place of its own.
+    moved = rescue(obs, size, pos, (nor * 2 - 1) @ turn.T, total[..., :3], np.abs(pos).sum(2) > 0) if SCENE in (BASE, 'fridge') else 0
     if SPILT:
         # Soft enough for half the resolution.
         total = total.reshape(size // 2, 2, size // 2, 2, 4).mean((1, 3)); img = bpy.data.images.new(f'half-{group}', size // 2, size // 2, float_buffer=True); img.colorspace_settings.name = 'Non-Color'
-    if LAMPS and (name or group).endswith('-b'): total[..., 1:3] = 0   # one circuit in here; the page reads only red
+    if LAMPS and (name or group).endswith('-b'): total[..., 2] = 0   # two circuits in here: the page reads red and green
     img.pixels.foreach_set(total.ravel()); img.update()
     bpy.data.objects.remove(whole, do_unlink=True)
     for o in obs: o.hide_render = bool(o.get('card'))
@@ -363,11 +367,19 @@ def export(name, obs):
 
 bpy.context.preferences.view.show_splash = False
 reset()
+if SCENE == 'fridge':
+    import fridge, kitchen
+    SIZE['fridge'] = 1024; stamp = read_json(path(OUT, 'manifest.json')); obs = fridge.build(); rng.seed(sum(map(ord, 'fridge')))
+    around = [join('fridge', flat(kitchen.fridge(*fridge.ITEMS['fridge']['size'])), fridge.ITEMS['fridge']['base'], fridge.ITEMS['fridge']['rotY']), *kitchen.doors()]
+    unwrap(obs, SIZE['fridge']); fridge.swing(obs + around, fridge.AJAR); scene.light(False, False); fridge.lamp(); bake('fridge', obs); fridge.swing(obs, 0)
+    stamp['fridge'] = int(time.time())
+    for o in obs: o['build'] = stamp['fridge']
+    export('fridge', obs); json.dump(stamp, open(path(OUT, 'manifest.json'), 'w')); say('done'); sys.exit()
 made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
 groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'snow': made.get('snow')}
 say('built')
 file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
-read = lambda f: json.load(open(f)) if os.path.exists(f) else {}
+read = read_json
 # stamp: which build of the models. lit: which build this scene's light belongs to, and when it was made.
 stamp = read(file)
 lit = {} if SHARED else read(lit_file)

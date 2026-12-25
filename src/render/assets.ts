@@ -91,19 +91,19 @@ function asLight(t: THREE.Texture): THREE.Texture {
 
 interface LampLight { map: THREE.Texture; spill: THREE.Texture | null }
 
-/** The lamps' light on one group of meshes, a circuit per channel. The hall has more than a picture holds: its fourth comes in the red of a second one, beside the light from the corridor upstairs and the floor lamp, and the lamp over the table in a third; those are moved into the free fourth channels. */
+/** The lamps' light on one group of meshes, a circuit per channel. The hall has more than a picture holds: its fourth comes in the red of a second one, beside the light from the corridor upstairs and the floor lamp; a third has the lamp over the table and the open fridge. Those go where the first two have room: in the fourth channels, and in the red one that has just been emptied. */
 async function loadLamps(group: string, stamps: Record<string, number>, manager: THREE.LoadingManager): Promise<LampLight | null> {
   const stamp = stamps[`lamps-${group}`];
   if (stamp !== stamps[group]) return null;
   const four = group === 'shell' || group === 'room';
   const [rgb, a, b] = await Promise.all(['', ...(four ? ['-a', '-b'] : [])].map((part) => loadLight(`/assets/house/lamps-${group}${part}.exr?${stamp}`, manager))) as [THREE.DataTexture, THREE.DataTexture?, THREE.DataTexture?];
-  // The red of one picture becomes the fourth channel of another.
-  const tuck = (to: THREE.DataTexture, from?: THREE.DataTexture): void => {
-    const into = to.image.data as unknown as Uint16Array; const red = from?.image.data as unknown as Uint16Array | undefined;
-    for (let i = 3; i < into.length; i += 4) into[i] = red ? red[i - 3] : 0;
+  // One channel of a picture moves into another.
+  const tuck = (to: THREE.DataTexture, channel: number, from?: THREE.DataTexture, of = 0): void => {
+    const into = to.image.data as unknown as Uint16Array; const source = from?.image.data as unknown as Uint16Array | undefined;
+    for (let i = 0; i < into.length; i += 4) into[i + channel] = source ? source[i + of] : 0;
   };
-  tuck(rgb, a);
-  if (a) tuck(a, b);
+  tuck(rgb, 3, a);
+  if (a) { tuck(a, 3, b); tuck(a, 0, b, 1); }
   b?.dispose();
   return { map: asLight(rgb), spill: a ? asLight(a) : null };
 }
@@ -202,7 +202,7 @@ const LAMPLIT = ['shell', 'room', 'upper', 'suite'] as const;
 
 export interface Loaded { assets: Assets; scene: SceneAssets; /** Brings in what stands in the rooms. */ rest(): Promise<Rest> }
 /** The rooms' things, dressed but not yet standing in the house, and the materials that came with them. */
-export interface Rest { models: Record<(typeof LATER)[number], THREE.Group>; materials: THREE.MeshStandardMaterial[]; textures: THREE.Texture[] }
+export interface Rest { models: Record<(typeof LATER)[number], THREE.Group>; materials: THREE.MeshStandardMaterial[]; textures: THREE.Texture[]; /** What is inside the fridge (blender/fridge.py), by name: lit by its own lamp, and shown only while its doors are open. */ fridge: Record<string, THREE.Object3D> }
 
 /** Downloads the house, the grounds and one scene, all that is seen from the lake; `rest` then brings in the furniture. Rejects with a readable reason when something is missing.
  *  `apart`: items that stay objects of their own because the player can use them. */
@@ -288,8 +288,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const seen = new Set(surfaces.all); const quiet = new THREE.LoadingManager();
     const coat = async (pose: string): Promise<THREE.Texture> => { const t = await new THREE.TextureLoader(quiet).loadAsync(`/assets/house/coat-${pose}.webp?${manifest.extras}`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
-    const [extras, room, suite, asleep, awake] = await Promise.all([
-      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), coat('asleep'), coat('awake'),
+    const [extras, room, suite, inside, cold, asleep, awake] = await Promise.all([
+      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'),
       loadFire('room', quiet), loadLamp('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
@@ -300,11 +300,12 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     result.extras = await unhurried(dressExtras(extras, surfaces));
     for (const o of Object.values(result.extras)) o.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !materials.includes(m)) materials.push(m); });
     for (const n of IN_HALL) result.extras[n].traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !result.reflecting.hall.includes(m)) result.reflecting.hall.push(m); });
+    const fridge = await unhurried(dressFridge(inside, surfaces, { map: asLight(cold), probe: { texture: blank, min: ROOMS.hall.min, max: ROOMS.hall.max } }, materials, result.reflecting.hall));
     await surfaces.arrived();
     complain();
-    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake);
+    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake, cold);
     for (const t of [fire.room, lamps.room?.map, lamps.room?.spill, lamps.suite?.map, ...LATER.map((g) => scene.light[g])]) if (t) textures.push(t);
-    return { models: { room, suite }, materials, textures };
+    return { models: { room, suite }, materials, textures, fridge };
   };
   return { assets: result, scene, rest };
 }
@@ -343,6 +344,27 @@ function* dressExtras(root: THREE.Object3D, surfaces: Surfaces): Generator<void,
     yield;
   }
   return all;
+}
+
+/** Gives the insides of the fridge their materials: a set of its own for each of its two rooms, whose lamps come on by themselves. */
+function* dressFridge(root: THREE.Object3D, surfaces: Surfaces, light: BakedLight, materials: THREE.MeshStandardMaterial[], reflecting: THREE.MeshStandardMaterial[]): Generator<void, Record<string, THREE.Object3D>> {
+  const caches: Record<string, Map<string, THREE.MeshStandardMaterial>> = {}; const nodes = [...root.children];
+  for (const node of nodes) {
+    const cache = caches[node.name.split('-')[0]] ??= new Map<string, THREE.MeshStandardMaterial>();
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
+      if (family) tint(mesh.geometry, made);
+      let m = cache.get(name);
+      if (!m) { cache.set(name, m = surfaces.make(name, light)); m.userData.room = 'hall'; materials.push(m); reflecting.push(m); }
+      mesh.material = m; mesh.receiveShadow = name !== 'glass';
+      if (name === 'glass') mesh.renderOrder = 5;
+    });
+    yield;
+  }
+  yield* merging(root, new Set(nodes.map((n) => n.name)));
+  return Object.fromEntries([...root.children].map((n) => { n.removeFromParent(); return [n.name, n]; }));
 }
 
 /** The room a switch of the outdoor lamps hangs in; null for those outside, and for the lamps. */

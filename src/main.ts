@@ -17,6 +17,7 @@ import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
+import { inGlasshouse } from './layout/glasshouse';
 import { expandHouse } from './layout/house';
 import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick } from './scenes';
@@ -250,7 +251,8 @@ async function start(): Promise<void> {
       world.update(dt, player.position, camera);
       physics.step(dt);
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness, ...(d.id === 'glasshouse' && { glass: true as const }) })), world.airs), camera,
+        inGlasshouse(player.position) ? 'glasshouse' : insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on);
     }

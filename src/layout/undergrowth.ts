@@ -1,3 +1,4 @@
+import { glasshouseDistance, stoneDistance } from './glasshouse';
 import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
 import { chance, treeSpots } from './trees';
 
@@ -11,7 +12,7 @@ export const SOLID_ROCK = 0.3;
 export const ROCK_RADIUS = 0.5;
 
 let laidOut: readonly PlantSpot[] | null = null;
-/** Everything that grows or lies between the trees. Nothing on paths, by the house, or on the jetty. Worked out once: it takes a tenth of a second. */
+/** Everything that grows or lies between the trees. Nothing on paths, by the house or the glasshouse, or on the jetty. Worked out once: it takes a tenth of a second. */
 export function undergrowth(): readonly PlantSpot[] { return laidOut ??= layOut(); }
 
 function layOut(): PlantSpot[] {
@@ -21,7 +22,7 @@ function layOut(): PlantSpot[] {
   const onPath = (x: number, z: number, r: number): boolean => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => pathMask(x + a, z + b) > 0);
   const byJetty = (x: number, z: number): boolean => x > JETTY.x0 - 1.2 && x < JETTY.x1 + 1.2 && z > JETTY.z0 - 1.5 && z < JETTY.z1 + 1;
   const put = (kind: PlantKind, x: number, z: number, scale: number, r: number, spring?: true): void => {
-    if (houseDistance(x, z) < 1 + r || byJetty(x, z) || onPath(x, z, r)) return;
+    if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || byJetty(x, z) || onPath(x, z, r)) return;
     out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, ...(spring && { spring }) });
   };
 

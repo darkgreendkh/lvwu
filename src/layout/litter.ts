@@ -1,3 +1,4 @@
+import { glasshouseDistance } from './glasshouse';
 import { GROUNDS, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance, shorePoint, smoothstep } from './grounds';
 import { blossoming, chance, treeSpots, type TreeSpot } from './trees';
 
@@ -56,7 +57,7 @@ export function fallenLeaves(): Fallen[] {
   for (let i = 0; i < 76000; i++) {
     const x = PX + (2 * chance(i, 1, 21) - 1) * reach; const z = PZ + (2 * chance(i, 2, 21) - 1) * reach;
     const d = shoreDistance(x, z);
-    if (Math.hypot(x - PX, z - PZ) > reach || d < 0.15 || houseDistance(x, z) < 0.2 || onBoards(x, z)) continue;
+    if (Math.hypot(x - PX, z - PZ) > reach || d < 0.15 || houseDistance(x, z) < 0.2 || glasshouseDistance(x, z) < 0.12 || onBoards(x, z)) continue;
     const path = pathMask(x, z);
     // The wind carries a few everywhere and sweeps most of them off the gravel to its edges.
     const thick = (0.34 + 0.66 * leafFall(x, z)) * (path > 0.9 ? 0.5 : path > 0 ? 2 : 1) * (0.55 + 0.45 * Math.sin(x * 1.3 + 2 * Math.sin(z * 0.9)));
@@ -106,7 +107,7 @@ export function fallenPetals(): Fallen[] {
   for (const [k, t] of [...blossoming(treeSpots())].entries()) for (let i = 0; i < 2600; i++) {
     const a = chance(i, k, 41) * Math.PI * 2; const r = (0.34 * t.height + 2.2) * Math.sqrt(chance(i, k, 42));
     const x = t.x + 0.4 + Math.cos(a) * r; const z = t.z + 0.25 + Math.sin(a) * r;
-    if (shoreDistance(x, z) < 0.15 || houseDistance(x, z) < 0.2 || chance(i, k, 43) > petalFall(x, z)) continue;
+    if (shoreDistance(x, z) < 0.15 || houseDistance(x, z) < 0.2 || glasshouseDistance(x, z) < 0.12 || chance(i, k, 43) > petalFall(x, z)) continue;
     const path = pathMask(x, z) > 0.5;
     out.push({ x, y: groundHeight(x, z) + (path ? 0.006 : 0.03 + 0.12 * chance(i, k, 44)), z, yaw: chance(i, k, 45) * 6.283, tilt: (chance(i, k, 46) - 0.5) * (path ? 0.1 : 0.5), scale: 0.8 + 0.5 * chance(i, k, 47), kind: Math.floor(chance(i, k, 48) * 3) });
   }

@@ -65,6 +65,28 @@ describe('what one hears', () => {
     expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
   });
 
+  it('has steps of stone and rain on glass in the glasshouse', () => {
+    for (const p of [at(-8, 0.3, 2.4), at(-11, 0.19, 2.45), at(-5.7, 0.15, 6.1), onGround(-11.75, 2.55)]) expect(surfaceAt(p).surface, p.toArray().join()).toBe('stone');
+    expect(surfaceAt(at(-5.5, 0.3, 2.45)).surface).toBe('wood');
+    const doors = (hall: number, garden = 0) => [{ x: -6, y: 0.3, z: 2.45, open: hall, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: garden }];
+    const wet = { rain: 1, snow: 0, fire: 0 }; const [glass, near, far] = [at(-8, 0.3, 2.4), at(-5, 0.3, 2.45), at(6.5, 0.3, 0)];
+    const loud = [levelsAt(glass, doors(1), wet), levelsAt(near, doors(1), wet), levelsAt(near, doors(0), wet), levelsAt(far, doors(1), wet)].map((l) => l.rainIndoors);
+    for (let i = 1; i < loud.length; i++) expect(loud[i], `${i}: ${loud}`).toBeLessThan(loud[i - 1]);
+    for (const p of [glass, near, far]) expect(levelsAt(p, doors(1, 1)).rainIndoors).toBe(0);
+    expect(levelsAt(glass, doors(1, 1)).outside).toBeLessThan(0.6);
+    expect(levelsAt(glass, doors(1, 0)).outside).toBeCloseTo(0.35);
+    // Through two doors the outdoors come fainter than through one.
+    expect(levelsAt(near, doors(1)).outside).toBeLessThan(levelsAt(near, [{ x: -6, y: 0.3, z: 2.45, open: 1 }]).outside);
+  });
+
+  it('goes over from the hall to the glasshouse without a gust of the open air in the doorway', () => {
+    const doors = [{ x: -6, y: 0.3, z: 2.45, open: 1, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: 0 }];
+    for (let x = -10; x < -3; x += 0.1) {
+      const l = levelsAt(at(x, 0.3, 2.45), doors, { rain: 1, snow: 0, fire: 0 });
+      expect(l.outside, `${x}`).toBeLessThan(0.5); expect(l.rainIndoors, `${x}`).toBeGreaterThan(0.7);
+    }
+  });
+
   it('has fewer birds under snow', () => {
     const spot = at(3, -0.55, 18); const summer = levelsAt(spot, []); const winter = levelsAt(spot, [], { rain: 0, snow: 1, fire: 1 });
     for (const k of ['birds', 'singers'] as const) expect(winter[k], k).toBeLessThan(summer[k] * 0.5);

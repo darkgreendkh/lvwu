@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import house from '../../layout/house.json';
+import { inGlasshouse } from '../layout/glasshouse';
 import { HUT, INNER, OUTER, type Rect } from '../layout/house';
 
 export type RoomId = 'hall' | 'bed' | 'bath' | 'study' | 'landing';
@@ -86,9 +87,9 @@ export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean
 /** 0..1: how far one has walked out of the light of the house's lamps. */
 export const awayFromHouse = (p: THREE.Vector3): number => THREE.MathUtils.smoothstep(-depthIn(OUTER, p.x, p.z), 9, 26);
 
-/** From this far outside, furniture behind the windows needs no shadows of its own. */
+/** From this far outside, furniture behind the windows needs no shadows of its own. All of the glasshouse is near. */
 export function farFromHouse(p: THREE.Vector3): boolean {
-  return depthIn(OUTER, p.x, p.z) < -4.5;
+  return depthIn(OUTER, p.x, p.z) < -4.5 && !inGlasshouse(p, 0.5);
 }
 
 /** An opening to the outdoors on the ground plan: x0, z0, x1, z1. */

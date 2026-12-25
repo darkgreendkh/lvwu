@@ -1,7 +1,13 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GLASSHOUSE as G, STEPS, STONES, glassAt, glasshouseDistance, inGlasshouse, stoneDistance, stoneTop } from '../src/layout/glasshouse';
 import { groundHeight, rectDistance } from '../src/layout/grounds';
 import { OUTER, expandHouse } from '../src/layout/house';
+import { fallenLeaves, fallenPetals } from '../src/layout/litter';
+import { undergrowth } from '../src/layout/undergrowth';
+import { snowDepth } from '../src/outdoors/terrain';
+import { SQUARE, coverGlasshouse, isOpen } from '../src/weather/shelter';
+import { farFromHouse, insideness } from '../src/world/rooms';
 
 const house = expandHouse();
 /** Whether anything stands in the way at breast height. */
@@ -47,5 +53,29 @@ describe('the glasshouse', () => {
     expect(glasshouseDistance(-8, 2)).toBe(0);
     expect(stoneDistance(-11.75, 2.55)).toBeCloseTo(-0.33);
     expect(stoneDistance(-5.7, 6.1)).toBeCloseTo(-0.2);
+  });
+
+  it('has a roof everywhere, and open sky right beside it', () => {
+    const n = 1024; const heights = new Float32Array(n * n).fill(-100); coverGlasshouse(heights, n);
+    const map = new THREE.DataTexture(heights, n, n, THREE.RedFormat, THREE.FloatType);
+    expect(n / SQUARE).toBeGreaterThan(40);
+    for (let x = -10.6; x < -6.05; x += 0.15) for (let z = 0.3; z < 4.65; z += 0.15) expect(isOpen(map, { x, y: 0.3, z }), `${x} ${z}`).toBe(false);
+    for (const [x, y, z] of [[-8, 4.2, 2.45], [-11, 0.2, 2.45], [-8, 0.3, 5]]) expect(isOpen(map, { x, y, z }), `${x} ${y} ${z}`).toBe(true);
+    // What the house itself built higher up stays.
+    const under = new Float32Array(n * n).fill(9); coverGlasshouse(under, n); expect(under.every((v) => v === 9)).toBe(true);
+  });
+
+  it('is out of doors for the eyes, near the house for the shadows', () => {
+    const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+    expect(insideness(at(-8, 0.3, 2.4))).toBe(0);
+    for (const x of [-10.5, -10.65, -11.1]) expect(farFromHouse(at(x, 0.3, 2.45)), `${x}`).toBe(false);
+    expect(farFromHouse(at(-10.7, 0, 8.7))).toBe(true);
+  });
+
+  it('grows nothing inside or on the stones', () => {
+    for (const p of undergrowth()) expect(Math.min(glasshouseDistance(p.x, p.z), stoneDistance(p.x, p.z)), `${p.kind} ${p.x} ${p.z}`).toBeGreaterThan(0.2);
+    for (const p of [...fallenLeaves(), ...fallenPetals()]) expect(glasshouseDistance(p.x, p.z)).toBeGreaterThan(0.1);
+    // The snow thins out toward it.
+    expect(snowDepth(-8, 5)).toBeLessThan(0.01); expect(snowDepth(-8, 5.8)).toBeLessThanOrEqual(snowDepth(-8, 9.6));
   });
 });

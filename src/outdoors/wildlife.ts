@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { glasshouseDistance } from '../layout/glasshouse';
 import { WATER_Y, groundHeight } from '../layout/grounds';
 import { undergrowth } from '../layout/undergrowth';
 import type { SceneSpec } from '../scenes';
@@ -137,7 +138,7 @@ export class Wildlife {
   }
 
   private makeButterflies(): THREE.InstancedMesh {
-    const r = seeded(77); const flowers = undergrowth().filter((p) => /flower/.test(p.kind) && Math.hypot(p.x, p.z - 9) < 24);
+    const r = seeded(77); const flowers = undergrowth().filter((p) => /flower/.test(p.kind) && Math.hypot(p.x, p.z - 9) < 24 && glasshouseDistance(p.x, p.z) > 2.2);
     const picks = Array.from({ length: Math.min(12, flowers.length) }, () => flowers[Math.floor(r() * flowers.length)]);
     const g = new THREE.BufferGeometry(); const pos: number[] = []; const wing: number[] = [];
     for (const s of [-1, 1]) for (const [a, b, c] of [[[0, -0.006], [0.030, -0.020], [0.026, 0.004]], [[0, -0.006], [0.026, 0.004], [0, 0.006]], [[0, 0.002], [0.023, 0.006], [0.015, 0.022]], [[0, 0.002], [0.015, 0.022], [0, 0.012]]]) for (const v of [a, b, c]) { pos.push(s * v[0], 0, v[1]); wing.push(s * v[0]); }

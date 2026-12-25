@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ECHOES, clap } from './echo';
 import { glide, rampTo } from './ramp';
-import { roomAt, type RoomId } from '../world/rooms';
+import { roomAt } from '../world/rooms';
 import { HEARTH, type Levels, type Surface } from './soundscape';
 
 const POOLS = {
@@ -74,7 +74,7 @@ export class Sound {
   private outside!: BiquadFilterNode;
   /** Whatever sounds inside the house also goes in here, and comes back from the walls of the room one stands in. */
   private walls!: GainNode;
-  private readonly rooms = new Map<RoomId, GainNode>();
+  private readonly rooms = new Map<keyof typeof ECHOES, GainNode>();
   private readonly loops = new Map<keyof typeof LOOPS, GainNode>();
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly files = new Map<string, Promise<ArrayBuffer | null>>();
@@ -109,7 +109,7 @@ export class Sound {
     this.outside = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_AIR, Q: 0.3 });
     this.outside.connect(this.master);
     this.walls = new GainNode(ctx);
-    for (const [id, echo] of Object.entries(ECHOES) as [RoomId, (typeof ECHOES)[RoomId]][]) {
+    for (const [id, echo] of Object.entries(ECHOES) as [keyof typeof ECHOES, (typeof ECHOES)[keyof typeof ECHOES]][]) {
       const buffer = new AudioBuffer({ numberOfChannels: 2, length: Math.ceil(ctx.sampleRate * echo.seconds * 1.1), sampleRate: ctx.sampleRate });
       clap(ctx.sampleRate, echo).forEach((side, i) => buffer.copyToChannel(side as Float32Array<ArrayBuffer>, i));
       const heard = new GainNode(ctx, { gain: 0 });
@@ -168,7 +168,7 @@ export class Sound {
   }
 
   /** Follows the player. `camera` is where the ears are; `room`: whose walls answer, none out of doors. */
-  update(levels: Levels, camera: THREE.Camera, room: RoomId | null = null): void {
+  update(levels: Levels, camera: THREE.Camera, room: keyof typeof ECHOES | null = null): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;

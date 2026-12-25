@@ -4,12 +4,14 @@ import type { RoomId } from '../world/rooms';
 export interface Echo { seconds: number; wet: number; bright: number; /** Metres to the walls around, for the first few distinct reflections. */ walls: number[] }
 
 /** Wood and cloth answer softly; the bathroom's tiles ring; books and the bed swallow nearly everything. */
-export const ECHOES: Record<RoomId, Echo> = {
+export const ECHOES: Record<RoomId | 'glasshouse', Echo> = {
   hall: { seconds: 0.62, wet: 0.2, bright: 3600, walls: [2.7, 3.9, 4.6, 6.3] },
   landing: { seconds: 0.7, wet: 0.24, bright: 3200, walls: [1.1, 2.7, 3.4, 5.2] },
   bed: { seconds: 0.36, wet: 0.13, bright: 2400, walls: [2.4, 2.7, 3.6] },
   study: { seconds: 0.4, wet: 0.13, bright: 2600, walls: [1.8, 2.7, 3.3] },
   bath: { seconds: 1.05, wet: 0.38, bright: 6500, walls: [1.2, 1.7, 2.7, 3.1] },
+  // Stone and glass all round, broken up by leaves.
+  glasshouse: { seconds: 0.5, wet: 0.24, bright: 6200, walls: [2.1, 2.3, 3.4, 4.6] },
 };
 
 /** The room's answer to a single clap, for the left and the right ear: a few distinct reflections, then a tail that dies away and grows duller. Loudness 1 in all. */

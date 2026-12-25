@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
 import { AWNING, AWNING_GLSL } from './awning';
 import { WEATHER } from './state';
 
@@ -28,6 +29,12 @@ function spread(src: Float32Array, n: number, r: number, pick: (a: number, b: nu
 /** Heights seen from above, without whatever is narrower than about 2r cells; broad roofs keep their exact edges. */
 export function withoutNarrow(heights: Float32Array, n: number, r: number): Float32Array {
   return spread(spread(heights, n, r, Math.min), n, r, Math.max);
+}
+
+/** Puts the glass roof of the glasshouse on the map of heights: worked out, since its thin bars and panes would not all come through `withoutNarrow`. */
+export function coverGlasshouse(heights: Float32Array, n: number): void {
+  const { x0, x1, z0, z1 } = GLASSHOUSE; const cell = (v: number): number => (v / SQUARE + 0.5) * n; const middle = (i: number): number => ((i + 0.5) / n - 0.5) * SQUARE;
+  for (let j = Math.floor(cell(z0)); j < cell(z1); j++) for (let i = Math.floor(cell(x0)); i < cell(x1); i++) heights[j * n + i] = Math.max(heights[j * n + i], glassAt(Math.min(z1, Math.max(z0, middle(j)))));
 }
 
 /** Looks straight down on the house once and notes how high the open surface is at every spot. */
@@ -64,7 +71,9 @@ export function mapShelter(renderer: THREE.WebGLRenderer, scene: THREE.Scene, so
   const y = new Float32Array(SIZE * SIZE);
   // Picture rows run from south to north.
   for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) { const k = ((SIZE - 1 - j) * SIZE + i) * 4; y[j * SIZE + i] = raw[k + 3] > 0 ? raw[k] : NOTHING; }
-  const map = new THREE.DataTexture(withoutNarrow(y, SIZE, Math.round((NARROW / SQUARE) * SIZE)), SIZE, SIZE, THREE.RedFormat, THREE.FloatType);
+  const built = withoutNarrow(y, SIZE, Math.round((NARROW / SQUARE) * SIZE));
+  coverGlasshouse(built, SIZE);
+  const map = new THREE.DataTexture(built, SIZE, SIZE, THREE.RedFormat, THREE.FloatType);
   map.needsUpdate = true;
   return map;
 }

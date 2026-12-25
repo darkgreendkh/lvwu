@@ -10,25 +10,26 @@ import { loadLight, loadModel } from './decode';
 import { GLOW_PICTURES, type GlowMaps, type GlowPart } from './glow';
 import { DECK, LANDING, Surfaces, familyOf, tint, underCloth, type BakedLight, type Doorway, type LeafLight } from './surfaces';
 
-/** Model files with baked light, and those without: glass, doors, and the terrace plants under the open sky. */
-const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace'] as const;
-const PLAIN = ['glass', 'doors', 'green', 'lanterns'] as const;
+/** Model files with baked light, and those without: glass, doors, and the plants of the terrace and the glasshouse. */
+const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace', 'glasshouse'] as const;
+const PLAIN = ['glass', 'doors', 'green', 'garden', 'lanterns'] as const;
 export type Group = (typeof GROUPS)[number];
 /** What stands in the rooms: brought in while one already walks about outside. */
 export const LATER = ['room', 'suite'] as const;
 const isLater = (n: string): n is (typeof LATER)[number] => (LATER as readonly string[]).includes(n);
 export type ModelName = Group | (typeof PLAIN)[number];
-/** Light on the two outside doors, indoors and out, matched by eye to the baked walls beside them. */
+/** Light on the outside doors, indoors and out, matched by eye to the baked walls beside them. The glasshouse is as good as outdoors. */
 const LEAF: Record<string, LeafLight> = {
-  entry: { z: OUTER.z0 + 0.13, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
-  terrace: { z: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
+  entry: { axis: 'z', at: OUTER.z0 + 0.13, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
+  terrace: { axis: 'z', at: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
+  glasshouse: { axis: 'x', at: OUTER.x0, out: -1, inner: [0.1, 0.1, 0.09], outer: [0.55, 0.6, 0.62] },
 };
-/** Which room's reflections a door shows. */
-const DOOR_ROOM: Record<string, RoomId> = { bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
+/** Which room's reflections a door shows; null: it hangs out of doors. */
+const DOOR_ROOM: Record<string, RoomId | null> = { 'glasshouse-west': null, bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
 /** The doors between a room and the landing swing into the room. */
 const DOORWAY: Record<string, Doorway> = Object.fromEntries(expandHouse().doors.filter((d) => ['bedroom', 'bath', 'study'].includes(d.id)).map((d) => {
   const shone = (r: RoomId): Doorway['within'] => ({ levels: LAMPLIGHT[r], share: ON_DOORS[r]!, ease: LAMP_EASE[r] });
-  return [d.id, { at: [d.center[0], d.center[2], -d.swing[0], -d.swing[1]], within: shone(DOOR_ROOM[d.id]), without: shone('landing') }];
+  return [d.id, { at: [d.center[0], d.center[2], -d.swing[0], -d.swing[1]], within: shone(DOOR_ROOM[d.id]!), without: shone('landing') }];
 }));
 
 export interface Assets {
@@ -234,7 +235,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants, tex: scene.plants },
     models: { ...Object.fromEntries(soon.map((n, i) => [n, models[i]])), room: new THREE.Group(), suite: new THREE.Group() } as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() },
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
   const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
@@ -250,7 +251,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
       if (family && !tinted.has(mesh.geometry)) { tint(mesh.geometry, made); tinted.add(mesh.geometry); }
       const top = topNode(mesh, root);
-      const room: RoomId | null = n === 'lanterns' ? switchRoom(top.name) : n === 'shell' || n === 'room' ? 'hall' : n === 'doors' ? DOOR_ROOM[top.name] ?? 'hall' : (top.userData.room as RoomId | undefined) ?? null;
+      const room: RoomId | null = n === 'lanterns' ? switchRoom(top.name) : n === 'shell' || n === 'room' ? 'hall' : n === 'doors' ? (top.name in DOOR_ROOM ? DOOR_ROOM[top.name] : 'hall') : (top.userData.room as RoomId | undefined) ?? null;
       // Items the player can use light up on their own: one set of materials per item.
       const item = n === 'doors' || apart.has(top.name.replace(/_shade$/, '')) ? top.name : '';
       const key = `${item}/${room}/${name}`;
@@ -258,7 +259,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       if (!m) {
         const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
-        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? 'indoors' : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
+        cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? (room ? 'indoors' : undefined) : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;
         if (group) result.lit[group].push(m);
         // A slider's panes look out on the lake too; World switches theirs.
@@ -271,7 +272,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       mesh.receiveShadow = !clear;
       if (clear) mesh.renderOrder = 5;
     }
-    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror']));
+    // What stands in the glasshouse is joined up apart from the glasshouse itself: the lake need not mirror it.
+    if (n === 'glasshouse') { const things = new THREE.Group(); things.name = 'glasshouse-things'; things.add(...root.children.filter((c) => c.name !== 'glasshouse-body' && !apart.has(c.name))); root.add(things); }
+    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror', 'glasshouse-things', 'glasshouse-glass', 'glasshouse-roof']));
     return [...cache.values()];
   };
   for (const n of soon) atOnce(wear(n, result.models[n]));

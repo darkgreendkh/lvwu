@@ -1,3 +1,4 @@
+import { GLASSHOUSE } from '../layout/glasshouse';
 import type * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
@@ -34,10 +35,13 @@ const SOAK = [0.58, 0.59, 0.59];
 /** What is left of a colour in the rain. `sealed`, 0..1: how much of the water its paint keeps out. The shader below reckons the same. */
 export const wetShade = (soaked: number, sealed: number): number => 1 - SOAK[0] * soaked * (1 - sealed);
 
+const CENTRE = [(GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, GLASSHOUSE.mid];
 const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
 ${SHELTER_GLSL}
 ${RINGS_GLSL}
+/** 1 in the glasshouse, where it never rains. */
+float underGlass(vec3 p) { vec2 off = abs(p.xz - vec2(${CENTRE.map((v) => v.toFixed(3)).join(', ')})); return off.x < ${((GLASSHOUSE.x1 - GLASSHOUSE.x0) / 2).toFixed(3)} && off.y < ${((GLASSHOUSE.z1 - GLASSHOUSE.z0) / 2).toFixed(3)} && p.y < ${GLASSHOUSE.ridge.toFixed(2)} - off.y * ${((GLASSHOUSE.ridge - GLASSHOUSE.eave) / (GLASSHOUSE.z1 - GLASSHOUSE.mid)).toFixed(3)} ? 1.0 : 0.0; }
 /** How soaked a spot is and whether water stands on it; set by soakAt, read by the lines below. */
 float soaked = 0.0; float puddle = 0.0;`;
 
@@ -62,7 +66,7 @@ export function wetSurface(fragment: string, at: string, pools = true, sealed = 
         float under = openSky(${at} + vec3(0.0, 0.02, 0.0));
         float splashed = 1.0 - smoothstep(0.35, 1.3, ${at}.y);
         float eaves = level < 0.5 ? mix(0.4, 1.0, openSky(${at} + vec3(facing.x, 0.0, facing.z) * 0.35)) : 1.0;
-        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward) * eaves, under, level);
+        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward) * eaves * (1.0 - underGlass(${at} + facing * 0.1)), under, level);
         float dip = texture2D(patches, ${at}.xz / 3.1).b * 0.65 + texture2D(patches, ${at}.zx / 0.83).b * 0.35;
         puddle = ${pools ? '1.0' : '0.0'} * wet * level * under * smoothstep(0.52, 0.64, dip);
         float porous = 1.0 - metalnessFactor;

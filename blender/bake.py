@@ -28,7 +28,7 @@ if SCENE == 'glow-snow': scene.NOW['scene'] = WINTER
 KEEP = 16 if not SHARED and scene.weather().get('night') else 1      # src/render/assets.ts divides by it
 SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
-SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048}
+SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048, 'glasshouse': 1024}
 if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
 makes = lambda group: not LIGHT and not MEND and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'ground'] if SPILT else [*SIZE, 'ground']
@@ -375,8 +375,8 @@ if SCENE == 'fridge':
     stamp['fridge'] = int(time.time())
     for o in obs: o['build'] = stamp['fridge']
     export('fridge', obs); json.dump(stamp, open(path(OUT, 'manifest.json'), 'w')); say('done'); sys.exit()
-made = scene.assemble(['house', 'room', 'suite', 'terrace', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
-groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'snow': made.get('snow')}
+made = scene.assemble(['house', 'room', 'suite', 'terrace', 'glasshouse', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
+groups = {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'glasshouse': made['glasshouse'], 'snow': made.get('snow')}
 say('built')
 file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
 read = read_json
@@ -477,11 +477,12 @@ for g in only:
     else: lit[g] = stamp[g]
     note()
 if SCENE == BASE and not LIGHT:
-    if 'room' in only:
+    if 'room' in only or 'glasshouse' in only:
         import doors
         export('glass', made['glass']); export('doors', doors.build())
-        stamp['glass'] = stamp['doors'] = stamp['room']
+        stamp['glass'] = stamp['doors'] = int(time.time())
     if 'terrace' in only: export('green', made['green']); stamp['green'] = stamp['terrace']
+    if 'glasshouse' in only: export('garden', made['garden']); stamp['garden'] = stamp['glasshouse']
 if light_ground:
     bake_ground(*made['ground'])
     if SPILT: stamp['glow-ground'] = stamp['outside']

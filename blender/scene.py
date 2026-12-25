@@ -62,7 +62,9 @@ def shut_doors(ids=('entry', 'terrace')):
     for d in HOUSE['doors']:
         if d['id'] not in ids: continue
         (x, y, z), w, h = d['center'], d['width'], d['height']
-        out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
+        if d.get('glazed'):
+            import doors; out.append(join('leaf', doors.glazed(w - 0.01, h - 0.01, 'glasshouse-frame'), (x, y, z), math.pi / 2 if abs(d['along'][2] if len(d['along']) > 2 else d['along'][1]) > 0.5 else 0))
+        else: out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
         out[-1].name = f"shut-{d['id']}"
     return out
 
@@ -79,6 +81,10 @@ def assemble(what):
         import upstairs; out.update(upstairs.build())
     if 'terrace' in what:
         import terrace; out.update(terrace.build())
+    if 'glasshouse' in what:
+        import glasshouse
+        for k, obs in glasshouse.build().items(): out[k] = out.get(k, []) + obs
+        shut_doors(('glasshouse-west',))
     if 'ground' in what: out['ground'] = terrain()
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()

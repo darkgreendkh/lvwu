@@ -173,18 +173,19 @@ export class World {
     const { models } = assets;
     for (const item of this.items.values()) for (const c of [...item.children]) if (!(c as THREE.Light).isLight) item.remove(c);
     for (const l of this.lamps) l.dress(undefined);
-    const nodes = [models.terrace, models.outside, models.upper, models.lanterns].flatMap((g) => [...g.children]);
+    const nodes = [models.terrace, models.outside, models.upper, models.lanterns, models.glasshouse].flatMap((g) => [...g.children]);
     this.place(nodes);
     this.circuits.wire([...new Set([...Object.values(assets.lit).flat(), ...assets.bulbs])]);
     this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
     for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id)); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
-    const level = (y: number): THREE.Object3D[] => [...this.items.values()].filter((o) => Math.floor(o.position.y / 3) === y);
+    // The glasshouse's things stay: one looks down on them from the bedroom.
+    const level = (y: number): THREE.Object3D[] => [...this.items].filter(([id, o]) => Math.floor(o.position.y / 3) === y && !id.startsWith('glasshouse')).map(([, o]) => o);
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
     models.glass.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) this.glass.push(m); });
     this.surroundings.clear();
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,
-      () => [models.room, models.suite, ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
+      () => [models.room, models.suite, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
     this.surroundings.add(this.outdoors.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
     // Windows reach this far into their frames (FRAME in src/layout/house.ts).

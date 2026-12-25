@@ -29,6 +29,8 @@ describe('changes to three\'s shaders', () => {
     expect(THREE.ShaderChunk.colorspace_pars_fragment).toContain('vec4 sRGBTransferEOTF(');
     const wet = wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt');
     expect(wet).toContain('openSky(vAt');
+    // The house's own wall stays dry where the glasshouse stands before it.
+    expect(wet).toContain('* (1.0 - underGlass(vAt + facing * 0.1))');
     // Roughness and colour must still be open to change there.
     expect(wet.indexOf('soaked = wet')).toBeLessThan(wet.indexOf('#include <lights_physical_fragment>'));
     expect(wet.indexOf('#include <roughnessmap_fragment>')).toBeLessThan(wet.indexOf('soaked = wet'));

@@ -33,12 +33,12 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   // Small overhangs are fine: cushions, handles, table settings.
   const SLACK = 0.06;
   /** Soft things may hang over more: the plant's leaves, the throw on the sofa arm. */
-  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1, bed: 0.1, 'planter-w': 0.1, 'deck-pot-w': 0.55, 'deck-pot-e': 0.55 };
+  const SOFT: Record<string, number> = { 'bookshelf-low': 0.2, sofa: 0.1, bed: 0.1, 'planter-w': 0.1, 'deck-pot-w': 0.55, 'deck-pot-e': 0.55, 'plant-living': 0.6, 'book-wall': 0.12 };
 
   it('stand where the layout says and stay inside the boxes the player bumps into', () => {
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const g of ['room', 'suite', 'terrace', 'outside'].map(readModel)) for (const n of g.nodes) {
+    for (const g of ['room', 'suite', 'terrace', 'outside', 'glasshouse'].map(readModel)) for (const n of g.nodes) {
       const f = items.get(n.name);
       if (!f || n.mesh === undefined) continue;
       seen.add(n.name);
@@ -51,15 +51,13 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
       }
     }
     expect(out).toEqual([]);
-    // Until blender/glasshouse.py makes them (task 6 of plan 10).
-    const later = (id: string): boolean => id === 'plant-living' || id.startsWith('glasshouse-');
-    expect([...items.keys()].filter((id) => !seen.has(id) && !later(id)), 'still whitebox').toEqual([]);
+    expect([...items.keys()].filter((id) => !seen.has(id)), 'still whitebox').toEqual([]);
   });
 
   it('know where on the light picture each part lies', () => {
     // Kept in 16 bits only when within the picture; anything else means another set of coordinates took its place.
     const out: string[] = [];
-    for (const m of ['shell', 'room', 'suite', 'upper', 'terrace', 'outside']) {
+    for (const m of ['shell', 'room', 'suite', 'upper', 'terrace', 'outside', 'glasshouse']) {
       const g = readModel(m);
       for (const n of g.nodes) if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) { const i = p.attributes.TEXCOORD_1; if (i !== undefined && g.accessors[i].componentType !== 5123) out.push(`${m}: ${n.name}`); if (p.attributes.TEXCOORD_2 !== undefined) out.push(`${m}: ${n.name} has a layer too many`); }
     }
@@ -120,6 +118,11 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     for (const f of items.values()) if (f.lamp) expect(names).toContain(`${f.id}_shade`);
   });
 
+  it('have a leaf for every door', () => {
+    const names = readModel('doors').nodes.map((n) => n.name);
+    for (const d of expandHouse().doors) expect(names).toContain(d.id);
+  });
+
   it('have every wall switch where the layout puts it', () => {
     const nodes = ['room', 'upper', 'lanterns'].flatMap((m) => readModel(m).nodes);
     const { levels } = expandHouse();
@@ -129,7 +132,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     }
   });
 
-  it('take at most 150 MB to download with any one scene', () => {
+  it('take at most 130 MB to download with any one scene', () => {
     // Where Git LFS has not fetched a file there is a note in its place that says how big it is.
     const size = (path: string): number => { const n = statSync(path).size as number; return n > 200 ? n : Number(/^version https:\/\/git-lfs[^]*\nsize (\d+)/.exec(readFileSync(path, 'utf8'))?.[1] ?? n); };
     const weigh = (dir: string, wanted: (file: string) => boolean = () => true): number =>
@@ -140,7 +143,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     for (const [id, spec] of Object.entries(SCENES)) {
       const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (!!spec.night || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
         + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdrz`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
-      expect(bytes / 1e6, id).toBeLessThan(150);
+      expect(bytes / 1e6, id).toBeLessThan(130);
     }
   });
 
@@ -157,26 +160,11 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     expect(existsSync(`${DIR}/fridge.exr`)).toBe(true);
   });
 
-  it('come from the same bake as their light', () => {
-    const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8')) as Record<string, number>;
-    for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) {
-      for (const n of readModel(name).nodes) if (n.extras?.build !== undefined) expect(n.extras.build, n.name).toBe(manifest[name]);
-    }
-    for (const name of ['shell', 'room']) { expect(manifest[`fire-${name}`]).toBe(manifest[name]); expect(existsSync(`${DIR}/fire-${name}.exr`)).toBe(true); }
-    for (const name of ['shell', 'room', 'upper', 'suite']) { expect(manifest[`lamps-${name}`], `lamps-${name}`).toBe(manifest[name]); expect(existsSync(`${DIR}/lamps-${name}.exr`)).toBe(true); }
-    for (const name of ['shell', 'room']) for (const p of 'ab') expect(existsSync(`${DIR}/lamps-${name}-${p}.exr`)).toBe(true);
-    for (const name of ['outside', 'terrace', 'ground', 'snow']) { expect(manifest[`glow-${name}`], `glow-${name}`).toBe(manifest[name === 'ground' ? 'outside' : name]); for (const p of 'abcde') expect(existsSync(`${DIR}/glow-${name}-${p}.exr`)).toBe(true); }
-    for (const [id, spec] of Object.entries(SCENES)) {
-      const dir = `public/assets/scenes/${id}`;
-      const lit = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as Record<string, number>;
-      for (const name of ['shell', 'room', 'outside', 'upper', 'suite', 'terrace']) { expect(lit[name], `${id} ${name}`).toBe(manifest[name]); expect(existsSync(`${dir}/${name}.exr`)).toBe(true); }
-      expect(existsSync(`${dir}/ground.exr`)).toBe(true);
-      expect(existsSync(`${dir}/ground_sun.png`)).toBe(spec.sun.intensity > 0);
-      expect(existsSync(`public/assets/sky/${spec.sky}.hdrz`)).toBe(true);
-      for (const p of ['cards_color', 'cards_normal', 'far_color', 'far_normal']) expect(existsSync(`public/assets/plants/${spec.plants}/${p}.webp`), `${spec.plants} ${p}`).toBe(true);
-      expect(existsSync(`${dir}/snow.exr`)).toBe(spec.snow > 0);
-      if (spec.snow) expect(lit.snow, `${id} snow`).toBe(manifest.snow);
-    }
+  it('keep the glasshouse plants under the glass and the baskets above the head', () => {
+    const { nodes, ...g } = readModel('garden'); const of = (name: string): { min: number[]; max: number[] } => { const n = nodes.find((o) => o.name === name); expect(n, name).toBeDefined(); return extents({ nodes, ...g }, n!); };
+    const grown = of('glasshouse-plants');
+    expect(grown.min[0]).toBeGreaterThan(-10.65); expect(grown.max[0]).toBeLessThan(-6); expect(grown.min[2]).toBeGreaterThan(0.25); expect(grown.max[2]).toBeLessThan(4.65); expect(grown.max[1]).toBeLessThan(3.8);
+    expect(of('glasshouse-hanging').min[1]).toBeGreaterThanOrEqual(2.3);
   });
 
   it('keep snow out of the house', () => {

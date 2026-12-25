@@ -29,8 +29,8 @@ export interface BakedLight {
 /** The deck's own reflections when it is wet: the house front, trees and sky seen from the middle of it, fitted to the front wall. */
 export const DECK = { at: new THREE.Vector3(0, 1.7, 6.4), min: { value: new THREE.Vector3() }, max: { value: new THREE.Vector3() } };
 
-/** Doors have no baked light, only their room's. For those to the outside also what falls on the two faces, told apart by which side of the wall (`z`) they are. */
-export interface LeafLight { z: number; out: 1 | -1; inner: number[]; outer: number[]; /** From the hearth, on the inner face. */ fire?: number[] }
+/** Doors have no baked light, only their room's. For those to the outside also what falls on the two faces, told apart by which side of the wall they are: it stands `at` this place along `axis`. */
+export interface LeafLight { axis: 'x' | 'z'; at: number; out: 1 | -1; inner: number[]; outer: number[]; /** From the hearth, on the inner face. */ fire?: number[] }
 
 /** What the landing looks like from its middle, for the faces of the bedroom, bathroom and study doors on that side; `on` is 0 until it has been photographed. */
 export const LANDING = { map: { value: null as THREE.Texture | null }, on: { value: 0 } };
@@ -332,16 +332,16 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           #endif`);
     }
     if (leaf && leaf !== 'indoors') {
-      s.uniforms.leafSide = { value: new THREE.Vector2(leaf.z, leaf.out) };
+      s.uniforms.leafSide = { value: new THREE.Vector3(leaf.axis === 'x' ? leaf.out : 0, leaf.axis === 'z' ? leaf.out : 0, leaf.at * leaf.out) };
       s.uniforms.leafInner = { value: new THREE.Vector3(...leaf.inner) };
       s.uniforms.leafOuter = { value: new THREE.Vector3(...leaf.outer) };
       s.uniforms.doorLight = WEATHER.doors;
       s.uniforms.leafFire = { value: new THREE.Vector3(...leaf.fire ?? [0, 0, 0]) };
       s.uniforms.fireLight = WEATHER.fire;
       // The leaf is thinner than the shadow map can tell: keep the sun off its inner face by hand.
-      f = f.replace('#include <common>', '#include <common>\nuniform vec2 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;\nuniform float doorLight;\nuniform vec3 leafFire;\nuniform float fireLight;')
-        .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);')
-        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(0.0, (vProbeWorld.z - leafSide.x) * leafSide.y);\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer) + lampsNear(vProbeWorld) * outer;');
+      f = f.replace('#include <common>', '#include <common>\nuniform vec3 leafSide;\nuniform vec3 leafInner;\nuniform vec3 leafOuter;\nuniform float doorLight;\nuniform vec3 leafFire;\nuniform float fireLight;')
+        .replace('* (1.0 - beyond);', '* (1.0 - beyond) * step(leafSide.z, dot(vProbeWorld.xz, leafSide.xy));')
+        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nfloat outer = step(leafSide.z, dot(vProbeWorld.xz, leafSide.xy));\niblIrradiance += doorLight * mix(leafInner, leafOuter, outer) + leafFire * fireLight * (1.0 - outer) + lampsNear(vProbeWorld) * outer;');
     }
     if (leaf !== 'indoors' && !baked) {
       // Things out of doors without baked light still catch some from the lamps round about.

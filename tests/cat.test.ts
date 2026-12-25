@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BONES, CatBody, HEAD, POSES, type PoseName, REST_HEAD, STILL } from '../src/world/CatBody';
 import { CatMind, HAUNTS } from '../src/world/CatMind';
-import { BERTH, CatWalk, DOORWAY, footing, isOut } from '../src/world/CatWalk';
+import { BERTH, CatWalk, DOORS, type Spot, footing, isOut, zoneOf } from '../src/world/CatWalk';
 
 const dice = (seed: number) => (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
@@ -79,25 +79,56 @@ describe('the cat', () => {
     const mind = new CatMind(floor, dice(3)); mind.settle(true, 0); live(mind, 20, () => { if (mind.out) throw new Error('out in the rain'); });
   });
 
-  it('does not go through a shut door: waits at the glass, and is off as soon as it opens', () => {
-    for (const outside of [false, true]) {
-      const own = new CatWalk(); const mind = new CatMind(own, dice(11)); let waited = 0;
-      if (outside) for (let i = 0; i < 3600 * 30 && !(mind.out && mind.at.y > 6); i++) mind.update(1 / 60, null);
-      expect(mind.out).toBe(outside); own.open = false;
-      const atDoor = (): boolean => !mind.way.length && Math.abs(mind.at.y - DOORWAY.z) < 0.8 && Math.abs(mind.at.x) < 1.2;
-      for (let i = 0; i < 3600 * 20; i++) { mind.update(1 / 60, null); expect(mind.out).toBe(outside); expect(Math.abs(mind.at.y - DOORWAY.z)).toBeGreaterThan(0.36); if (atDoor()) waited += 1 / 60; }
-      expect(waited).toBeGreaterThan(20);
+  it('visits the glasshouse on rainy days without ever going out', () => {
+    const mind = new CatMind(floor, dice(4)); mind.settle(true, 0); const been = new Set<string>(); live(mind, 30, () => { been.add(mind.zone); });
+    expect([...been].sort()).toEqual(['glasshouse', 'hall']);
+  });
+
+  it('goes into the glasshouse by the double door only', () => {
+    const own = new CatWalk(); const glass: Spot = [-8.4, 2.5]; expect(own.way([-3, 2.4], glass)).not.toBeNull(); expect(own.way([-3, 5.5], glass)).not.toBeNull();
+    own.open.glasshouse = false; for (const from of [[-3, 2.4], [-3, 5.5]] as Spot[]) expect(own.way(from, glass)).toBeNull();
+    own.open.glasshouse = true; own.open.slider = false; expect(own.way([-3, 5.5], glass)).toBeNull(); expect(own.way([-3, 2.4], glass)).not.toBeNull();
+  });
+
+  it('is noticed by the door it stands in', () => {
+    const mind = new CatMind(floor, dice(2));
+    for (const at of [[-5.9, 2.45], [-6.5, 2.0]] as const) { mind.at.set(at[0], at[1]); expect(mind.between('glasshouse'), at.join()).toBe(true); expect(mind.between('slider')).toBe(false); }
+    mind.at.set(0.4, 3.9); expect(mind.between('slider')).toBe(true); expect(mind.between('glasshouse')).toBe(false);
+    for (const at of [[-7.4, 2.45], [-5.2, 2.45], [-6.5, 0.9]] as const) { mind.at.set(at[0], at[1]); expect(mind.between('glasshouse'), at.join()).toBe(false); }
+  });
+
+  it('does not go through a shut door: waits before it, and is off as soon as it opens', () => {
+    for (const [door, beyond] of [['slider', 'garden'], ['glasshouse', 'glasshouse']] as const) for (const outside of [false, true]) {
+      const own = new CatWalk(); const mind = new CatMind(own, dice(11)); let waited = 0; const { x, z, half } = DOORS[door]; const name = `${door} from ${outside ? 'beyond' : 'the hall'}`;
+      const across = (): number => Math.abs(door === 'slider' ? mind.at.y - z : mind.at.x - x); const aside = (): number => Math.abs(door === 'slider' ? mind.at.x - x : mind.at.y - z);
+      const there = (): boolean => mind.zone === beyond;
+      if (outside) for (let i = 0; i < 3600 * 40 && !(there() && across() > 1.3); i++) mind.update(1 / 60, null);
+      expect(there(), name).toBe(outside); own.open[door] = false;
+      const atDoor = (): boolean => !mind.way.length && across() < 0.8 && aside() < half + 0.2;
+      for (let i = 0; i < 3600 * 20; i++) { mind.update(1 / 60, null); expect(there(), name).toBe(outside); if (aside() < half + 0.2) expect(across(), name).toBeGreaterThan(0.36); if (atDoor()) waited += 1 / 60; }
+      expect(waited, name).toBeGreaterThan(20);
       for (let i = 0; i < 3600 * 10 && !atDoor(); i++) mind.update(1 / 60, null);
-      own.open = true; let t = 0; while (mind.out === outside && t < 60) { mind.update(1 / 60, null); t += 1 / 60; } expect(t).toBeLessThan(20);
+      own.open[door] = true; let t = 0; while (there() === outside && t < 60) { mind.update(1 / 60, null); t += 1 / 60; } expect(t, name).toBeLessThan(20);
+    }
+  });
+
+  it('sits clear of the leaves of the double door when somebody opens it', () => {
+    const own = new CatWalk(); const mind = new CatMind(own, dice(8)); mind.at.set(-8.4, 2.5); own.open.glasshouse = false;
+    for (let i = 0; i < 3600 * 30; i++) {
+      mind.update(1 / 60, null); const out = DOORS.glasshouse.x - 0.125 - mind.at.x; const aside = DOORS.glasshouse.half - Math.abs(mind.at.y - DOORS.glasshouse.z);
+      if (out > 0 && !mind.way.length && aside > -0.1) expect(Math.hypot(out, aside), `${mind.at.x} ${mind.at.y}`).toBeGreaterThan(0.86);
     }
   });
 
   it('keeps off the edges of deck and jetty, and out of the water', () => {
-    for (const p of [[-5.4, 6], [6.95, 6], [-4, 7.45], [2.15, 15], [3.85, 15], [0, 16.2], [8, 3.9], [-7, 2], [0, 19]] as const) expect(floor.free(p), p.join()).toBe(false);
-    for (const p of [[0, 3.9], [0, 5], [0, 7.7], [0, 9], [3, 14], [3, 18], [-6.5, 6]] as const) expect(floor.free(p), p.join()).toBe(true);
+    for (const p of [[-5.4, 4.8], [-5.4, 7.2], [6.95, 6], [-4, 7.45], [2.15, 15], [3.85, 15], [0, 16.2], [8, 3.9], [-6.4, 1.65], [-10.6, 2.45], [-8, 4.6], [0, 19]] as const) expect(floor.free(p), p.join()).toBe(false);
+    for (const p of [[0, 3.9], [0, 5], [0, 7.7], [0, 9], [3, 14], [3, 18], [-6.5, 6], [-7, 2], [-5.9, 2.45], [-5.4, 6.1]] as const) expect(floor.free(p), p.join()).toBe(true);
     // Down the step a few centimetres at a time.
     for (let z = 3.5; z < 18.5; z += 0.01) for (const x of [0, 3]) if (floor.free([x, z])) expect(Math.abs(footing(x, z + 0.01) - footing(x, z)), `${x}, ${z}`).toBeLessThan(0.045);
-    expect(isOut(3.5)).toBe(false); expect(isOut(4.5)).toBe(true);
+    // Over the sill of the glasshouse, and up the west step.
+    for (const z of [2.45, 6.1]) for (let x = -10; x < -4; x += 0.01) if (floor.free([x, z])) expect(Math.abs(footing(x + 0.01, z) - footing(x, z)), `${x}, ${z}`).toBeLessThan(0.045);
+    expect(footing(-8, 2.45)).toBeCloseTo(0.3); expect(footing(-5.7, 6.1)).toBeCloseTo(0.15);
+    for (const [x, z, zone] of [[0, 3.5, 'hall'], [0, 4.5, 'garden'], [-8, 2.45, 'glasshouse'], [-8, 4.4, 'glasshouse'], [-8, 5, 'garden'], [-5.5, 2.45, 'hall']] as const) { expect(zoneOf(x, z), `${x} ${z}`).toBe(zone); expect(isOut(x, z)).toBe(zone === 'garden'); }
   });
 
   it('sets its paws on uneven ground', () => {

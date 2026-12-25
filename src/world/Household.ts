@@ -13,7 +13,7 @@ import { Boat } from './Boat';
 import { Book, type Rest, restOnShelf, restOnTable } from './Book';
 import { pluckBook, pluckBox } from './Pluck';
 import { BOARD_SNOW, Cat, catSpot } from './Cat';
-import { onBoards } from './CatWalk';
+import { type DoorId, onBoards } from './CatWalk';
 import { CURTAINS, Curtain } from './Curtains';
 import { Footprints } from './Footprints';
 import { FRIDGE_SPILL, Fridge } from './Fridge';
@@ -33,7 +33,7 @@ const BY_LAMPS = new THREE.Color(0.075, 0.054, 0.03);
 /** The snow one walks on out there. */
 const snowHeight = (x: number, z: number): number => groundHeight(x, z) + snowDepth(x, z);
 
-export interface Around { eye: THREE.Vector3; feet: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** The sliding door stands open. */ wayOut: boolean; /** Whether the lake may be in sight. */ outside: boolean }
+export interface Around { eye: THREE.Vector3; feet: THREE.Vector3; seen: { ground: boolean; first: boolean }; exposure: number; /** 0..1: how far its lamps light a room. */ lit: (room: RoomId) => number; dark: boolean; fire: number; /** Which doors the cat finds open. */ ways: Record<DoorId, boolean>; /** Whether the lake may be in sight. */ outside: boolean }
 
 /** Everything that moves, or can be used, without being part of the baked house: what lives here and what one does here. */
 export class Household {
@@ -181,7 +181,7 @@ export class Household {
     if (this.fridge.update(dt, o.feet, o.exposure)) moved = true;
     SPILL.value.x = this.fridge.spill * FRIDGE_SPILL;
     const upstairs = this.cat.spot.room !== 'hall';
-    this.cat.mind.floor.open = o.wayOut;
+    Object.assign(this.cat.mind.floor.open, o.ways);
     if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
     this.wildlife.group.visible = o.outside;
     if (this.boat.update(dt)) moved = true;

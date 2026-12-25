@@ -10,6 +10,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SeatSpec } from '../player/Seat';
 import { Awning } from './Awning';
 import { Blinds } from './Blinds';
+import { DOOR_IDS, type DoorId } from './CatWalk';
 import { Circuits, LAMP_TUNING } from './Circuit';
 import { Door } from './Door';
 import { Lamp } from './Lamp';
@@ -86,7 +87,8 @@ export class World {
   private blinds: Blinds | null = null;
   /** Null with the whitebox. */
   household: Household | null = null;
-  private get slider(): Door { return this.doors.find((d) => d.id === 'slider')!; }
+  private door(id: string): Door { return this.doors.find((d) => d.id === id)!; }
+  private openFor(id: DoorId): boolean { const d = this.door(id); return d.isOpen && d.openness > 0.6; }
   /** How far the curtains were drawn when their rooms were last dimmed. */
   private dimmed = '';
   private mixer: GlowMixer | null = null;
@@ -272,7 +274,7 @@ export class World {
     this.survey([models.room, models.suite, ...this.items.values()]);
     this.household = household; this.storeys.ground.push(household.fridge.group);
     household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
-    this.slider.heed = () => household.cat.spot.awake && household.cat.mind.between;
+    for (const id of DOOR_IDS) this.door(id).heed = () => household.cat.spot.awake && household.cat.mind.between(id);
     this.scene.add(household.group);
     this.interactables.push(...household.interactables);
     // Once more: the season may have changed while things were being put in place.
@@ -554,7 +556,7 @@ export class World {
     if (this.fire.update(dt) && !changed.includes('hall')) changed.push('hall');
     // Pictures taken in all directions (no camera) show the whole house.
     const seen = camera ? storeysInSight(feet, this.doorShut) : { ground: true, first: true, roof: true };
-    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, wayOut: this.slider.isOpen && this.slider.openness > 0.6, outside: !camera || !this.lakeHidden(feet) }) ?? false;
+    let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, ways: { slider: this.openFor('slider'), glasshouse: this.openFor('glasshouse') }, outside: !camera || !this.lakeHidden(feet) }) ?? false;
     if (this.household) { this.dim(); for (const r of this.household.changed) if (!changed.includes(r)) changed.push(r); }
     this.paintLamps();
     if (this.blinds) {

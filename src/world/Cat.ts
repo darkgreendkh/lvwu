@@ -6,7 +6,7 @@ import { roams } from '../render/surfaces';
 import data from '../../layout/cat.json';
 import { BONES, CatBody, HEAD, REST_HEAD } from './CatBody';
 import { CatMind } from './CatMind';
-import { footing, isOut, onBoards } from './CatWalk';
+import { DOORS, footing, isOut, onBoards } from './CatWalk';
 import type { RoomId } from './rooms';
 import { hitbox } from './hitbox';
 
@@ -205,7 +205,7 @@ export class Cat implements Interactable {
 
   /** Where its paws come to stand: on the floor, or a little way down in the snow. */
   private level(x: number, z: number): number {
-    if (!this.snow || !isOut(z)) return footing(x, z);
+    if (!this.snow || !isOut(x, z)) return footing(x, z);
     return footing(x, z) + (onBoards(x, z) ? BOARD_SNOW * THREE.MathUtils.smoothstep(z, 4.0, 4.2) : snowDepth(x, z)) * (1 - SINKS);
   }
 
@@ -230,9 +230,11 @@ export class Cat implements Interactable {
     this.bones.forEach((b, i) => { b.matrix.copy(body.bones[i]); b.matrixWorldNeedsUpdate = true; }); this.face.matrix.copy(body.bones[HEAD]); this.face.matrixWorldNeedsUpdate = true;
     shade.material.uniforms.low.value = THREE.MathUtils.clamp((0.206 - mind.pose.hipY) / 0.13, 0, 1);
     // Over the snow, which its paws sink into.
-    shade.position.y = this.snow && z > 4 ? 0.07 * SINKS + 0.004 : 0.003;
-    air.out.value = THREE.MathUtils.smoothstep(z, 3.45, 4.5); air.open.value = 0.42 + 0.44 * THREE.MathUtils.smoothstep(z, 4, 8);
-    if (this.snow && z > 4) this.tread();
+    const snowed = this.snow && z > 4 && mind.out; shade.position.y = snowed ? 0.07 * SINKS + 0.004 : 0.003;
+    // In the glasshouse it stands in daylight, though walls and leaves take some of the sky.
+    const west = DOORS.glasshouse.x - x; const glazed = mind.zone === 'glasshouse' || mind.zone === 'hall' && west > -0.5 && Math.abs(z - DOORS.glasshouse.z) < 1;
+    air.out.value = glazed ? THREE.MathUtils.smoothstep(west, -0.45, 0.75) : THREE.MathUtils.smoothstep(z, 3.45, 4.5); air.open.value = glazed ? 0.5 : 0.42 + 0.44 * THREE.MathUtils.smoothstep(z, 4, 8);
+    if (snowed) this.tread();
   }
 
   private tread(): void {
@@ -250,10 +252,10 @@ export class Cat implements Interactable {
     const { mind, spot } = this; const up = eye.y - this.group.position.y; const near = up > -0.7 && up < 2.8;
     if (spot.awake) mind.update(dt, near ? { x: eye.x, z: eye.z, up } : null);
     const far = eye.distanceTo(this.group.position);
-    let changed = false; const goes = spot.awake && !mind.settled; const throws = !goes || mind.out && this.sunny && far < 11;
+    let changed = false; const goes = spot.awake && !mind.settled; const abroad = spot.awake && mind.zone !== 'hall'; const throws = !goes || abroad && this.sunny && far < 11;
     for (const c of this.coats) if (c.castShadow !== throws) { c.castShadow = throws; changed = spot.awake; }
     if (goes && throws) changed = true;
-    const { out } = mind; this.group.visible = spot.awake && out ? far < 45 : inSight && far < 16;
+    this.group.visible = abroad ? far < 45 : inSight && far < 16;
     if (spot.awake) { if (this.group.visible) this.hold(); else { this.group.position.x = mind.at.x; this.group.position.z = mind.at.y; } }
     if (!this.group.visible) return changed;
     // From across the room its hairs are finer than a dot.

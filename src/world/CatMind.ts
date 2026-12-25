@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { type Motion, POSES, type Pose, type PoseName, copyPose, still } from './CatBody';
 import { Course, isDown } from './CatMoves';
-import { CatWalk, DOORWAY, type Spot, isOut } from './CatWalk';
+import { BERTH, CatWalk, DOORS, DOOR_IDS, type DoorId, type Spot, type Zone, leadsThrough, offDoor, zoneOf } from './CatWalk';
 
-export interface Haunt { at: Spot; turn: number; does: PoseName[]; /** How gladly it goes there: by day, with a fire burning. */ likes: [number, number] }
+export interface Haunt { at: Spot; turn: number; does: PoseName[]; /** How gladly it goes there: by day, with a fire burning, and while rain or snow falls, if that makes a difference. */ likes: [day: number, fire: number, wet?: number] }
 /** Where it likes to be, and which way it then looks. */
 export const HAUNTS: Haunt[] = [
   { at: [-1.55, 3.0], turn: Math.PI - 0.25, does: ['sit', 'sit', 'lie'], likes: [4, 1] },
@@ -16,6 +16,9 @@ export const HAUNTS: Haunt[] = [
   { at: [-3.4, -2.6], turn: 0.2, does: ['sniff', 'stand'], likes: [1, 1] },
   { at: [2.1, 1.7], turn: -1.5, does: ['sit', 'sniff'], likes: [1, 0.8] },
   { at: [-1.3, -3.4], turn: -0.6, does: ['sit', 'stand'], likes: [1, 1] },
+  // In the glasshouse: in the sun, and before the west glass, where the rain can be watched.
+  { at: [-7.2, 2.95], turn: 2.3, does: ['lie', 'sit', 'lie'], likes: [3, 1.5, 2] },
+  { at: [-10.2, 2.95], turn: Math.PI / 2, does: ['sit', 'sit', 'lie'], likes: [1.5, 1, 8] },
   // Out of doors: in the sun on the deck, on its step, about the grass, by the path, and on the jetty, where the ducks can be watched.
   { at: [-3.1, 6.3], turn: Math.PI - 0.3, does: ['lie', 'sit', 'lie'], likes: [3, 1.5] },
   { at: [3.7, 5.4], turn: Math.PI + 0.5, does: ['lie', 'sit'], likes: [2.5, 1.5] },
@@ -27,8 +30,12 @@ export const HAUNTS: Haunt[] = [
   { at: [-5.6, 13.7], turn: 2.6, does: ['sniff', 'sit'], likes: [1.3, 0.5] },
   { at: [3.0, 17.7], turn: Math.PI - 0.35, does: ['sit', 'sit', 'lie'], likes: [2.6, 0.8] },
 ];
-/** Where it waits for somebody to open the door: within and without. */
-const WAITS: Haunt[] = [{ at: [0.35, 3.42], turn: Math.PI, does: ['sit'], likes: [0, 0] }, { at: [0.35, 4.42], turn: 0, does: ['sit'], likes: [0, 0] }];
+/** Where it waits for somebody to open a door: on the side of the hall, and beyond. The leaves of the double door swing past it. */
+const wait = (at: Spot, turn: number): Haunt => ({ at, turn, does: ['sit'], likes: [0, 0] });
+const WAITS: Record<DoorId, [hall: Haunt, beyond: Haunt]> = {
+  slider: [wait([0.35, 3.42], Math.PI), wait([0.35, 4.42], 0)],
+  glasshouse: [wait([-5.42, 2.45], Math.PI / 2), wait([-6.45, 2.45], -Math.PI / 2)],
+};
 const STROLL = 0.48; const TROT = 1.0;
 const wrap = (a: number): number => THREE.MathUtils.euclideanModulo(a + Math.PI, Math.PI * 2) - Math.PI;
 const heading = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
@@ -48,7 +55,7 @@ export class CatMind {
   private readonly spin = [0, 0]; private wantLook = 0; private wantNod = 0; private readonly ears = [{ to: 0, until: 0, next: 2 }, { to: 0, until: 0, next: 4 }]; private flicks = 0; private flickNext = 3; private sinkAt = 0; private proud = false;
   private petted = 0; private greeted = 0; private toUser = false; private waited = 0; private face = 0; private fire = false;
   /** How gladly it goes out: 1 on a fine day, less in snow, not at all in the rain. */
-  private outing = 1; private begging = false;
+  private outing = 1; /** The door it is waiting at. */ private begging: DoorId | null = null;
   /** Wants to say something. */
   onMeow?: () => void;
 
@@ -56,15 +63,21 @@ export class CatMind {
 
   /** Another scene: it sits in the light by the big window, or lies by the fire. */
   settle(fire: boolean, outing = 1): void {
-    this.fire = fire; this.outing = outing; this.begging = false; this.here = fire ? 2 : 0; const h = HAUNTS[this.here]; this.at.set(...h.at); this.yaw = this.face = h.turn; this.way = []; this.doing = fire ? 'lie' : 'sit'; this.left = 9 + this.random() * 8;
+    this.fire = fire; this.outing = outing; this.begging = null; this.here = fire ? 2 : 0; const h = HAUNTS[this.here]; this.at.set(...h.at); this.yaw = this.face = h.turn; this.way = []; this.doing = fire ? 'lie' : 'sit'; this.left = 9 + this.random() * 8;
     this.course.jump(this.doing); Object.assign(this.motion, { phase: 0, going: 0, speed: 0, turn: 0, look: 0, nod: 0, tilt: 0, wash: 0, flick: 0, perk: 0 }); this.motion.ears.fill(0); this.spin.fill(0); this.petted = 0; this.washLeft = 0; this.toUser = false; this.greeted = 40; this.sinkAt = this.motion.time + 7 + this.random() * 8;
   }
 
   /** Stroked: it stays and enjoys it. */
   pet(seconds: number): void { this.petted = seconds; this.way = []; this.washLeft = 0; if (this.doing === 'sniff' || this.doing === 'stretch') this.doing = 'stand'; if (this.doing === 'doze') this.doing = 'loaf'; this.left = Math.max(this.left, seconds + 2); }
-  get out(): boolean { return isOut(this.at.y); }
-  /** In the doorway: the door must not shut now. */
-  get between(): boolean { return Math.abs(this.at.y - DOORWAY.z) < 0.4 && Math.abs(this.at.x) < DOORWAY.half + 0.2; }
+  get zone(): Zone { return zoneOf(this.at.x, this.at.y); }
+  get out(): boolean { return this.zone === 'garden'; }
+  /** In the doorway itself. */
+  private within(door: DoorId): boolean { const [across, aside] = offDoor(door, this.at.x, this.at.y); return across < 0.4 && aside < DOORS[door].half + 0.2; }
+  /** In the doorway, or where the leaves pass: the door must not shut now. */
+  between(door: DoorId): boolean {
+    const [across, aside] = offDoor(door, this.at.x, this.at.y);
+    return this.within(door) || door === 'glasshouse' && this.zone === 'glasshouse' && across < 0.125 + DOORS[door].half + BERTH && aside < DOORS[door].half + BERTH;
+  }
   get resting(): boolean { return !this.way.length && this.motion.going < 0.05 && isDown(this.doing); }
   /** 0..1: how far its eyes have closed for comfort. */
   get drowsy(): number { return this.way.length ? 0 : this.doing === 'doze' ? 1 : this.petted ? 0.8 : this.doing === 'loaf' ? 0.55 : this.doing === 'lie' ? 0.25 : 0; }
@@ -114,7 +127,7 @@ export class CatMind {
   private rest(dt: number, eye: { x: number; z: number } | null): void {
     const { motion: m } = this; this.left -= dt;
     // The door it has been waiting at has opened.
-    if (this.begging && this.floor.open) this.left = Math.min(this.left, 0.8);
+    if (this.begging && this.floor.open[this.begging]) this.left = Math.min(this.left, 0.8);
     // Turns on the spot until it faces the way it wants, before it sits down.
     const off = wrap(this.face - this.yaw); const upright = this.pose.hipY > 0.17; const turn = upright && Math.abs(off) > 0.05 ? THREE.MathUtils.clamp(off * 2.6, -1.9, 1.9) : 0;
     this.step(dt, 0, turn);
@@ -138,18 +151,23 @@ export class CatMind {
       const dx = this.at.x - eye.x; const dz = this.at.y - eye.z; const far = Math.hypot(dx, dz);
       if (far > 1.6) { const to: Spot = [eye.x + dx / far * 0.85, eye.z + dz / far * 0.85]; if (this.floor.free(to) && this.go(to)) { this.toUser = true; this.greeted = 50 + random() * 60; return; } }
     }
-    const { open } = this.floor; const { out, begging } = this; this.toUser = false; this.begging = false;
+    const { open } = this.floor; const { zone, out, begging } = this; this.toUser = false; this.begging = null;
     // The other side of a shut door is always the better one.
-    if (!open && this.outing && !begging && random() < 0.3 && this.go(WAITS[out ? 1 : 0].at)) { this.here = -1; this.begging = true; return; }
+    const shut = DOOR_IDS.filter((d) => !open[d] && (d === 'slider' ? out || zone === 'hall' && this.outing : !out));
+    if (shut.length && !begging && random() < 0.3) { const d = shut[shut.length > 1 && random() < 0.5 ? 1 : 0]; if (this.go(WAITS[d][this.beyond(d) ? 1 : 0].at)) { this.here = -1; this.begging = d; return; } }
     const weights = HAUNTS.map((h, i) => {
-      const there = isOut(h.at[1]); if (i === this.here || there !== out && (!open || !this.outing) || begging && open && there === out) return 0;
-      return h.likes[this.fire ? 1 : 0] * (there ? this.outing : 1) / (1 + Math.hypot(h.at[0] - this.at.x, h.at[1] - this.at.y) / 9);
+      const there = zoneOf(...h.at); const outside = there === 'garden'; const like = (!this.outing && h.likes[2]) || h.likes[this.fire ? 1 : 0];
+      if (i === this.here || outside && !this.outing || DOOR_IDS.some((d) => !open[d] && leadsThrough(d, zone, there)) || begging && open[begging] && !leadsThrough(begging, zone, there)) return 0;
+      return like * (outside ? this.outing : 1) / (1 + Math.hypot(h.at[0] - this.at.x, h.at[1] - this.at.y) / 9);
     }); let r = random() * weights.reduce((a, b) => a + b, 0); let i = 0; while (r > weights[i] && i < weights.length - 1) r -= weights[i++];
     if (this.go(HAUNTS[i].at)) this.here = i; else this.left = 3;
   }
 
+  /** On the far side of a door, seen from the hall. */
+  private beyond(door: DoorId): boolean { return leadsThrough(door, 'hall', this.zone); }
+
   private go(to: Spot): boolean {
-    if (isOut(to[1]) && !this.outing) return false;
+    if (zoneOf(...to) === 'garden' && !this.outing) return false;
     const way = this.floor.way([this.at.x, this.at.y], to); if (!way || way.length < 2) return false;
     this.way = way.slice(1); this.speedy = this.random() < 0.16; this.proud = this.random() < 0.4; this.washLeft = 0; this.doing = 'stand'; return true;
   }
@@ -157,7 +175,7 @@ export class CatMind {
   /** Out from under somebody's feet. */
   private leave(from: { x: number; z: number }, by: number): void {
     const away = Math.atan2(this.at.y - from.z, this.at.x - from.x);
-    for (const a of [0, 0.6, -0.6, 1.2, -1.2, 2, -2]) { const to: Spot = [this.at.x + Math.cos(away + a) * by, this.at.y + Math.sin(away + a) * by]; if (this.floor.free(to) && this.floor.clear([this.at.x, this.at.y], to) && this.go(to)) { this.here = -1; this.toUser = this.begging = false; this.speedy = true; return; } }
+    for (const a of [0, 0.6, -0.6, 1.2, -1.2, 2, -2]) { const to: Spot = [this.at.x + Math.cos(away + a) * by, this.at.y + Math.sin(away + a) * by]; if (this.floor.free(to) && this.floor.clear([this.at.x, this.at.y], to) && this.go(to)) { this.here = -1; this.toUser = false; this.begging = null; this.speedy = true; return; } }
   }
 
   private walk(dt: number, far: number, toward: number): void {
@@ -170,7 +188,8 @@ export class CatMind {
     if (far < 0.55 && Math.abs(toward) < 1.0 && !(this.toUser && left > 0.5)) { this.waited += dt; this.step(dt, 0, 0); if (this.waited > 1.6 || this.toUser) { this.waited = 0; this.arrive(far, toward); } return; }
     this.waited = 0;
     // The door has been shut in its face.
-    if (!this.floor.open && !this.between && isOut(way[way.length - 1][1]) !== this.out && Math.abs(at.y - DOORWAY.z) < 0.75) { this.here = -1; this.toUser = false; this.begging = true; this.arrive(far, toward); this.step(dt, 0, 0); return; }
+    const goal = zoneOf(...way[way.length - 1]); const shut = DOOR_IDS.find((d) => { const [across, aside] = offDoor(d, at.x, at.y); return !this.floor.open[d] && !this.within(d) && leadsThrough(d, this.zone, goal) && across < (this.zone === 'glasshouse' ? 1.25 : 0.75) && aside < DOORS[d].half + 0.6; });
+    if (shut) { this.here = -1; this.toUser = false; this.begging = shut; this.arrive(far, toward); this.step(dt, 0, 0); return; }
     // Up on its feet first.
     const up = THREE.MathUtils.smoothstep(this.pose.hipY, 0.13, 0.19); let pace = (this.speedy && left > 0.6 ? TROT : STROLL) * up * Math.max(0, 1 - Math.abs(off) / 1.25); if (last) pace = Math.min(pace, 0.10 + left * 1.5);
     this.step(dt, pace, THREE.MathUtils.clamp(off * 3.4, -2.3, 2.3) * up);
@@ -180,7 +199,7 @@ export class CatMind {
     const { random } = this; this.sinkAt = this.motion.time + 7 + random() * 7; this.way = []; this.face = this.yaw; this.waited = this.motion.time + 3 + random() * 4; this.washing = random() < 0.45;
     if (this.toUser) { this.doing = 'sit'; this.left = 7 + random() * 7; this.washing = false; if (far < 2) { this.face = this.yaw + toward; this.onMeow?.(); } this.toUser = false; return; }
     if (this.begging && far < 7) this.onMeow?.();
-    const h = this.begging ? WAITS[this.out ? 1 : 0] : HAUNTS[this.here]; if (!h) { this.doing = random() < 0.6 ? 'sit' : 'stand'; this.left = 4 + random() * 6; return; }
+    const h = this.begging ? WAITS[this.begging][this.beyond(this.begging) ? 1 : 0] : HAUNTS[this.here]; if (!h) { this.doing = random() < 0.6 ? 'sit' : 'stand'; this.left = 4 + random() * 6; return; }
     this.face = h.turn; this.doing = h.does[Math.floor(random() * h.does.length)];
     this.left = this.doing === 'lie' ? 26 + random() * 34 : this.doing === 'sit' ? 10 + random() * 16 : this.doing === 'sniff' ? 3 + random() * 4 : 1.5 + random() * 2.5;
   }

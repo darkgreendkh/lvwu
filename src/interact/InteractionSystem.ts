@@ -27,6 +27,9 @@ export class InteractionSystem {
     private readonly onInteract?: (item: Interactable, prompt: string | null) => void,
   ) {}
 
+  /** Has it used by somebody with hands: `then` is what happens when they get there. Without it, it happens at once. */
+  use?: (item: Interactable, spot: THREE.Vector3, then: () => void) => void;
+
   /** Where on the thing one looks at the look falls. */
   readonly spot = new THREE.Vector3();
 
@@ -92,8 +95,8 @@ export class InteractionSystem {
     this.emitPrompt(bestPrompt);
 
     if (bestItem && pressed) {
-      bestItem.interact();
-      this.onInteract?.(bestItem, bestPrompt);
+      const item = bestItem; const said = bestPrompt; const then = (): void => { item.interact(); this.onInteract?.(item, said); };
+      if (this.use) this.use(item, this.spot, then); else then();
     }
     return bestItem;
   }

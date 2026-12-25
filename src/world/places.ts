@@ -29,7 +29,7 @@ export function seatSpec(s: SeatPlace, f?: PlacedItem): SeatSpec {
 function bed(f: PlacedItem, sit: (s: SeatSpec) => void, free: Free): Interactable {
   const top = 0.555; const on = V(f.base[0], f.base[1] + top, f.base[2]); const spec = (side: number): SeatSpec => { const seat = { position: V(f.base[0], f.base[1] + top, f.base[2]), yaw: f.rotY }; return { id: 'bed', ...seat, pitch: 0.25, standPosition: outOf(seat, V(side * 1.24, -top, 0), V(0, 0, 0)), place: () => ({ stand: V(side * 1.2, -top, 0), rests: [onSide(top, 0.9, side, 0), inBed(side * 0.40)] }) }; };
   const object = hitbox([f.size[0], 0.62, f.size[2]], { x: f.base[0], y: f.base[1] + 0.31, z: f.base[2] }, f.rotY); let side = 1;
-  return { object, prompt: () => (free(on, 1.1) ? '躺一会儿' : null), interact: () => sit(spec(side)), set from(p: V3) { side = -(p.x - f.base[0]) * Math.cos(f.rotY) > 0 ? -1 : 1; } } as Interactable & { from: V3 };
+  return { object, hands: 0, prompt: () => (free(on, 1.1) ? '躺一会儿' : null), interact: () => sit(spec(side)), set from(p: V3) { side = -(p.x - f.base[0]) * Math.cos(f.rotY) > 0 ? -1 : 1; } } as Interactable & { from: V3 };
 }
 
 /** What a rail is out of reach behind, up to this far from it. */
@@ -37,7 +37,7 @@ const RAIL = 1.1; const REACH = 0.40;
 
 /** Leaning on the rails of the terrace, wherever nothing stands in front of them. */
 class Rail implements Interactable {
-  readonly object: THREE.Object3D; readonly reach = 1.9;
+  readonly object: THREE.Object3D; readonly reach = 1.9; readonly hands = 0;
   constructor(private readonly box: { x0: number; x1: number; z0: number; z1: number; y: number }, private readonly feet: () => V3, private readonly eyes: () => THREE.Camera, private readonly physics: PhysicsWorld, private readonly sit: (s: SeatSpec) => void, private readonly free: Free) {
     const { x0, x1, z0, z1, y } = box; this.object = hitbox([x1 - x0 + 0.05, 0.22, z1 - z0 + 0.05], { x: (x0 + x1) / 2, y: y + RAIL - 0.06, z: (z0 + z1) / 2 });
   }

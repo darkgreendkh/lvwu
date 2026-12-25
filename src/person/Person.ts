@@ -80,7 +80,7 @@ function shod(g: THREE.BufferGeometry, low: (i: number) => boolean): void { cons
 export class Person {
   readonly group = new THREE.Group();
   body: Body | null = null;
-  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 } };
+  readonly air: Air = { from: { value: null }, to: { value: null }, gone: { value: 1 }, out: { value: 1 }, open: { value: 0.86 }, thin: { value: 1 }, near: { value: 0 } };
   readonly shade = new Shade();
   readonly skeleton = new Bones();
   private dressed: Dressed | null = null; private clips: Promise<Clips> | null = null; private order = 0;

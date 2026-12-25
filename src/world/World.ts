@@ -534,7 +534,7 @@ export class World {
 
   private addSeat(s: SeatPlace, object: THREE.Object3D, hooks: SitHooks): void {
     const seat = seatSpec(s, expandHouse().furniture.find((f) => f.id === s.id));
-    this.interactables.push({ object, prompt: () => (hooks.isSitting() || this.taken(seat.position, 0.5) ? null : '坐一会儿'), interact: () => hooks.sit(seat) });
+    this.interactables.push({ object, hands: 0, prompt: () => (hooks.isSitting() || this.taken(seat.position, 0.5) ? null : '坐一会儿'), interact: () => hooks.sit(seat) });
   }
 
   /** `feet`: where the walker stands; doors, cat, ducks and the shadows' box go by that. `from`: the place under the camera, which may stand behind them; what is drawn and how bright goes by that. `eyes`: the walker's own. */

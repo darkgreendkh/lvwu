@@ -29,6 +29,8 @@ export interface Doing {
   stairs?: boolean;
   /** Sitting, lying, leaning: `u` of the way from one posture (null: standing) to the next, on a seat there. */
   rest?: Resting | null;
+  /** Leaning forward with what the hands do, radians. */
+  swing?: number;
 }
 
 export interface Resting { seat: { position: V3; yaw: number }; from: Posture | null; to: Posture; u: number }
@@ -61,6 +63,10 @@ export class Body {
   /** Between the eyes, as the body has them; and how far looking up or down has moved them. */
   readonly eyes = new THREE.Vector3(); readonly peek = new THREE.Vector3();
   readonly hands: readonly [Grasp, Grasp] = [0, 1].map(() => ({ share: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: new Float64Array(HAND) })) as unknown as [Grasp, Grasp];
+  /** How far the shoulders are held out ahead of the chest, for arms whose shoulders nobody sees. */
+  readonly shrug = new THREE.Vector3();
+  /** Called when trunk and legs are laid out and the arms are not: says where the hands go. */
+  onArms?: () => void;
   private readonly walk = new Pose(); private readonly other = new Pose();
   /** How far the eyes are ahead of the middle of the body, in every way of going. */
   private readonly before: Record<string, number> = {}; private far = 0;
@@ -92,10 +98,10 @@ export class Body {
     // Knees give way when one lands, and straighten again.
     for (let left = Math.min(dt, 0.1); left > 1e-6;) { const h = Math.min(left, 1 / 120); this.dipping += (-this.dip * 190 - this.dipping * 21) * h; this.dip += this.dipping * h; left -= h; }
 
-    this.resting = d.rest ?? null; this.compose(dt, d); this.under(d, dt); let aside = wrap(d.look - this.heading); if (d.free || d.rest) aside = clamp(aside, -75 * RAD, 75 * RAD) * (1 - smoothstep(Math.abs(aside), 110 * RAD, 155 * RAD)); aside *= 1 - this.lie; this.trunk(aside, 0);
+    this.resting = d.rest ?? null; this.compose(dt, d); this.under(d, dt); let aside = wrap(d.look - this.heading); if (d.free || d.rest) aside = clamp(aside, -75 * RAD, 75 * RAD) * (1 - smoothstep(Math.abs(aside), 110 * RAD, 155 * RAD)); aside *= 1 - this.lie; this.trunk(aside, 0); bob.set(0, 0, 0); if (d.swing) { bob.copy(this.eyes); this.lean += d.swing; this.trunk(aside, 0); bob.subVectors(this.eyes, bob); }
 
     stride.dt = dt; stride.velocity.copy(d.velocity); stride.heading = this.heading; stride.spin = this.spin; stride.wide = build.wide * lerp(0.92, 1.35, d.crouch);
-    this.trunk(aside, d.pitch * (1 - this.lie)); if (gait.airborne) this.float(dt); if (this.rested < 1) gait.place(stride); this.limbs(d); this.legs(dt); this.arms(); this.figure.share(); this.features.update(dt, this.scarf);
+    this.trunk(aside, d.pitch * (1 - this.lie)); this.peek.add(bob); if (d.swing) this.lean -= d.swing; if (gait.airborne) this.float(dt); if (this.rested < 1) gait.place(stride); this.limbs(d); this.legs(dt); this.onArms?.(); this.arms(); this.figure.share(); this.features.update(dt, this.scarf);
   }
 
   /** Puts the body where its eyes are above the walker, seen from inside; else over the walker's own place. */
@@ -256,7 +262,7 @@ export class Body {
     for (const k of [0, 1] as const) {
       const s = SIDES[k]; const o = k ? 11 : 7; const clav = joint(`clav${s}`); const arm = joint(`arm${s}`); const fore = joint(`fore${s}`); const hand = joint(`hand${s}`); const g = this.hands[k];
       // A raised arm takes its shoulder along.
-      q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = smoothstep(a0.y, -0.2, 1) * 26 * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.turn(arm, q1); figure.follow(arm);
+      q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = smoothstep(a0.y, -0.2, 1) * 26 * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.at[clav].add(this.shrug); figure.turn(arm, q1); figure.follow(arm);
       q2.copy(q1).multiply(pose.turn[o + 2]); q1.copy(q2).multiply(pose.turn[o + 3]); figure.turn(fore, q2); figure.follow(fore); figure.turn(hand, q1); figure.follow(hand); for (let i = 0; i < HAND; i++) fingers[i] = pose.hands[k * HAND + i];
       // The recorded arms belonged to people slimmer than these clothes: they swing past them, not through.
       a0.set(0, 0, 0); for (const j of CLEARS[k]) { a1.copy(build.rest[j]).sub(build.rest[hand]).applyQuaternion(figure.skin[hand]).add(figure.at[hand]); this.clear(a1, k ? 1 : -1, a2); if (a2.lengthSq() > a0.lengthSq()) a0.copy(a2); }
@@ -272,4 +278,4 @@ export class Body {
     }
   }
 }
-const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const q3 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const a3 = new THREE.Vector3(); const axis = new THREE.Vector3(); const across = new THREE.Vector3(); const middle = new THREE.Vector3(); const knee = new THREE.Vector3(); const ankle = new THREE.Vector3(); const fingers = new Float64Array(HAND);
+const bob = new THREE.Vector3(); const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const q3 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const a3 = new THREE.Vector3(); const axis = new THREE.Vector3(); const across = new THREE.Vector3(); const middle = new THREE.Vector3(); const knee = new THREE.Vector3(); const ankle = new THREE.Vector3(); const fingers = new Float64Array(HAND);

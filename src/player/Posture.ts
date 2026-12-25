@@ -4,7 +4,7 @@ import type { SeatSpec } from './Seat';
 type V3 = THREE.Vector3;
 const V = (x: number, y: number, z: number): V3 => new THREE.Vector3(x, y, z);
 
-export type Rests = 'chair' | 'sofa' | 'side' | 'bed' | 'lounge' | 'ground' | 'edge' | 'lean' | 'row';
+export type Rests = 'chair' | 'sofa' | 'side' | 'bed' | 'lounge' | 'ground' | 'edge' | 'lean' | 'row' | 'squat' | 'bend';
 /** A way to rest, told from the seat: its place is the origin, and one faces -z there. */
 export interface Posture {
   readonly kind: Rests;
@@ -22,7 +22,7 @@ export interface Posture {
 const ANKLE = 0.075; const HIP = 0.085;
 const RAD = Math.PI / 180;
 /** How far the eyes are above and ahead of the hip joints. */
-const EYES: Record<Rests, readonly [up: number, ahead: number]> = { chair: [0.642, 0.14], sofa: [0.63, -0.01], side: [0.64, 0.18], bed: [0.355, -0.49], lounge: [0.463, -0.41], ground: [0.61, 0.29], edge: [0.637, 0.21], lean: [0.585, 0.37], row: [0.63, 0.24] };
+const EYES: Record<Rests, readonly [up: number, ahead: number]> = { chair: [0.642, 0.14], sofa: [0.63, -0.01], side: [0.64, 0.18], bed: [0.355, -0.49], lounge: [0.463, -0.41], ground: [0.61, 0.29], edge: [0.637, 0.21], lean: [0.585, 0.37], row: [0.63, 0.24], squat: [0.45, 0.525], bend: [0.445, 0.535] };
 
 export function posture(kind: Rests, hips: V3, feet: readonly [V3, V3], o: { yaw?: number; pitch?: number; out?: number; lie?: number } = {}): Posture {
   const yaw = o.yaw ?? 0; const [up, ahead] = EYES[kind]; return { kind, yaw, hips, eye: V(hips.x - Math.sin(yaw) * ahead, hips.y + up, hips.z - Math.cos(yaw) * ahead), feet, pitch: (o.pitch ?? 0) * RAD, out: (o.out ?? 8) * RAD, lie: o.lie ?? 0 };
@@ -50,8 +50,11 @@ export const onEdge = (drop: number, over = 0): Posture => {
 export const moved = (p: Posture, by: V3): Posture => { const at = (v: V3): V3 => v.clone().add(by); return { ...p, hips: at(p.hips), eye: at(p.eye), feet: [at(p.feet[0]), at(p.feet[1])] }; };
 /** Forearms on a rail. The feet stand at the origin, the rail is 0.40 ahead. */
 export const atRail = (): Posture => posture('lean', V(0, 0.80, 0.03), [V(-0.10, ANKLE, 0.05), V(0.11, ANKLE, -0.04)]);
+/** On one's haunches, or bent over, to get at something in front. */
+export const squatting = (): Posture => posture('squat', V(0, 0.335, 0.10), [V(-0.12, ANKLE, 0.03), V(0.12, ANKLE, -0.03)], { out: 14 });
+export const bending = (): Posture => posture('bend', V(0, 0.79, 0.16), [V(-0.11, ANKLE, 0.03), V(0.12, ANKLE, -0.06)]);
 /** On the thwart of the boat, feet against its ribs. */
-export const inBoat = (): Posture => posture('row', V(0, HIP, 0.02), [V(-0.13, -0.13, -0.60), V(0.13, -0.13, -0.60)], { pitch: 28 });
+export const inBoat = (): Posture => posture('row', V(0, HIP, -0.06), [V(-0.13, -0.13, -0.60), V(0.13, -0.13, -0.60)], { pitch: 28 });
 
 /** Where one stands before sitting down there, and how one rests. */
 export interface Place { readonly stand: V3; readonly rests: readonly Posture[] }

@@ -11,7 +11,7 @@ import type { Assets, Reflections, Rest as Furnishing } from '../render/assets';
 import type { SceneSpec } from '../scenes';
 import { Boat } from './Boat';
 import { Book, type Rest, restOnShelf, restOnTable } from './Book';
-import { pluckBook, pluckBox } from './Pluck';
+import { pluckBook, pluckBox, tallest } from './Pluck';
 import { BOARD_SNOW, Cat, catSpot } from './Cat';
 import { onBoards } from './CatWalk';
 import { CURTAINS, Curtain } from './Curtains';
@@ -22,8 +22,9 @@ import { Kettle } from './Kettle';
 import { Radio } from './Radio';
 import { Steam } from './Steam';
 import { hitbox } from './hitbox';
+import { roams } from '../render/surfaces';
 import { FIELD_NOTES, NOTES } from './notes';
-import type { RoomId } from './rooms';
+import { airAt, roomAt, type RoomId } from './rooms';
 
 /** Top of the chimney. */
 const FLUE = new THREE.Vector3(-5.5, 8.98, 0.3);
@@ -81,6 +82,7 @@ export class Household {
     });
     const hob = place('counter-e', -0.56, 0.931, -0.14); const cup = place('counter-e', -0.18, 0.903, -0.1); const shelf = place('bookshelf-low', 0.34, 0.9, 0.02);
     this.kettle = new Kettle(extras.kettle, extras.cup, hob.at, hob.turn + 0.5, cup.at);
+    extras.cup.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && !this.glaze.includes(m)) { this.glaze.push(m); roams(m, this.mugAir); } });
     this.kettle.onPour = () => this.play('pour', cup.at, 1);
     this.fridge = new Fridge(items.find((i) => i.id === 'fridge')!, physics);
     this.fridge.fill((id) => rest.models.room.children.find((n) => n.name === id), rest.fridge);
@@ -105,29 +107,33 @@ export class Household {
     const lying = place('coffee-table', 0.14, 0.4, -0.03); const shelves = place('book-wall', 0, 0, 0);
     this.books[0].stays = true; this.books[0].find = (): Rest => restOnTable(lying.at, lying.turn + THREE.MathUtils.degToRad(24), (frame, box) => pluckBox(assets.models.room, frame, box));
     this.books[1].find = (): Rest => restOnShelf(shelves.at, shelves.turn, this.eyes, (frame, ray) => pluckBook(assets.models.suite, frame, ray, -0.12, 2.7));
-    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.fridge.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.paws.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
-    this.interactables.push(...this.curtains, this.kettle, ...this.fridge.interactables, this.radio, this.cat, this.boat);
+    this.group.add(...this.curtains.map((c) => c.object), this.kettle.group, this.kettle.mug.group, this.fridge.group, this.radio.object, this.cat.group, this.boat.group, this.boat.tied, this.wildlife.group, this.prints.mesh, this.paws.mesh, this.smoke.mesh, ...this.books.map((b) => b.group));
+    this.interactables.push(...this.curtains, this.kettle, this.kettle.mug, ...this.fridge.interactables, this.radio, this.cat, this.boat);
   }
 
   private reads(book: Book, object: THREE.Object3D, prompt: string): void {
     this.group.add(object);
     book.onTurn = () => this.play('page', undefined, 1);
-    this.interactables.push({ object, prompt: () => (this.reading ? null : prompt), interact: () => { book.show(); this.play('page', undefined, 1); this.onRead?.(book); } });
+    this.interactables.push({ object, hands: 2, prompt: () => (this.reading ? null : prompt), interact: () => { book.show(); this.play('page', undefined, 1); this.onRead?.(book); } });
   }
 
   private eyes = new THREE.PerspectiveCamera();
   /** 0..1: how far a book has come before the eyes; and the lens for it. */
-  get held(): number { return Math.max(...this.books.map((b) => b.held)); }
-  lens(usual: number): number { return Math.min(...this.books.map((b) => b.lens(usual))); }
+  get held(): number { return Math.max(...this.books.map((b) => b.held)) * (1 - this.outside); }
+  lens(usual: number): number { return usual + (Math.min(...this.books.map((b) => b.lens(usual))) - usual) * (1 - this.outside); }
+  /** 0..1: how far whoever looks has gone from the walker's own eyes. Then a book stays before the one who reads it. */
+  outside = 0;
+  readonly reader = new THREE.PerspectiveCamera();
+  get foremost(): boolean { return this.books.some((b) => b.foremost); }
 
   get reading(): Book | null { return this.books.find((b) => b.open) ?? null; }
 
   private play(cue: Cue, at: THREE.Vector3Like | undefined, gain: number, outdoors = false): void { this.sound?.play(cue, { at, gain, outdoors }); }
 
   /** Not for the pictures that rooms reflect. */
-  get passing(): THREE.Object3D[] { return [this.cat.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, this.paws.mesh, ...this.books.map((b) => b.group)]; }
+  get passing(): THREE.Object3D[] { return [this.cat.group, this.kettle.mug.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, this.paws.mesh, ...this.books.map((b) => b.group)]; }
   /** Not for the lake's mirror: too small, or indoors. */
-  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.paws.mesh, this.kettle.group, this.cat.group, ...this.books.map((b) => b.group)]; }
+  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.paws.mesh, this.kettle.group, this.kettle.mug.group, this.cat.group, ...this.books.map((b) => b.group)]; }
 
   /** What is left of the daylight in a room. */
   daylight(room: RoomId): number { return this.curtains.find((c) => c.room === room)?.lets ?? 1; }
@@ -139,12 +145,21 @@ export class Household {
     this.spec = spec;
     this.wildlife.suit(spec, sun);
     const winter = spec.plants === 'winter';
-    this.settleCat(reflections);
+    this.reflections = reflections; this.settleCat(reflections); for (const m of this.glaze) m.envMap = reflections?.rooms[this.mugRoom] ?? this.assets.blank;
     if (winter && this.boat.aboard) this.onAshore?.();
     // Laid up for the winter.
     this.boat.group.visible = !winter; this.boat.tied.visible = !winter && !this.boat.aboard;
     this.prints.clear(); this.paws.clear();
     const az = THREE.MathUtils.degToRad(spec.sun.azimuthDeg); for (const p of [this.prints, this.paws]) p.sunward.set(Math.sin(az), -Math.cos(az));
+  }
+
+  private reflections: Reflections | null = null; private mugRoom: RoomId = 'hall'; private readonly mugAir = { out: { value: 0 }, open: { value: 0.86 } }; private readonly glaze: THREE.MeshStandardMaterial[] = [];
+  /** The cup goes about with whoever drinks: it is lit by the room it is in, or by the sky. */
+  topAt(at: THREE.Vector3): number | null { const { room, suite } = this.assets.models; return tallest(at.y < 3.2 ? room : suite, at, 0.055, 0.2); }
+  private lightMug(): void {
+    const at = this.kettle.mug.cup.position; const { out, open } = airAt(at); this.mugAir.out.value = out; this.mugAir.open.value = open; const room = roomAt(at.x, at.y, at.z); if (room === this.mugRoom || out > 0.99) return;
+    const { reflecting, blank } = this.assets; const was = reflecting[this.mugRoom]; was.splice(0, was.length, ...was.filter((m) => !this.glaze.includes(m))); reflecting[room].push(...this.glaze); this.mugRoom = room;
+    for (const m of this.glaze) { m.envMap = this.reflections?.rooms[room] ?? blank; m.userData.room = room; }
   }
 
   private settleCat(reflections: Reflections | null): void {
@@ -177,7 +192,7 @@ export class Household {
     }
     const away = o.eye.distanceTo(this.kettle.object.position);
     this.kettle.update(dt, (o.dark ? 0.25 + 0.75 * hall : 1.15) / o.exposure);
-    this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12);
+    this.kettle.group.visible = o.seen.ground && away < (o.eye.z > 4 ? 26 : 12); const { mug } = this.kettle; mug.group.visible = mug.held || o.eye.distanceTo(mug.cup.position) < 12; this.lightMug();
     if (this.fridge.update(dt, o.feet, o.exposure)) moved = true;
     SPILL.value.x = this.fridge.spill * FRIDGE_SPILL;
     const upstairs = this.cat.spot.room !== 'hall';
@@ -190,7 +205,7 @@ export class Household {
     const light = this.wildlife.light.value;
     this.smoke.tint(light.r * 0.5, light.g * 0.52, light.b * 0.55);
     this.smoke.update(dt, o.outside ? o.fire * (spec?.fall ? 0.7 : 1) : 0);
-    if (camera) { this.eyes = camera; this.books.forEach((b, i) => { b.update(dt, camera, o.exposure, i ? o.lit('study') : hall); }); }
+    if (camera) { this.eyes = camera; const { reader, outside } = this; reader.position.copy(camera.position); reader.aspect = camera.aspect; if (!outside || !this.reading) reader.quaternion.copy(camera.quaternion); this.books.forEach((b, i) => { b.update(dt, reader, o.exposure, i ? o.lit('study') : hall, outside); }); }
     if (sound) {
       const { kettle, radio, cat, fridge } = this;
       sound.hold('fridge', fridge.openness, fridge.doors[0].object.position);

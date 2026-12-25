@@ -4,6 +4,7 @@ import { Input } from './core/Input';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { Acts } from './person/Acts';
 import { Walker } from './person/Walker';
 import { Hud } from './ui/Hud';
 import { Photo, pictureName } from './ui/Photo';
@@ -59,6 +60,7 @@ async function start(): Promise<void> {
   const player = new PlayerController(eyes);
   const walker = new Walker(physics, player, eyes);
   const world = new World(physics, { sit: (s) => player.sit(s), isSitting: () => player.sitting, feet: () => player.position, eyes: () => eyes });
+  const acts = new Acts(physics, player, eyes); walker.acts = acts;
   player.stairs = () => walker.footing.tread(player.position.x, player.position.z, player.position.y) !== null;
   walker.footing.snow = (x, y, z) => world.snowLies(x, y, z);
   world.scene.add(walker.person.group); world.company.push(walker.person.group);
@@ -105,7 +107,7 @@ async function start(): Promise<void> {
       await new Promise((r) => setTimeout(r, 30));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       getting = true;
-      world.enter(next, renderer);
+      acts.reset(); world.enter(next, renderer);
       await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
@@ -124,6 +126,7 @@ async function start(): Promise<void> {
   world.fire.onChange = (lit) => { if (lit) sound.play('match', { at: world.fire.object.position }); };
   world.awning.onMove = () => { for (const [delay, gain] of [[0, 1], [900, 0.7], [2100, 0.6]]) setTimeout(() => sound.play('cloth', { at: { x: -1.4, y: 8.7, z: 2 }, gain }), delay); };
   const interaction = new InteractionSystem(hud, (item) => { if (item instanceof Lamp || item instanceof WallSwitch) sound.play('switch', { at: item.object.getWorldPosition(new THREE.Vector3()) }); });
+  interaction.use = (item, spot, then) => acts.use(item, spot, then); acts.say = (text) => hud.flash(text);
   for (const d of world.doors) {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
     d.onMove = (what) => {
@@ -135,7 +138,7 @@ async function start(): Promise<void> {
     if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
     if (!sitting) sound.play('cloth', { gain: 0.6 });
   };
-  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' ? 0.4 : 1 }); };
+  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' || id === 'cat' ? 0.4 : 1 }); };
   const steps = new Footsteps((weight) => {
     const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
     sound.step(surface, soft, weight);
@@ -151,6 +154,7 @@ async function start(): Promise<void> {
   input.onWheel = (turns) => { if (photo.on) photo.zoom(turns); };
   input.onPress = (code) => {
     const home = world.household; const book = home?.reading;
+    if (code === 'KeyV') { if (book && !walker.outside) facing = { yaw: player.yaw, pitch: player.pitch }; return walker.toggle(); }
     if (book) {
       if (code === 'KeyE' || code === 'KeyW' || code === 'KeyS') book.close();
       else if (['Mouse0', 'KeyD', 'ArrowRight', 'Space'].includes(code)) book.turn(1);
@@ -158,7 +162,7 @@ async function start(): Promise<void> {
       if (!book.open) hud.setHint(null);
       return true;
     }
-    if (code === 'KeyV') return walker.toggle();
+    if (!photo.on && acts.press(code)) return true;
     if (code === 'KeyH') return walker.wave();
     if (code === 'KeyC' && !player.sitting) { const down = player.crouch(); if (!down && player.crouching) hud.flash('上面太低，站不起来'); return true; }
     if (code === 'KeyZ') {
@@ -176,7 +180,9 @@ async function start(): Promise<void> {
   };
   addEventListener('contextmenu', (e) => { if (input.active) e.preventDefault(); });
   /** How to go on with what one is at, where that is not plain. */
-  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : null);
+  const doing = (): string | null => (world.household?.reading ? '左键 往后翻　右键 往前翻　E 合上' : world.household?.boat.aboard ? 'W S 划船　A D 转弯　划回栈桥边按 E 上岸' : world.household?.kettle.mug.held ? '左键 喝一口　E 对着桌面放下' : null);
+  /** The way one faced when one went to look at oneself reading. */
+  let facing = { yaw: 0, pitch: 0 }; let drinks = false;
   input.onLockChange((on) => {
     hud.setPaused(!on);
     sound.setPaused(!on);
@@ -184,6 +190,7 @@ async function start(): Promise<void> {
   });
 
   const go = (v: View): void => {
+    if (world.household?.reading) world.household.reading.close(); acts.reset();
     player.teleport(new THREE.Vector3(...v.feet), rad(v.yaw));
     player.setAngles(rad(v.yaw), rad(v.pitch ?? 0));
   };
@@ -267,20 +274,22 @@ async function start(): Promise<void> {
     } else if (plan) {
       world.update(dt, new THREE.Vector3(0, 0, 0));
     } else {
-      const reading = world.household?.reading ?? null; if (reading) walker.follow.on = false;
+      const reading = world.household?.reading ?? null; const apart = walker.outside; const beside = reading !== null && apart; walker.gaze = beside ? facing : null;
+      if (beside && !walker.follow.on) { const k = Math.exp(-dt / 0.1); player.setAngles(facing.yaw + Math.atan2(Math.sin(player.yaw - facing.yaw), Math.cos(player.yaw - facing.yaw)) * k, facing.pitch + (player.pitch - facing.pitch) * k); }
       hud.aim(!reading);
       input.sensitivity = settings.look * photo.calm;
       photo.update(dt);
       const look = input.consumeMouseDelta();
-      player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading ? { dx: 0, dy: 0 } : look, active);
-      if (reading) reading.tip(look.dx, look.dy);
+      player.update(dt, reading ? { forward: 0, right: 0, run: false } : input.moveInput(), reading && !walker.follow.on ? { dx: 0, dy: 0 } : look, active);
+      if (reading && !apart) reading.tip(look.dx, look.dy);
       walker.occupied = photo.on || !!reading; walker.update(dt, camera, (room) => world.roomLight(room));
+      const home = world.household; if (home) { home.outside = walker.follow.share; walker.person.air.near.value = home.foremost ? 1 : 0; if (home.kettle.mug.held !== drinks) { drinks = home.kettle.mug.held; hud.setHint(doing()); } }
       world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
       if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);
       sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), eyes, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on, walker.outside ? eyes.position : undefined);
+      interaction.update(camera, physics, player.sitting ? [acts.place] : world.interactables, input.consumeInteract(), active && (!player.sitting || drinks) && !reading && !photo.on, walker.outside ? eyes.position : undefined);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
@@ -312,7 +321,7 @@ async function start(): Promise<void> {
     try {
       await world.furnish(await bring(), renderer, camera);
       const home = world.household!;
-      home.sound = sound;
+      home.sound = sound; acts.home = home; acts.topAt = (at) => home.topAt(at); world.interactables.push(acts.place);
       home.onPush = (x, z) => player.nudge(x, z);
       home.onRead = () => hud.setHint(doing());
       home.onBoard = (seat) => { player.sit(seat); hud.setHint(doing()); };

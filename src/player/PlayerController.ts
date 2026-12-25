@@ -293,7 +293,7 @@ export class PlayerController {
     if (this.outside || !settling) {
       if (enabled) {
         const l = applyLook(this.yawRad, this.pitchRad, look.dx, look.dy); this.yawRad = l.yaw; this.pitchRad = l.pitch;
-        if (!this.outside && this.sitPhase === 'seated') { const off = shortestAngleDelta(seat.yaw, l.yaw); this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, seat.yaw + THREE.MathUtils.clamp(off, -SEATED_YAW_LIMIT, SEATED_YAW_LIMIT)); this.pitchRad = THREE.MathUtils.clamp(l.pitch, SEATED_PITCH_MIN, SEATED_PITCH_MAX); }
+        if (!this.outside && this.sitPhase === 'seated') { const off = shortestAngleDelta(seat.yaw, l.yaw); this.yawRad = this.camYaw + shortestAngleDelta(this.camYaw, seat.yaw + THREE.MathUtils.clamp(off, -SEATED_YAW_LIMIT, SEATED_YAW_LIMIT)); this.pitchRad = THREE.MathUtils.clamp(l.pitch, Math.min(SEATED_PITCH_MIN, (seat.pitch ?? 0) - 0.15), SEATED_PITCH_MAX); }
         this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth); this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       }
     } else {

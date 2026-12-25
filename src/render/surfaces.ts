@@ -235,14 +235,15 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
 }
 
 /** What lights somebody who goes everywhere: the room they come from, the one they are in, how far the light has gone over from one to the other, and the open air. `thin`: 0..1, how much of them is there to be seen. */
-export interface Air { from: { value: THREE.Texture | null }; to: { value: THREE.Texture | null }; gone: { value: number }; out: { value: number }; open: { value: number }; thin: { value: number } }
+export interface Air { from: { value: THREE.Texture | null }; to: { value: THREE.Texture | null }; gone: { value: number }; out: { value: number }; open: { value: number }; thin: { value: number }; /** 1: before everything else in the picture, as a book is that these hands hold (src/world/Book.ts). */ near: { value: number } }
 
 /** Light for whoever walks about: from the pictures of the rooms and from the sky, never baked. The material needs some reflection picture of its own, which is not looked at. */
 export function wanders(m: THREE.MeshStandardMaterial, air: Air): void {
   patch(m, undefined, 0, false, 'indoors'); const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
   m.onBeforeCompile = (s, r) => {
     onBeforeCompile.call(m, s, r);
-    Object.assign(s.uniforms, { roomFrom: air.from, roomTo: air.to, roomGone: air.gone, outThere: air.out, openSky: air.open, thinness: air.thin, skyLight: SKY_LIGHT, nearLamps: NEAR_LAMPS });
+    Object.assign(s.uniforms, { roomFrom: air.from, roomTo: air.to, roomGone: air.gone, outThere: air.out, openSky: air.open, thinness: air.thin, nearBy: air.near, skyLight: SKY_LIGHT, nearLamps: NEAR_LAMPS });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float nearBy;').replace('#include <project_vertex>', '#include <project_vertex>\nif (nearBy > 0.5) gl_Position.z = (gl_Position.z + gl_Position.w) * 0.3 - gl_Position.w;');
     s.fragmentShader = s.fragmentShader.replace('#include <envmap_common_pars_fragment>', `#include <envmap_common_pars_fragment>\nuniform samplerCube roomFrom;\nuniform samplerCube roomTo;\nuniform samplerCube skyLight;\nuniform float roomGone;\nuniform float outThere;\nuniform float openSky;\nuniform float thinness;\n${NEAR_LAMPS_GLSL}`)
       // Too close to the eye they dissolve dot by dot.
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (thinness < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= thinness) discard;')

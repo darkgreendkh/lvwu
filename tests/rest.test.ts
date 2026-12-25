@@ -8,7 +8,7 @@ import { Body, type Doing } from '../src/person/Body';
 import { Clips } from '../src/person/Clips';
 import { PEOPLE } from '../src/person/people';
 import { Build, HIPS, joint } from '../src/person/rig';
-import { barefoot, outOf } from '../src/player/Posture';
+import { barefoot, inBed, onSide, outOf } from '../src/player/Posture';
 import type { SeatSpec } from '../src/player/Seat';
 import { groundSeat, resting, seatSpec } from '../src/world/places';
 import { makeWorld } from './helpers';
@@ -54,6 +54,23 @@ describe('getting down and up again', () => {
         for (const f of body.gait.feet) lowest = Math.min(lowest, f.ankle.y); expect(Number.isFinite(now[1].y)).toBe(true);
       });
       expect(lowest, seat.id).toBeGreaterThan(floor + 0.03);
+    }
+  });
+});
+
+describe('in bed', () => {
+  /** The front of the pillows and the top of the bed as they are modelled, from the seat: how high, and how far towards the head end. */
+  const FRONT = [[0.020, 0.40], [0.030, 0.58], [0.095, 0.614], [0.145, 0.641], [0.195, 0.666], [0.245, 0.699], [0.295, 0.738], [0.320, 0.80]];
+  const top = (z: number): number => { const i = FRONT.findIndex((p) => p[1] >= z); if (i < 1) return i < 0 ? 0.32 : 0.02; const [a, b] = [FRONT[i - 1], FRONT[i]]; return a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]); };
+  it('rests the head on the pillow and the back on the bed', () => {
+    const seat = { id: 'bed', position: V(0, 0.555, 0), yaw: 0, pitch: 0, standPosition: V(1.2, 0, 0) } as SeatSpec; const edge = onSide(0.555, 0.9, 1, 0);
+    for (const who of PEOPLE) {
+      const b = new Body(new Build(who), clips, { height: () => 0 }); const d: Doing = { at: seat.position.clone(), velocity: V(0, 0, 0), look: 0, pitch: 0, grounded: true, rise: 0, crouch: 0, own: 0, eyes: 1, rest: { seat, from: edge, to: inBed(0.4, edge), u: 1 } }; for (let i = 0; i < 120; i++) b.update(1 / 60, d);
+      const f = b.figure; const over = (j: number, up: number): number => { const p = V(0, up, 0.10).applyQuaternion(f.full[j]).add(f.at[j]); return p.y - 0.555 - top(p.z); };
+      // Soft things give way a little; nothing hangs in the air. It was 12 cm above the pillow, the nape 16.
+      for (const [what, gap] of [['head', over(joint('head'), 0.09)], ['nape', over(4, -0.02)], ['waist', over(2, 0.05)]] as const) { expect(gap, `${who} ${what}`).toBeLessThan(0.04); expect(gap, `${who} ${what}`).toBeGreaterThan(-0.07); }
+      // The eyes are where the place says they are.
+      expect(b.eyes.distanceTo(inBed(0.4, edge).eye.clone().add(seat.position)), who).toBeLessThan(0.04);
     }
   });
 });

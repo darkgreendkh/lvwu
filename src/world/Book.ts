@@ -20,7 +20,10 @@ const DIM = [0.62, 0.5];
 
 const { smoothstep, smootherstep, lerp, clamp } = THREE.MathUtils;
 /** How a book lies in the hands of whoever looks down into it. */
-const TIPPED = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.42);
+/** Seen from outside: how far below and ahead of the eyes the book is held, and how far it leans back. */
+export const APART = { down: 0.29, ahead: 0.27, tip: 0.80 } as const;
+/** It leans back by so much already where it is held before one's own eyes. */
+const LEANS = 0.20; const TIPPED = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), LEANS - APART.tip);
 /** 0..1 over the part of `t` between `a` and `b`, gently at either end. */
 const part = (t: number, a: number, b: number): number => smootherstep(t, a, b);
 
@@ -247,9 +250,9 @@ export class Book {
 
     // Before the eyes: as far away as makes it fill the picture, its head leaning back, never quite still.
     const lens = Math.tan(THREE.MathUtils.degToRad(LENS) / 2); const far = Math.max(COVER[1] / 2 / (lens * FILLS), (W + 0.006) / (lens * ASIDE * camera.aspect)); const { lean, leaning, time } = this; leaning.multiplyScalar(Math.exp(-dt * 0.9)); lean.lerp(leaning, 1 - Math.exp(-dt * 7));
-    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.20 + lean.y + 0.006 * Math.sin(time * 1.1), lean.x + 0.006 * Math.sin(time * 0.7 + 1), 0.004 * Math.sin(time * 0.9))).premultiply(camera.quaternion);
+    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(-LEANS + lean.y + 0.006 * Math.sin(time * 1.1), lean.x + 0.006 * Math.sin(time * 0.7 + 1), 0.004 * Math.sin(time * 0.9))).premultiply(camera.quaternion);
     // Seen from outside, one reads as people do: closer, and lower down.
-    const at = V(-(1 - opened) * W / 2, -0.004 + 0.0011 * Math.sin(time * 1.25) - 0.17 * outside, -lerp(far, 0.31, outside)); if (outside > 0) held.multiply(TIPPED.clone().slerp(new THREE.Quaternion(), 1 - outside)); group.scale.setScalar(1);
+    const at = V(-(1 - opened) * W / 2, -0.004 + 0.0011 * Math.sin(time * 1.25) - APART.down * outside, -lerp(far, APART.ahead, outside)); if (outside > 0) held.multiply(TIPPED.clone().slerp(new THREE.Quaternion(), 1 - outside)); group.scale.setScalar(1);
     if (t < 1 && rest) {
       const middle = at.clone().applyQuaternion(camera.quaternion).add(camera.position); const go = shut ? part(t, 0.20, 0.86) : part(t, 0, 1); const turn = shut ? part(t, 0.30, 0.90) : part(t, 0.06, 0.96); const out = shut ? part(t, 0, 0.38) : part(t, 0, 0.5);
       const from = rest.at.clone().addScaledVector(rest.out, out); group.position.copy(from).lerp(middle, go); group.position.y += 0.05 * Math.sin(Math.PI * go); group.quaternion.copy(rest.turn).slerp(held, turn); group.scale.copy(rest.size).lerp(V(1, 1, 1), part(t, 0.25, 0.8));

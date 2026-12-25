@@ -28,7 +28,7 @@ export interface Posture {
 const ANKLE = 0.075; const HIP = 0.085;
 const RAD = Math.PI / 180;
 /** How far the eyes are above and ahead of the hip joints. */
-const EYES: Record<Rests, readonly [up: number, ahead: number]> = { chair: [0.642, 0.14], sofa: [0.63, -0.01], side: [0.64, 0.18], bed: [0.355, -0.49], lounge: [0.463, -0.41], ground: [0.61, 0.29], edge: [0.637, 0.21], lean: [0.585, 0.37], row: [0.63, 0.24], squat: [0.45, 0.525], bend: [0.445, 0.535] };
+const EYES: Record<Rests, readonly [up: number, ahead: number]> = { chair: [0.642, 0.14], sofa: [0.63, -0.01], side: [0.64, 0.18], bed: [0.325, -0.512], lounge: [0.463, -0.41], ground: [0.61, 0.29], edge: [0.637, 0.21], lean: [0.585, 0.37], row: [0.63, 0.24], squat: [0.45, 0.525], bend: [0.445, 0.535] };
 
 export function posture(kind: Rests, hips: V3, feet: readonly [V3, V3], o: { yaw?: number; pitch?: number; pitchR?: number; out?: number; lie?: number; off?: Posture['off']; dips?: boolean } = {}): Posture {
   const yaw = o.yaw ?? 0; const [up, ahead] = EYES[kind]; return { kind, yaw, hips, eye: V(hips.x - Math.sin(yaw) * ahead, hips.y + up, hips.z - Math.cos(yaw) * ahead), feet, pitch: (o.pitch ?? 0) * RAD, pitchR: o.pitchR === undefined ? undefined : o.pitchR * RAD, out: (o.out ?? 8) * RAD, lie: o.lie ?? 0, off: o.off, dips: o.dips };
@@ -43,7 +43,7 @@ export const onSide = (h: number, half: number, side: number, along: number): Po
   const x = side * (half - 0.16); const f = side * (half + 0.24); return posture('side', V(x, HIP, along), side > 0 ? [V(f, ANKLE - h, along - 0.11), V(f + 0.05, ANKLE - h, along + 0.12)] : [V(f, ANKLE - h, along + 0.11), V(f - 0.05, ANKLE - h, along - 0.12)], { yaw: -side * Math.PI / 2 });
 };
 /** On the back in a bed, the head on the pillows. `x`: how far to the right; `side`: how one sat on its edge before, where the shoes stay. */
-export const inBed = (x: number, side?: Posture): Posture => posture('bed', V(x, 0.095, 0.06), [V(x - 0.11, 0.075, -0.68), V(x + 0.13, 0.075, -0.68)], { pitch: 62, out: 22, lie: 1, off: side && { at: side.feet[0].clone().add(side.feet[1]).multiplyScalar(0.5).setY(side.feet[0].y - ANKLE), yaw: side.yaw } });
+export const inBed = (x: number, side?: Posture): Posture => posture('bed', V(x, 0.095, 0.13), [V(x - 0.11, 0.075, 0.13 - 0.74), V(x + 0.13, 0.075, 0.13 - 0.74)], { pitch: 62, out: 22, lie: 1, off: side && { at: side.feet[0].clone().add(side.feet[1]).multiplyScalar(0.5).setY(side.feet[0].y - ANKLE), yaw: side.yaw } });
 export const onLounger = (): Posture => posture('lounge', V(0, 0.09, 0.09), [V(-0.09, 0.075, -0.65), V(0.11, 0.075, -0.645)], { pitch: 64, out: 20, lie: 0.75 });
 /** On the ground, knees drawn up. The feet stay where they are. */
 export const onGround = (): Posture => posture('ground', V(0, 0.09, 0.40), [V(-0.10, ANKLE, -0.04), V(0.10, ANKLE, 0.0)]);

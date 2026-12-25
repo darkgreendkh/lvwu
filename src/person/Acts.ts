@@ -103,6 +103,8 @@ export class Acts {
     // Wound up to the right, then thrown out of the hips.
     if (this.throwing > 0) { const t = this.throwing; const back = smootherstep(t, 0, 0.36); const out = smootherstep(t, 0.34, 0.58); const home = 1 - smootherstep(t, 0.68, 1); bow.turn = (-30 * back + 62 * out) * home * RAD; bow.tip = (3 * back + 11 * out) * home * RAD; bow.low = (0.045 * back - 0.012 * out) * home; }
     if (this.picking > 0) { bow.turn = 12 * RAD; bow.tip = 6 * RAD; bow.nod = 6 * RAD; }
+    // Over a book the head sinks to the page.
+    if (this.holds > 0.01) { bow.tip = 3 * this.holds * RAD; bow.nod = 22 * this.holds * RAD; }
   }
 
   /** Before the body is laid out. */

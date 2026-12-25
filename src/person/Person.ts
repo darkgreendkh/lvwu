@@ -135,7 +135,7 @@ export class Person {
     const [clips, body, clothes] = await Promise.all([this.clips, loadModel(`${DIR}${who}.glbz`), loadModel(`${DIR}${who}-${wear}.glbz`)]);
     const parts: THREE.Mesh[] = []; for (const g of [body, clothes]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.name !== 'arms' || wear === 'warm')) parts.push(m); });
     const materials = await Promise.all(parts.map((p) => this.material(p.name, who, wear, stage, used))); const meshes: THREE.SkinnedMesh[] = []; const box = new THREE.Group();
-    const hem = hemOf(parts.filter((p) => p.name === 'top' || p.name === 'rib').map((p) => p.geometry)); parts.forEach((p, i) => { if (p.name === 'trousers') beneath(materials[i], hem); });
+    const hem = hemOf(parts.filter((p) => p.name === 'top' || p.name === 'rib').map((p) => p.geometry)); parts.forEach((p, i) => { if (p.name === 'trousers') beneath(materials[i], hem); if (p.name === 'top') outward(materials[i], hem); });
     parts.forEach((p, i) => {
       const g = p.geometry; for (const [from, to] of [['_joints', 'skinIndex'], ['_weights', 'skinWeight']]) { g.setAttribute(to, g.getAttribute(from)); g.deleteAttribute(from); }
       const joints = g.getAttribute('skinIndex'); const weights = g.getAttribute('skinWeight'); const main = (v: number): number => { let k = 0; for (let n = 1; n < 4; n++) if (weights.getComponent(v, n) > weights.getComponent(v, k)) k = n; return joints.getComponent(v, k); };
@@ -220,6 +220,17 @@ function beneath(m: THREE.MeshStandardMaterial, hem: number): void {
       mvPosition.xyz *= 1.0 + ${UNDER.toFixed(3)} * smoothstep(hangs - 0.07, hangs, position.y) / max(0.2, length(mvPosition.xyz)); gl_Position = projectionMatrix * mvPosition;`);
   };
   m.customProgramCacheKey = () => `${key}-beneath`;
+}
+
+/** Folded sharply about the hips a top comes through itself: there its inside, which nobody can look at, is not drawn. Sleeves and the edge of the hem keep theirs. */
+function outward(m: THREE.MeshStandardMaterial, hem: number): void {
+  const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m); const hangs = { value: hem };
+  m.onBeforeCompile = (s, r) => {
+    onBeforeCompile.call(m, s, r); s.uniforms.hangs = hangs;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float hangs; varying float vTrunk;').replace('#include <begin_vertex>', '#include <begin_vertex>\n      vTrunk = step(abs(position.x), 0.22) * smoothstep(hangs + 0.01, hangs + 0.03, position.y) * step(position.y, 1.15);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTrunk;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n      if (!gl_FrontFacing && vTrunk > 0.5) discard;');
+  };
+  m.customProgramCacheKey = () => `${key}-outward`;
 }
 
 /** Light goes a little way into skin and comes out redder round the edge of a shadow. */

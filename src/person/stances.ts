@@ -78,7 +78,7 @@ export const RESTING: Record<Rests, Pose> = {
   sofa: onLap(new Sketch().trunk(27, 22, 16, 11, -4, -3, 0), 0.26).arm([0.42, -0.84, -0.10], [-0.06, -0.55, -0.83], [-0.24, -0.34, -0.90], [-0.05, -0.92, 0.38], { sides: [1], hinge: [0.3, 0, -1] }).done(),
   side: onLap(new Sketch().trunk(3, -2, -7, -11, -16, -9, 0), 0.24).done(),
   // One hand on the belly, the other beside one.
-  bed: new Sketch().trunk(90, 82, 73, 64, 50, 45, 42).arm(...BELLY, { sides: [1], hinge: [-1, 0.2, 0] }).arm([0.36, -0.36, -0.86], [0.10, -0.10, -0.99], [0.02, -0.04, -1], [-0.25, -1, 0], { sides: [0], hinge: [0, 1, 0] }).fingers(16, 19, 23, 27, 3, 12).done(),
+  bed: new Sketch().trunk(90, 84, 76, 66, 54, 49, 46).arm(...BELLY, { sides: [1], hinge: [-1, 0.2, 0] }).arm([0.36, -0.36, -0.86], [0.10, -0.10, -0.99], [0.02, -0.04, -1], [-0.25, -1, 0], { sides: [0], hinge: [0, 1, 0] }).fingers(16, 19, 23, 27, 3, 12).done(),
   lounge: new Sketch().trunk(80, 66, 57, 52, 40, 36, 33).arm([0.40, -0.52, -0.75], [-0.72, 0.08, -0.68], [-0.94, -0.06, -0.34], [0.0, -1, -0.05], { hinge: [-1, 0.3, 0] }).fingers(16, 19, 23, 27, 3, 12).done(),
   // Arms round the knees, one hand over the other wrist.
   ground: new Sketch().trunk(4, -8, -19, -26, -20, -11, 0).arm([0.30, -0.42, -0.86], [-0.52, -0.30, -0.80], [-0.86, -0.28, -0.42], [-0.30, -0.35, 0.9], { hinge: [0, 0.2, -1] }).fingers(24, 28, 33, 37, 2, 16).done(),

@@ -270,7 +270,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? (room ? 'indoors' : undefined) : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;
         if (group) result.lit[group].push(m);
-        // A slider's panes look out on the lake too; World switches theirs.
+        // The panes in doors look out as well; World switches theirs with the windows'.
         if (room && !(n === 'doors' && name === 'glass')) result.reflecting[room].push(m);
       }
       mesh.material = m;

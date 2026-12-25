@@ -75,7 +75,7 @@ export function grow(s: { vertexShader: string; uniforms: Record<string, THREE.I
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       transformed.z *= 0.45 + 1.7 * fract(grown.w);
       if (stalk.x > 0.0) {
-        float big = length(instanceMatrix[0].xyz) * swell; float t = stalk.x - 1.0;
+        float big = max(1e-4, length(instanceMatrix[0].xyz) * swell); float t = stalk.x - 1.0;
         vec3 from = vec3(0.0, ${JOIN}, 0.0); vec3 way = grown.xyz / big - from;
         transformed = from + way * t; transformed.z += 0.3 * length(way) * t * (1.0 - t);
         transformed.xy += normalize(vec2(-way.y, way.x) + 1e-5) * stalk.y * 0.0011 * (1.0 + 0.4 * t) / big;

@@ -192,12 +192,13 @@ export class World {
     this.place(nodes);
     this.circuits.wire([...new Set([...Object.values(assets.lit).flat(), ...assets.bulbs])]);
     this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
+    // The panes in the doors mirror the room as the windows beside them do.
+    for (const g of [models.glass, models.doors]) g.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (g === models.glass || m.name === 'glass') && !this.glass.includes(m)) this.glass.push(m); });
     for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id)); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     // The glasshouse's things stay: one looks down on them from the bedroom.
     const level = (y: number): THREE.Object3D[] => [...this.items].filter(([id, o]) => Math.floor(o.position.y / 3) === y && !id.startsWith('glasshouse')).map(([, o]) => o);
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
-    models.glass.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m) this.glass.push(m); });
     this.surroundings.clear();
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,
       () => [models.room, models.suite, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.items.values(), ...this.falling(), ...(this.household?.unmirrored ?? [])]);
@@ -620,6 +621,8 @@ export class World {
     if (changed.includes('hall') || this.circuits.get('glasshouse').level !== this.lampPictured) this.pictureStale = true;
     if (this.pictureStale && this.current?.spec.night && inGlasshouse(feet, 1.5)) { this.pictureStale = false; this.lampPictured = this.circuits.get('glasshouse').level; if (dt === 0) { this.photograph(['glasshouse'], false); this.showInPanes(feet); } else this.reflections?.queue(['glasshouse']); }
     this.unseen(() => this.reflections?.step());
+    // A picture just finished replaces one that is gone from now on.
+    if (camera) this.showInPanes(from);
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
     // The terrace's lavender and vines have died back.
     if (this.assets && WEATHER.snow.value) this.assets.models.green.visible = false;

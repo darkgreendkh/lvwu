@@ -52,7 +52,7 @@ const spread = (far: number): number => 1 / (1 + (far / 2.6) ** 2);
 export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { rain: 0, snow: 0, fire: 0 }): Levels {
   const inside = insideness(p);
   // Within the glasshouse, and in the hall before the wall they share, what lies beyond the wall is not the open air.
-  const { x0, x1, z0, z1 } = GLASSHOUSE; const glass = inGlasshouse(p) || (p.y < 2.9 && p.x >= x1 && p.x < x1 + 1.6 && p.z > z0 && p.z < z1) ? 1 : 0;
+  const { x0, x1, z0 } = GLASSHOUSE; const glass = inGlasshouse(p) || (p.y < 2.9 && p.x >= x1 && p.x < x1 + 1.6 && p.z > z0 && p.z < OUTER.z1) ? 1 : 0;
   let through = THROUGH; let air = glass ? THROUGH_GLASS : 1; let panes = 0;
   for (const d of doors) {
     // A storey in between muffles far more than the same distance across a room.

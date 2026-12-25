@@ -298,7 +298,7 @@ def denoise(img, file):
     f.file_format = 'OPEN_EXR'; f.color_mode = 'RGB'; f.color_depth = '16'; f.exr_codec = 'DWAA'; f.quality = 80 if FIRE or LAMPS else 90
     s.view_settings.view_transform = 'Raw'
     s.render.filepath = file
-    bpy.ops.render.render(write_still=True, scene=s.name)
+    patient(lambda: bpy.ops.render.render(write_still=True, scene=s.name))
     bpy.data.scenes.remove(s); bpy.data.node_groups.remove(t)
 
 
@@ -347,7 +347,7 @@ def bake_ground(ground, water):
     full = np.maximum((nor.reshape(-1, 4)[:, :3] * 2 - 1) @ np.array(scene.to_sun(), np.float32), 0.04) * lamp['intensity'] * lamp['color'][1] / math.pi
     mask = np.ones(len(sun), np.float32); mask.reshape(-1, 4)[:, :3] = np.clip(lit / full, 0, 1)[:, None]
     m = bpy.data.images.new('sunmask', 2048, 2048); m.colorspace_settings.name = 'Non-Color'; m.pixels.foreach_set(mask); m.update()
-    m.filepath_raw = path(LIT, 'ground_sun.png'); m.file_format = 'PNG'; m.save()
+    m.filepath_raw = path(LIT, 'ground_sun.png'); m.file_format = 'PNG'; patient(m.save)
     say('ground baked, sunlit share', round(float(np.clip(lit / full, 0, 1).mean()), 2))
 
 

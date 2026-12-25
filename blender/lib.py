@@ -1,6 +1,6 @@
 """Modelling helpers. Everything is described in layout coordinates (metres, x east, y up, z south);
 item-local shapes have their front toward -z. `V()` turns a layout point into a Blender one."""
-import json, math, os, random, sys
+import json, math, os, random, sys, time
 import bmesh, bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
@@ -22,11 +22,20 @@ rng = random.Random(7)
 GLOW = 2.2       # the light strips that are always on; src/render/surfaces.ts shows the same strength
 
 
+def patient(write, tries=60):
+    """Writes a file, waiting for its turn: the page, git or the virus scanner may be reading the old one just now."""
+    for left in range(tries, -1, -1):
+        try: return write()
+        except (OSError, RuntimeError) as e:
+            if not left: raise
+            print('not written yet:', str(e).strip()[:160], flush=True); time.sleep(0.5)
+
+
 def slim(file):
     """Packs an exported model tighter for the browser, <name>.glb -> <name>.glbz: scripts/slim_glb.py, scripts/pack.py. Returns its size."""
     sys.path.insert(0, path('scripts')); import slim_glb, pack; sys.path.pop(0)
     slim_glb.slim(file)
-    return pack.pack_model(file)[1]
+    return patient(lambda: pack.pack_model(file)[1])
 
 
 def sky_photo(name):

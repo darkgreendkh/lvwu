@@ -56,7 +56,7 @@ describe('changes to three\'s shaders', () => {
     for (const [m, lib] of [[leaves.material as THREE.Material, THREE.ShaderLib.physical], [leaves.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
       const s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
       m.onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
-      for (const part of ['vMapUv = painted;', 'transformed *= swell;', 'attribute vec4 grown;']) expect(s.vertexShader).toContain(part);
+      for (const part of ['vMapUv = painted;', 'transformed *= swell;', 'attribute vec4 grown;', 'float big = max(1e-4, ']) expect(s.vertexShader).toContain(part);
       expect(s.fragmentShader).toContain('diffuseColor.a = vStalk > 0.5'); expect(s.fragmentShader).not.toContain('#include <map_fragment>');
       if (lib === THREE.ShaderLib.physical) { expect(s.vertexShader).toContain('modelMatrix * instanceMatrix * vec4(transformed, 1.0)'); expect(s.fragmentShader).toContain('diffuseColor.rgb = stalks;');
         // A leaf far along the wall gets the porch lamp from the side, as the boards behind it do.

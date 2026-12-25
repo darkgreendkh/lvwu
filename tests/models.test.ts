@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { GLASSHOUSE, inGlasshouse } from '../src/layout/glasshouse';
 import { OUTER, SWITCHES, expandHouse, rotate } from '../src/layout/house';
 import { openModel } from '../src/render/unpack';
-import { SCENES } from '../src/scenes';
+import { SCENES, lamplit } from '../src/scenes';
 import { rainStrikes } from '../src/weather/Panes';
 
 const DIR = 'public/assets/house';
@@ -180,7 +180,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     // Made along with the rest, asked for by no surface.
     const UNUSED = new Set(['forest-floor_arm.webp', 'forest-floor_normal.webp', 'grass_arm.webp', 'meadow_arm.webp', 'meadow_normal.webp', 'pebbles_arm.webp']);
     for (const [id, spec] of Object.entries(SCENES)) {
-      const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (!!spec.night || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
+      const bytes = steps + weigh(DIR, (f) => (!!spec.snow || !/^(snow|glow-snow)/.test(f)) && (lamplit(spec) || !f.startsWith('glow-'))) + weigh(`public/assets/scenes/${id}`) + weigh('public/assets/plants') + weigh(`public/assets/plants/${spec.plants}`)
         + weigh('public/assets/sky', (f) => f === `${spec.sky}.hdrz`) + weigh('public/assets/textures', (f) => !UNUSED.has(f) && (!!spec.snow || !f.startsWith('snow_')) && (spec.plants === 'autumn' || !f.startsWith('leaf-litter_')));
       expect(bytes / 1e6, id).toBeLessThan(130);
     }

@@ -26,7 +26,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('baked light', () => {
     for (const name of ['shell', 'room']) { expect(manifest[`fire-${name}`]).toBe(manifest[name]); expect(existsSync(`${DIR}/fire-${name}.exr`)).toBe(true); }
     for (const name of ['shell', 'room', 'upper', 'suite']) { expect(manifest[`lamps-${name}`], `lamps-${name}`).toBe(manifest[name]); expect(existsSync(`${DIR}/lamps-${name}.exr`)).toBe(true); }
     for (const name of ['shell', 'room']) for (const p of 'ab') expect(existsSync(`${DIR}/lamps-${name}-${p}.exr`)).toBe(true);
-    for (const name of ['outside', 'terrace', 'ground', 'snow']) { expect(manifest[`glow-${name}`], `glow-${name}`).toBe(manifest[name === 'ground' ? 'outside' : name]); for (const p of 'abcde') expect(existsSync(`${DIR}/glow-${name}-${p}.exr`)).toBe(true); }
+    for (const name of ['outside', 'terrace', 'glasshouse', 'ground', 'snow']) { expect(manifest[`glow-${name}`], `glow-${name}`).toBe(manifest[name === 'ground' ? 'outside' : name]); for (const p of 'abcdef') expect(existsSync(`${DIR}/glow-${name}-${p}.exr`)).toBe(true); }
     for (const [id, spec] of Object.entries(SCENES)) {
       const dir = `public/assets/scenes/${id}`;
       const lit = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8')) as Record<string, number>;

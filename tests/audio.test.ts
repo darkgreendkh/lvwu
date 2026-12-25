@@ -79,6 +79,11 @@ describe('what one hears', () => {
     expect(levelsAt(near, doors(1)).outside).toBeLessThan(levelsAt(near, [{ x: -6, y: 0.3, z: 2.45, open: 1 }]).outside);
   });
 
+  it('has the open air right up to the corner of the house on the deck, beside the glasshouse', () => {
+    const doors = [{ x: -6, y: 0.3, z: 2.45, open: 0, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: 0 }];
+    for (const [x, z] of [[-5.9, 4.1], [-5, 4.3], [-4.5, 4.6]]) { const l = levelsAt(at(x, 0.3, z), doors, { rain: 1, snow: 0, fire: 0 }); expect(l.outside, `${x}, ${z}`).toBeGreaterThan(0.6); expect(l.rainIndoors, `${x}, ${z}`).toBeLessThan(0.3); }
+  });
+
   it('goes over from the hall to the glasshouse without a gust of the open air in the doorway', () => {
     const doors = [{ x: -6, y: 0.3, z: 2.45, open: 1, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: 0 }];
     for (let x = -10; x < -3; x += 0.1) {

@@ -1,0 +1,197 @@
+import * as THREE from 'three';
+import type { Clips } from './Clips';
+import { Gait, plant, wrap, type Ground, type Stride } from './Gait';
+import { reach } from './ik';
+import { ARMS, CHEST, Figure, HAND, HEAD, HIPS, LEG, Pose, SIDES, TOLD_JOINT, TOLD_ON, joint, type Build } from './rig';
+import { LEAP, SQUAT, limb } from './stances';
+
+type V3 = THREE.Vector3; type Q = THREE.Quaternion;
+const { clamp, lerp, smoothstep } = THREE.MathUtils; const RAD = Math.PI / 180;
+const X = new THREE.Vector3(1, 0, 0); const Y = new THREE.Vector3(0, 1, 0);
+
+/** What the walker is doing. */
+export interface Doing {
+  /** The ground under its middle, and how fast it goes over it (m/s). */
+  at: V3; velocity: V3;
+  /** Where it looks: radians left of -z, and up. */
+  look: number; pitch: number;
+  /** Whether it stands on something, and how fast it rises. */
+  grounded: boolean; rise: number;
+  /** 0 upright .. 1 squatting; how high the eyes are to be above the ground. */
+  crouch: number; eyes: number;
+  /** 0..1: seen through these eyes. Then the body stays under them; else it is where it walks. */
+  own: number;
+  /** Seen from behind it turns to where it goes, and stands as it stopped. */
+  free?: boolean;
+  /** On a flight of stairs. */
+  stairs?: boolean;
+}
+
+/** Where a hand is to be. */
+export interface Grasp { share: number; readonly at: V3; readonly turn: Q; readonly fingers: Float64Array }
+
+/** How a look to the side, down and up is shared by hips, belly, waist, chest, neck and head. */
+const ASIDE = [0, 0.08, 0.20, 0.38, 0.55, 0.74, 1]; const DOWN = [0, 0.02, 0.06, 0.13, 0.38, 0.60, 1]; const UPWARD = [0, 0, 0.03, 0.08, 0.35, 0.60, 0.95];
+/** How far the trunk is turned before the feet follow, and how far aside of the look the hips turn when going sideways. */
+/** The recording of someone standing: how long it is, and when all weight is on one leg; how neck and head are held in between. */
+const STAND = 9.5; const REST = [1.25, 3.6, 5.9, 8.1]; const EVEN = [-15, -8, 0].map((a) => new THREE.Quaternion().setFromAxisAngle(X, a * RAD));
+const TWIST = 50 * RAD; const SLANT = 48 * RAD;
+const smooth = (v: number, to: number, time: number, dt: number): number => v + (to - v) * (1 - Math.exp(-dt / time));
+
+/** Works out how somebody's body lies in the world at every moment. */
+export class Body {
+  readonly figure: Figure; readonly gait: Gait; readonly pose = new Pose();
+  /** Which way the hips face, and how fast that changes. */
+  heading = 0; spin = 0;
+  /** The middle of the body on the ground. */
+  readonly root = new THREE.Vector3();
+  /** Between the eyes, as the body has them; and how far looking up or down has moved them. */
+  readonly eyes = new THREE.Vector3(); readonly peek = new THREE.Vector3();
+  readonly hands: readonly [Grasp, Grasp] = [0, 1].map(() => ({ share: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: new Float64Array(HAND) })) as unknown as [Grasp, Grasp];
+  private readonly walk = new Pose(); private readonly other = new Pose();
+  /** How far the eyes are ahead of the middle of the body, in every way of going. */
+  private readonly before: Record<string, number> = {}; private far = 0;
+  private idle = 0; private sway = 0; private wait = 4; private turning = false; private askew = 0; private backward = false; private lean = 0; private air = 0; private dip = 0; private dipping = 0; private sunk = 0; private fell = 0;
+  private readonly speed = new THREE.Vector3(); private started = false;
+  private readonly stride: Stride;
+
+  constructor(readonly build: Build, readonly clips: Clips, ground: Ground) {
+    this.figure = new Figure(build); this.gait = new Gait(build, clips, ground);
+    this.stride = { dt: 0, root: this.root, velocity: new THREE.Vector3(), heading: 0, spin: 0, wide: build.wide * 0.92, out: 8 * RAD, heels: [0, 0] };
+    for (const name of ['stand', 'walk', 'run', 'back', 'crouch'] as const) { let sum = 0; for (let i = 0; i < 8; i++) { clips.sample(name, i / 8, this.pose); if (name === 'stand') this.quiet(); this.trunk(0, 0); sum -= this.eyes.z / 8; } this.before[name] = sum; }
+    this.pose.copy(SQUAT); this.trunk(0, 0); this.before.squat = -this.eyes.z;
+  }
+
+  /** Stands there, at once. */
+  reset(d: Doing): void {
+    this.heading = d.look; this.spin = 0; this.turning = false; this.root.copy(d.at); this.air = 0; this.dip = 0; this.dipping = 0; this.sunk = 0; this.lean = 0; this.speed.set(0, 0, 0); this.gait.airborne = !d.grounded; this.gait.crouch = d.crouch; this.high = d.eyes; this.started = true; this.sway = 0; this.wait = 4;
+    this.compose(0, d); this.under(d); Object.assign(this.stride, { dt: 0, heading: this.heading, spin: 0 }); this.gait.reset(this.stride);
+  }
+
+  update(dt: number, d: Doing): void {
+    if (!this.started || Math.hypot(d.at.x - this.root.x, d.at.z - this.root.z) > 1.5 || Math.abs(d.at.y - this.root.y) > 1.5) this.reset(d);
+    const { gait, stride, build } = this; const speed = Math.hypot(d.velocity.x, d.velocity.z);
+    this.face(dt, d, speed); gait.crouch = d.crouch; this.high = d.eyes; gait.stairs = !!d.stairs; if (!d.grounded) this.fell = d.rise; gait.advance(dt, d.velocity, this.backward);
+    // Leaning into speeding up, back when slowing down.
+    const a = dt > 0 ? ((d.velocity.x - this.speed.x) * -Math.sin(this.heading) + (d.velocity.z - this.speed.z) * -Math.cos(this.heading)) / dt : 0; this.speed.copy(d.velocity); this.lean = smooth(this.lean, (clamp(a * 0.45, -4, 4) + 7 * Math.max(0, gait.climb)) * RAD, 0.09, dt);
+    if (d.grounded === gait.airborne) { if (d.grounded) this.dipping -= clamp(-this.fell * 0.16, 0, 0.9); this.settleOn(d); }
+    this.air = smooth(this.air, d.grounded ? 0 : 1, d.grounded ? 0.08 : 0.06, dt);
+    // Knees give way when one lands, and straighten again.
+    for (let left = Math.min(dt, 0.1); left > 1e-6;) { const h = Math.min(left, 1 / 120); this.dipping += (-this.dip * 190 - this.dipping * 21) * h; this.dip += this.dipping * h; left -= h; }
+
+    this.compose(dt, d); this.under(d, dt); const aside = d.free ? clamp(wrap(d.look - this.heading), -75 * RAD, 75 * RAD) : wrap(d.look - this.heading); this.trunk(aside, 0);
+
+    stride.dt = dt; stride.velocity.copy(d.velocity); stride.heading = this.heading; stride.spin = this.spin; stride.wide = build.wide * lerp(0.92, 1.35, d.crouch);
+    this.trunk(aside, d.pitch); if (gait.airborne) this.float(dt); gait.place(stride); this.legs(dt); this.arms(); this.figure.share();
+  }
+
+  /** Puts the body where its eyes are above the walker, seen from inside; else over the walker's own place. */
+  private under(d: Doing, dt = Infinity): void {
+    const { gait, before } = this; let go = 0; for (const name of ['walk', 'run', 'back', 'crouch'] as const) go += gait.share(name) * before[name]; this.far = smooth(this.far, lerp(lerp(before.stand, before.squat, d.crouch), go, gait.going), 0.22, dt); const far = this.far * d.own; this.root.set(d.at.x + Math.sin(this.heading) * far, d.at.y, d.at.z + Math.cos(this.heading) * far);
+  }
+
+  private settleOn(d: Doing): void { this.stride.velocity.copy(d.velocity); this.stride.heading = this.heading; this.root.y = d.at.y; this.gait.fly(!d.grounded, this.stride); }
+
+  /** Which way the hips face. */
+  private face(dt: number, d: Doing, speed: number): void {
+    const before = this.heading; const { gait } = this;
+    if (speed > 0.3 && (gait.moving || speed > 0.6)) {
+      const travel = Math.atan2(-d.velocity.x, -d.velocity.z); let to = travel; this.backward = false; this.turning = false; this.askew = 0;
+      if (!d.free) { const off = wrap(travel - d.look); this.backward = Math.abs(off) > (this.wasBackward ? 95 : 105) * RAD; to = d.look + SLANT * Math.sin(this.backward ? wrap(off - Math.PI) : off); }
+      this.wasBackward = this.backward; this.heading += clamp(wrap(to - this.heading) * (1 - Math.exp(-dt / 0.12)), -8 * dt, 8 * dt);
+    } else if (!d.free) {
+      const off = wrap(d.look - this.heading); this.askew = Math.abs(off) > 18 * RAD ? this.askew + dt : 0; if (Math.abs(off) > TWIST || this.askew > 1.6) this.turning = true;
+      if (this.turning) { this.heading += clamp(off * (1 - Math.exp(-dt / 0.15)), -6 * dt, 6 * dt); if (Math.abs(off) < 2.5 * RAD) this.turning = false; }
+    }
+    this.heading = wrap(this.heading); this.spin = dt > 0 ? smooth(this.spin, wrap(this.heading - before) / dt, 0.06, dt) : 0;
+  }
+  private wasBackward = false;
+
+  /** Mixes the pose from what people do standing, walking, running, squatting, jumping. */
+  private compose(dt: number, d: Doing): void {
+    const { pose, walk, other, clips, gait } = this; this.idle += dt; this.weight(dt); clips.sample('stand', (this.sway + 0.10 * Math.sin(this.idle * 1.5)) / clips.info('stand').seconds, pose); this.quiet();
+    if (gait.going > 0) {
+      let sum = 0; for (const name of ['walk', 'run', 'back', 'crouch'] as const) { const share = gait.share(name); if (share < 0.004) continue; sum += share; if (sum === share) clips.sample(name, gait.phase, walk); else walk.mix(clips.sample(name, gait.phase, other), share / sum); }
+    }
+    walk.hips.y += 0.022 * (1 - d.crouch);
+    if (d.crouch > 0) { other.copy(SQUAT); pose.mix(other, d.crouch); }
+    pose.mix(walk, gait.going); if (this.air > 0.002) { const y = pose.hips.y; pose.mix(LEAP, this.air * (0.9 - 0.6 * smoothstep(gait.speed, 1, 3))); pose.hips.y = lerp(y, LEAP.hips.y, this.air); }
+  }
+
+  /** Somebody who stands rests on one leg and changes to the other every ten-odd seconds. */
+  private weight(dt: number): void {
+    const { gait } = this; if (gait.moving || gait.airborne) { this.sway = 0; this.wait = 3.5; return; } this.wait -= dt; if (this.wait > 0) return; const to = REST.find((t) => t > this.sway + 1e-6) ?? REST[0] + STAND; this.sway = Math.min(this.sway + dt, to); if (this.sway === to) { this.sway %= STAND; this.wait = 9 + 7 * Math.abs(Math.sin(this.idle * 7.3)); }
+  }
+  /** The recorded person looked about; ours looks where it is told to, and stands a little taller. */
+  private quiet(): void {
+    const { turn, hips } = this.pose; q0.copy(turn[0]).multiply(turn[1]).multiply(turn[2]).multiply(turn[3]); q1.copy(q0);
+    for (let i = 4; i < 7; i++) { q0.multiply(turn[i]); q2.copy(q0).slerp(EVEN[i - 4], 0.75); turn[i].copy(q1).invert().multiply(q2); q1.copy(q2); } hips.x *= 0.85; hips.y += 0.016;
+  }
+
+  /** Lays out hips, back, neck and head, looking `aside` of the hips and up or down by `pitch`. */
+  private trunk(aside: number, pitch: number): void {
+    const { figure, build, pose, root } = this; const { leg } = build; const level = pitch === 0; q1.setFromAxisAngle(Y, this.heading); axis.set(1, 0, 0).applyQuaternion(q0.setFromAxisAngle(Y, this.heading + aside)); across.set(1, 0, 0).applyQuaternion(q1);
+    for (let i = 0; i < 7; i++) {
+      const w = i ? this.told[i].copy(this.told[TOLD_ON[i]]).multiply(pose.turn[i]) : this.told[0].copy(q1).multiply(pose.turn[0]); q2.copy(w); if (i && i < 4) q2.premultiply(q0.setFromAxisAngle(across, -this.lean * i / 3));
+      if (aside) q2.premultiply(q0.setFromAxisAngle(Y, aside * ASIDE[i])); if (!level) q2.premultiply(q0.setFromAxisAngle(axis, pitch * (pitch < 0 ? DOWN : UPWARD)[i])); figure.turn(TOLD_JOINT[i], q2);
+    }
+    // The hips over the feet; crouching, as high as leaves the eyes where they are to be.
+    middle.set(pose.hips.x * leg, 0, pose.hips.z * leg).applyQuaternion(q1).add(root); middle.y = root.y + build.ankle + pose.hips.y * leg + this.dip - this.sunk; this.hipsAt(middle); this.lay();
+    if (level) { const c = Math.min(1, this.gait.crouch * 2); this.lift = c > 0 ? (root.y + this.high - this.sunk - this.eyes.y) * c : 0; } if (this.lift) this.raise(this.lift);
+    if (level) { this.level.copy(this.eyes); this.peek.set(0, 0, 0); } else this.peek.copy(this.eyes).sub(this.level);
+  }
+  private readonly told: Q[] = Array.from({ length: 7 }, () => new THREE.Quaternion()); private readonly level = new THREE.Vector3(); private lift = 0; private high = 1.5;
+
+  private hipsAt(m: V3): void { const { figure, build } = this; figure.at[HIPS].copy(build.rest[HIPS]).sub(build.middle).applyQuaternion(figure.skin[HIPS]).add(m); }
+  private lay(): void { const { figure, build } = this; for (let i = 1; i < 7; i++) figure.follow(TOLD_JOINT[i]); figure.carry(HEAD, build.eyes, this.eyes); }
+  private raise(by: number): void { const { figure } = this; for (let i = 0; i < 7; i++) figure.at[TOLD_JOINT[i]].y += by; this.eyes.y += by; }
+
+  /** Feet off the ground hang under the hips: drawn up a little, or apart in a running leap. */
+  private float(dt: number): void {
+    const { gait, build, figure } = this; const leap = smoothstep(gait.speed, 1.2, 3.2); const front = gait.feet[0].ankle.clone().sub(gait.feet[1].ankle).dot(gait.way) > 0 ? 0 : 1; const falling = clamp(0.5 - this.fell / 6, 0, 1);
+    for (const k of [0, 1] as const) {
+      const f = gait.feet[k]; figure.carry(HIPS, build.rest[joint(`thigh${SIDES[k]}`)], a0); const drawn = 0.10 * Math.sin(Math.PI * falling); const lead = k === front ? 1 : -1; const along = leap * (lead > 0 ? lerp(0.30, 0.36, falling) : lerp(-0.46, -0.34, falling));
+      a0.y += -build.leg * (0.985 - drawn) + leap * (lead > 0 ? 0.10 * (1 - falling) : 0.22); a0.addScaledVector(gait.way, along).addScaledVector(across, (k ? 1 : -1) * 0.004); const pitch = lerp(lerp(-42, -14, falling), lead > 0 ? lerp(-6, 12, falling) : -58, leap) * RAD; const t = 1 - Math.exp(-dt / 0.055);
+      f.ankle.lerp(a0, t); f.pitch = lerp(f.pitch, pitch, t); f.yaw += wrap(this.heading - (k ? 1 : -1) * 6 * RAD - f.yaw) * t; f.rise *= 1 - t; f.tip *= 1 - t; f.toes = lerp(f.toes, 0.1, t); f.turn.setFromAxisAngle(Y, f.yaw).multiply(q0.setFromAxisAngle(X, f.pitch));
+    }
+  }
+
+  /** Legs from the hips to the feet. Hips come down, and heels up, as far as it takes to get there. */
+  private legs(dt: number): void {
+    const { gait, build, figure } = this; const most = build.leg * 0.995; const now = this.sunk; let need = 0;
+    const short = (k: 0 | 1): number => { figure.carry(HIPS, build.rest[joint(`thigh${SIDES[k]}`)], a0); const f = gait.feet[k].ankle; const flat = Math.min(Math.hypot(f.x - a0.x, f.z - a0.z), most * 0.97); return a0.y - f.y - Math.sqrt(most * most - flat * flat); };
+    if (!gait.airborne) for (const k of [0, 1] as const) {
+      const f = gait.feet[k]; let by = short(k); if (by + now <= 0) continue;
+      // The foot behind can stretch by coming up on its toes, no farther than it takes.
+      if (by > 0 && f.down && gait.moving && f.pitch < 0.1 && (a0.x - f.ankle.x) * -Math.sin(f.yaw) + (a0.z - f.ankle.z) * -Math.cos(f.yaw) > 0.04) {
+        const tilt = (p: number): number => { f.pitch = p; f.toes = plant(build, k, f.print, p, f.ankle, f.turn); return short(k); }; let flat = f.pitch; let best = f.pitch; let least = by;
+        for (let i = 0; i < 20 && least > 0; i++) { const p = Math.max(-1.2, f.pitch - 0.06); const left = tilt(p); if (left < least) { least = left; flat = best; best = p; } if (p <= -1.2) break; }
+        if (least <= 0) for (let i = 0; i < 8; i++) { const mid = (flat + best) / 2; if (tilt(mid) > 0) flat = mid; else best = mid; } by = Math.max(0, tilt(best));
+      }
+      need = Math.max(need, (now + by) * (f.down ? 1 : smoothstep(f.s, 0.55, 1)));
+    }
+    need = clamp(Math.max(need, 0.15 * gait.flight), 0, 0.34); const before = this.sunk; this.sunk = need > this.sunk ? Math.min(smooth(this.sunk, need, 0.03, dt), this.sunk + 1.4 * dt) : smooth(this.sunk, need, 0.10, dt); this.raise(before - this.sunk);
+    for (const k of [0, 1] as const) {
+      const s = SIDES[k]; const f = gait.feet[k]; const thigh = joint(`thigh${s}`); const shin = joint(`shin${s}`); const foot = joint(`foot${s}`); const toes = joint(`toes${s}`); figure.follow(thigh); const hip = figure.at[thigh];
+      // Knees point between where the hips and where the foot points.
+      a1.set(-Math.sin(f.yaw), 0, -Math.cos(f.yaw)).addScaledVector(a2.set(0, 0, -1).applyQuaternion(figure.full[HIPS]).setY(0).normalize(), 0.8); a1.y = 0; a1.normalize(); reach(hip, build.thigh, build.shin, f.ankle, a1, knee, ankle);
+      a2.copy(knee).sub(hip); a3.copy(ankle).sub(knee); limb(a2, a3, a1, LEG, true, q0, q1); figure.turn(thigh, q0); figure.turn(shin, q1); figure.follow(shin); figure.follow(foot); figure.turn(foot, f.turn); figure.turn(toes, q0.copy(f.turn).multiply(q1.setFromAxisAngle(X, f.toes))); figure.follow(toes);
+    }
+  }
+
+  private arms(): void {
+    const { figure, pose, build } = this;
+    for (const k of [0, 1] as const) {
+      const s = SIDES[k]; const o = k ? 11 : 7; const clav = joint(`clav${s}`); const arm = joint(`arm${s}`); const fore = joint(`fore${s}`); const hand = joint(`hand${s}`); const g = this.hands[k];
+      // A raised arm takes its shoulder along.
+      q0.copy(figure.full[CHEST]).multiply(pose.turn[o]); q1.copy(q0).multiply(pose.turn[o + 1]); a0.set(k ? 1 : -1, 0, 0).applyQuaternion(q1); a1.set(0, 0, k ? 1 : -1).applyQuaternion(figure.full[CHEST]); const lift = smoothstep(a0.y, -0.2, 1) * 26 * RAD; q0.premultiply(q2.setFromAxisAngle(a1, lift)); figure.turn(clav, q0); figure.follow(clav); figure.turn(arm, q1); figure.follow(arm);
+      q2.copy(q1).multiply(pose.turn[o + 2]); q1.copy(q2).multiply(pose.turn[o + 3]); figure.turn(fore, q2); figure.follow(fore); figure.turn(hand, q1); figure.follow(hand); for (let i = 0; i < HAND; i++) fingers[i] = pose.hands[k * HAND + i];
+      if (g.share > 0.001) {
+        a2.copy(figure.at[hand]).lerp(g.at, g.share); a1.set((k ? 1 : -1) * 0.55, -0.7, 0.45).applyQuaternion(figure.full[CHEST]); reach(figure.at[arm], build.upper, build.lower, a2, a1, knee, ankle); a0.copy(knee).sub(figure.at[arm]); a3.copy(ankle).sub(knee); a1.negate(); limb(a0, a3, a1, ARMS[k], false, q0, q2);
+        figure.turn(arm, q0); figure.turn(fore, q2); figure.follow(fore); figure.follow(hand); figure.turn(hand, q1.slerp(g.turn, g.share)); for (let i = 0; i < HAND; i++) fingers[i] += (g.fingers[i] - fingers[i]) * g.share;
+      }
+      figure.fingers(k, fingers, 0);
+    }
+  }
+}
+const q0 = new THREE.Quaternion(); const q1 = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const a0 = new THREE.Vector3(); const a1 = new THREE.Vector3(); const a2 = new THREE.Vector3(); const a3 = new THREE.Vector3(); const axis = new THREE.Vector3(); const across = new THREE.Vector3(); const middle = new THREE.Vector3(); const knee = new THREE.Vector3(); const ankle = new THREE.Vector3(); const fingers = new Float64Array(HAND);

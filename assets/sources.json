@@ -872,5 +872,73 @@
    "size": 5268843,
    "md5": "ced81d6e2a3ce8bf31c5ca30eb3361f4"
   }
+ ],
+ "cmu-mocap": [
+  {
+   "file": "07_12.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/007/07_12.bvh",
+   "size": 202212,
+   "md5": "038f67742d316bd864097d00b1047630"
+  },
+  {
+   "file": "113_21.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/113/113_21.bvh",
+   "size": 1040156,
+   "md5": "6ce5878d40aa21e0d54a5aa4cf1e33f7"
+  },
+  {
+   "file": "113_23.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/113/113_23.bvh",
+   "size": 772806,
+   "md5": "096014a5d5e7b6a61e8552c81a3855ec"
+  },
+  {
+   "file": "113_27.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/113/113_27.bvh",
+   "size": 273941,
+   "md5": "6d0dca87e0fc125647755fd99d0fde1b"
+  },
+  {
+   "file": "136_09.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/136/136_09.bvh",
+   "size": 858754,
+   "md5": "80d75e82c4b55ed4fe468d036a3d6bcb"
+  },
+  {
+   "file": "141_13.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/141/141_13.bvh",
+   "size": 285256,
+   "md5": "196eddc01d72552bd389d738d9fdb6e6"
+  },
+  {
+   "file": "141_16.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/141/141_16.bvh",
+   "size": 233582,
+   "md5": "859c95c771a7ffd7ec382eb969f5d0d8"
+  },
+  {
+   "file": "141_31.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/141/141_31.bvh",
+   "size": 516423,
+   "md5": "2ef16101a4c7a885777d80109dda3241"
+  },
+  {
+   "file": "143_18.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/143/143_18.bvh",
+   "size": 571199,
+   "md5": "4d6ab6d34572b103d17bf6436403d82b"
+  },
+  {
+   "file": "16_01.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/016/16_01.bvh",
+   "size": 244676,
+   "md5": "394da5596b0c662d1000b56cd43c8c88"
+  },
+  {
+   "file": "35_22.bvh",
+   "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/035/35_22.bvh",
+   "size": 130458,
+   "md5": "5a7be8e1ff2eb5eb00f165090dc553d3"
+  }
  ]
 }

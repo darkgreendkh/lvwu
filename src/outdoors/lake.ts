@@ -7,6 +7,7 @@ import { RINGS_GLSL } from '../weather/wet';
 import { HEAD_LAYER } from '../person/people';
 import { withTwins } from '../render/twins';
 import { FIELD, type OutdoorUniforms } from './shared';
+import { WAKES, WAKES_GLSL } from './wakes';
 import { RIPPLE_GLSL, Waves } from './waves';
 
 /** The mirror picture reaches this much past the edges of the view: ripples and quick turns look there. */
@@ -124,6 +125,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
       ${RINGS_GLSL}
       ${RIPPLE_GLSL}
       ${STRUCK_GLSL}
+      ${WAKES_GLSL}
       // Places are counted from the middle of the lake here, as the mirror does: east, north, up.
       vec2 seenAt(vec3 p) { vec4 q = textureMatrix * vec4(p, 1.0); return q.xy / q.w; }
       // How far beyond the water (itself far metres from the eye) the thing is that the mirror picture shows at uv.
@@ -147,6 +149,8 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
           lost += 0.0016 * max(1.0 - near, smoothstep(0.010, 0.040, wide)) * rainfall;
         }
         if (struckAny > 0.5) { vec2 ring = struckRings(vAt.xz, time, wide) * 0.9; s += ring; ringed = clamp(ringed + dot(ring, normalize(v.xz + 1e-4)) * 3.0, -0.5, 0.9); }
+        // Behind ducks and boat. As with the rings, the sloped water shows more or less of the bright sky overhead, which the mirror picture does not know.
+        if (duckWhere.w + boatWhere.w > 0.5) { vec2 wake = waked(duckWaves, duckWhere, vAt.xz) + waked(boatWaves, boatWhere, vAt.xz); s += wake; ringed = clamp(ringed + dot(wake, normalize(v.xz + 1e-4)) * 3.0, -0.5, 0.9); }
         vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
         // Uneven water never quite lies edge on.
         float f = 0.02 + 0.98 * pow(1.0 - min(1.0, sqrt(pow2(max(dot(n, v), 0.0)) + lost)), 5.0);
@@ -201,7 +205,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   picture.depthTexture = new THREE.DepthTexture(960, 540, THREE.FloatType); const nearness = new Nearness(picture.depthTexture);
   picture.texture.generateMipmaps = true; picture.texture.minFilter = THREE.LinearMipmapLinearFilter;
   const struck = new Struck(); water.userData.struck = struck;
-  Object.assign(mat.uniforms, { struck: struck.at, struckAny: struck.any, waves: { value: waves.texture }, nearness: { value: nearness.texture }, mirrorSize: { value: mirrorSize }, time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, day: WEATHER.day, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
+  Object.assign(mat.uniforms, WAKES.uniforms, { struck: struck.at, struckAny: struck.any, waves: { value: waves.texture }, nearness: { value: nearness.texture }, mirrorSize: { value: mirrorSize }, time: u.time, ripples: { value: noise }, toSun: { value: toSun }, sunColor: { value: sun }, rainfall: WEATHER.rain, haze: WEATHER.haze, mist: WEATHER.mist, snow: WEATHER.snow, day: WEATHER.day, groundLight: u.groundLight, groundSun: u.groundSun, fieldCorner: { value: new THREE.Vector2(FIELD.x0, FIELD.z0) } });
   mat.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.set(cx, WATER_Y, cz);
@@ -211,7 +215,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
   const drawn = { at: new THREE.Vector3(1e9, 0, 0), gaze: new THREE.Vector3(), age: 0 }; const spot = new THREE.Vector3(); const gaze = new THREE.Vector3();
   water.onBeforeRender = function (...args) {
     const camera = args[2] as THREE.PerspectiveCamera;
-    waves.draw(args[0], u.time.value); struck.update(u.time.value);
+    waves.draw(args[0], u.time.value); WAKES.draw(args[0], u.time.value); struck.update(u.time.value);
     spot.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(gaze);
     const jumped = spot.distanceToSquared(drawn.at) > 0.25 || gaze.dot(drawn.gaze) < 0.985;
     if (!jumped && ++drawn.age < (water.userData.busy ? 3 : 2)) return;

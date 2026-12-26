@@ -98,6 +98,7 @@ export class Household {
     this.boat.onBoard = (seat) => this.onBoard?.(seat);
     this.wildlife = new Wildlife(extras.drake, extras.duck);
     this.wildlife.onQuack = (at, loud) => this.play('quack', at, loud, true);
+    this.wildlife.onSplash = (at, loud) => this.sound?.play('oar', { at, gain: 0.35 * loud, pitch: 1.7, outdoors: true });
     this.smoke.mesh.position.copy(FLUE);
     const table = place('coffee-table', 0.14, 0.43, -0.03); const wall = place('book-wall', 0.4, 1.25, 0);
     this.reads(this.books[0], hitbox([0.42, 0.12, 0.34], table.at, table.turn + THREE.MathUtils.degToRad(24)), '翻开湖边手记');
@@ -131,9 +132,9 @@ export class Household {
   private play(cue: Cue, at: THREE.Vector3Like | undefined, gain: number, outdoors = false): void { this.sound?.play(cue, { at, gain, outdoors }); }
 
   /** Not for the pictures that rooms reflect. */
-  get passing(): THREE.Object3D[] { return [this.cat.group, this.kettle.mug.group, this.wildlife.small, this.wildlife.wakes, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, this.paws.mesh, ...this.books.map((b) => b.group)]; }
+  get passing(): THREE.Object3D[] { return [this.cat.group, this.kettle.mug.group, this.wildlife.small, this.wildlife.wet, this.wildlife.birds, this.smoke.mesh, this.prints.mesh, this.paws.mesh, ...this.books.map((b) => b.group)]; }
   /** Not for the lake's mirror: too small, or indoors. */
-  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wakes, this.prints.mesh, this.paws.mesh, this.kettle.group, this.kettle.mug.group, this.cat.group, ...this.books.map((b) => b.group)]; }
+  get unmirrored(): THREE.Object3D[] { return [this.wildlife.small, this.wildlife.wet, this.prints.mesh, this.paws.mesh, this.kettle.group, this.kettle.mug.group, this.cat.group, ...this.books.map((b) => b.group)]; }
 
   /** What is left of the daylight in a room. */
   daylight(room: RoomId): number { return this.curtains.find((c) => c.room === room)?.lets ?? 1; }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { WATER_Y, groundHeight } from '../src/layout/grounds';
-import { DUCK_ROUND, Flock, clearOf } from '../src/outdoors/ducks';
+import { DUCK_ROUND, Flock, billOf, clearOf, type Stir } from '../src/outdoors/ducks';
+import { LEAST, apart } from '../src/outdoors/wakes';
 import { MOORED, Rowing, floats } from '../src/world/Boat';
 
 describe('on the lake', () => {
@@ -37,6 +38,37 @@ describe('on the lake', () => {
     for (const m of far) { expect(m).toBeGreaterThan(120); expect(m).toBeLessThan(420); }
     expect(most).toBeLessThan(3);
     expect(share(tipped)).toBeGreaterThan(0.03); expect(share(flapped)).toBeGreaterThan(0.005); expect(share(turned)).toBeGreaterThan(0.01); expect(share(fast)).toBeGreaterThan(0.004); expect(share(fast)).toBeLessThan(0.15);
+  });
+
+  it('has a duck tip up head first, go down head first, and splash when it falls back', () => {
+    let seed = 5; const f = new Flock(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }); const [d] = f.ducks; const inside = f as unknown as { minds: { does: string; at: number; long: number; next: number }[]; change: number };
+    inside.change = 1e9; inside.minds.forEach((m) => { m.next = 1e9; });
+    const stirs: (Stir & { i: number })[] = []; let i = 0; f.onStir = (s) => { if (Math.hypot(s.x - d.x, s.z - d.z) < 0.4) stirs.push({ ...s, i }); };
+    for (; i < 120; i++) f.update(1 / 60, i / 60, null, null);
+    expect(billOf(d).high).toBeGreaterThan(0.12); expect(Math.abs(d.pitch)).toBeLessThan(0.1); stirs.length = 0;
+    Object.assign(inside.minds[0], { does: 'tip', at: 0, long: 3 }); const [from, to] = [i, i + 60 * 5]; let [headIn, over, headOut, back, deepest] = [0, 0, 0, 0, 0];
+    for (; i < to; i++) {
+      f.update(1 / 60, i / 60, null, null); const { high } = billOf(d); deepest = Math.min(deepest, high);
+      if (!headIn && high < 0) headIn = i; if (!over && d.pitch < -1.1) over = i; if (over && !back && d.pitch > -0.3) back = i; if (headIn && !headOut && i > headIn + 20 && high > 0.03) headOut = i;
+    }
+    // The head is under before the bird stands on it, and out only when the bird lies on the water again.
+    expect(headIn).toBeGreaterThan(from); expect(headIn).toBeLessThan(over); expect(back).toBeGreaterThan(over + 60); expect(headOut).toBeGreaterThanOrEqual(back - 6); expect(deepest).toBeLessThan(-0.15);
+    // Afterwards it lies still, as before.
+    expect(billOf(d).high).toBeGreaterThan(0.12); expect(Math.abs(d.pitch)).toBeLessThan(0.1);
+    // The biggest splash is the fall back; the head going in comes first.
+    const splash = stirs.reduce((a, s) => (s.force > a.force ? s : a)); expect(Math.abs(splash.i - back)).toBeLessThan(3); expect(splash.drops).toBeGreaterThan(8); expect(Math.abs(stirs.find((q) => q.drops > 0)!.i - headIn)).toBeLessThan(4);
+  });
+
+  it('puts the head under water when a duck dips', () => {
+    let seed = 5; const f = new Flock(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }); const [d] = f.ducks; const inside = f as unknown as { minds: { does: string; at: number; long: number; next: number }[]; change: number };
+    inside.change = 1e9; inside.minds.forEach((m) => { m.next = 1e9; }); for (let i = 0; i < 60; i++) f.update(1 / 60, i / 60, null, null);
+    Object.assign(inside.minds[0], { does: 'dip', at: 0, long: 1.2 }); let low = 1; for (let i = 60; i < 130; i++) { f.update(1 / 60, i / 60, null, null); low = Math.min(low, billOf(d).high); }
+    expect(low).toBeLessThan(-0.01);
+  });
+
+  it('spaces the waves behind a duck as water does', () => {
+    // Waves of 13.5 cm run at the 46 cm a second of a duck under way.
+    expect(apart(0.46)).toBeCloseTo(0.1355, 3); expect(apart(0.92) / apart(0.46)).toBeCloseTo(4, 6); expect(LEAST).toBeGreaterThan(0.2);
   });
 
   it('moors the boat where it floats', () => { expect(floats(MOORED.x, MOORED.z, MOORED.yaw)).toBe(true); });

@@ -15,24 +15,37 @@ export interface Duck {
   x: number; z: number; yaw: number; speed: number;
   /** The body: nose down (negative) or breast up, leaning, height above the water. */
   pitch: number; roll: number; rise: number;
-  /** The head: to the side, down (radians), forward (metres). */
-  turn: number; reach: number; bob: number;
+  /** The head: to the side, down (radians), forward (metres); 0..1 how far the neck is drawn out. */
+  turn: number; reach: number; bob: number; stretch: number;
   /** The wings: how far open, at which angle; the tail to the side. */
   spread: number; beat: number; wag: number;
-  /** How much it stirs up the water where it is, 0..1. */
-  stir: number;
+  /** The feet: where they are in their stroke, and how far they reach out (radians). */
+  paddle: number; kick: number;
+  /** How fast it is turning, radians a second. */
+  swing: number;
 }
-interface Mind { behind: number; aside: number; does: Doing; at: number; long: number; side: number; next: number; paddle: number; other: number; easy: number }
+/** Something a duck does to the water: rings, and `drops` thrown up as fast as `up` (m/s). */
+export interface Stir { x: number; z: number; force: number; drops: number; up: number }
+interface Mind { behind: number; aside: number; does: Doing; at: number; long: number; side: number; next: number; paddle: number; other: number; easy: number; /** The body's own swing when it tips up and falls back. */ lean: number; leaning: number; wet: boolean; tipped: boolean; beat: number }
 
 const ease = (from: number, to: number, dt: number, rate: number): number => from + (to - from) * (1 - Math.exp(-dt * rate));
 const wrap = (a: number): number => THREE.MathUtils.euclideanModulo(a + Math.PI, Math.PI * 2) - Math.PI;
 /** Up, stays, and down again over `long` seconds. */
 const swell = (t: number, long: number, edge: number): number => THREE.MathUtils.smoothstep(t, 0, edge) * (1 - THREE.MathUtils.smoothstep(t, long - edge, long));
 
+/** The throat, about which the neck bends, and how long the neck is; `Duck.stretch` makes it longer (src/outdoors/mallard.ts draws it so). */
+export const THROAT = { y: 0.088, z: -0.118 }; export const NECK = 0.10; export const DRAWN = 0.075;
+/** Where the bill is: metres ahead of the bird's middle, and above the water. */
+export function billOf(d: Duck): { ahead: number; high: number } {
+  const long = NECK + DRAWN * d.stretch; const y = THROAT.y + Math.cos(d.reach) * long; const z = THROAT.z - Math.sin(d.reach) * long - d.bob;
+  return { ahead: -(y * Math.sin(d.pitch) + z * Math.cos(d.pitch)), high: y * Math.cos(d.pitch) - z * Math.sin(d.pitch) + d.rise };
+}
+
 /** A small flock of mallards. Together they travel round the lake or stop to feed; each for itself keeps its place in the flock, dips, tips up, preens, flaps its wings or goes for a neighbour. */
 export class Flock {
   readonly ducks: Duck[] = [];
   onQuack?: (d: Duck, loud: number) => void;
+  onStir?: (s: Stir) => void;
   /** 0..1: how much they are in a hurry to get away. */
   hurry = 0;
   private readonly minds: Mind[] = [];
@@ -49,9 +62,9 @@ export class Flock {
   constructor(private readonly random: () => number = Math.random) {
     this.swum = 0.985 * this.long;
     for (const [drake, behind, aside] of [[true, 0, 0], [false, 0.9, 0.6], [false, 1.7, -0.5], [true, 2.6, 0.8], [false, 3.3, -0.3]] as [boolean, number, number][]) {
-      const m: Mind = { behind, aside, does: 'swim', at: 0, long: 0, side: 1, next: 1 + random() * 6, paddle: random() * 6, other: 0, easy: 1 };
+      const m: Mind = { behind, aside, does: 'swim', at: 0, long: 0, side: 1, next: 1 + random() * 6, paddle: random() * 6, other: 0, easy: 1, lean: 0, leaning: 0, wet: false, tipped: false, beat: 0 };
       const { x, z, yaw } = this.place(m); this.minds.push(m);
-      this.ducks.push({ drake, x, z, yaw, speed: 0, pitch: 0, roll: 0, rise: 0, turn: 0, reach: 0, bob: 0, spread: 0, beat: 0, wag: 0, stir: 0 });
+      this.ducks.push({ drake, x, z, yaw, speed: 0, pitch: 0, roll: 0, rise: 0, turn: 0, reach: 0, bob: 0, stretch: 0, spread: 0, beat: 0, wag: 0, paddle: 0, kick: 0, swing: 0 });
     }
   }
 
@@ -145,20 +158,44 @@ export class Flock {
     m.paddle += dt * (3.5 + 9 * d.speed); const stroke = Math.sin(m.paddle); const go = d.speed * (1 + 0.24 * stroke) * dt;
     d.x -= Math.sin(d.yaw) * go; d.z -= Math.cos(d.yaw) * go;
 
-    // How it holds itself.
-    const down = does === 'tip' ? swell(at, long, 0.55) : 0; const under = does === 'dip' ? Math.max(0, Math.sin(at / long * Math.PI * Math.max(1, Math.round(long / 1.1)))) ** 0.6 : 0;
+    // How it holds itself. Tipping up, the head goes under first; then the body swings over, and falls back before the head comes out again.
+    const { smoothstep } = THREE.MathUtils; const slope = (from: number, to: number): number => smoothstep(at, from, to);
+    const over = does === 'tip' ? slope(0.22, 0.62) * (1 - slope(long - 0.62, long - 0.30)) : 0; const sunk = does === 'tip' ? slope(0, 0.34) * (1 - slope(long - 0.26, long)) : 0;
+    // Dipping, the head stays under for a moment each time.
+    const bout = long / Math.max(1, Math.round(long / 1.25)); const turnOf = does === 'dip' ? (at % bout) / bout : 0; const under = smoothstep(turnOf, 0, 0.24) * (1 - smoothstep(turnOf, 0.70, 0.97));
     const back = does === 'preen' ? swell(at, long, 0.6) : 0; const up = does === 'flap' ? swell(at, long, 0.32) : 0; const shake = does === 'shake' ? 1 - at / Math.max(long, 0.1) : 0;
     const rush = does === 'chase' ? 1 : 0;
-    d.pitch = -1.22 * down - 0.08 * under + 0.62 * up + 0.05 * THREE.MathUtils.smoothstep(d.speed, 0.6, 1.5) + 0.018 * Math.sin(time * 1.3 + i);
-    d.roll = 0.03 * Math.sin(time * 1.1 + i * 2) + 0.022 * stroke * Math.min(1, d.speed * 2) + down * 0.10 * Math.sin(time * 5 + i) - swing * 0.05 + 0.08 * back * side;
-    d.rise = 0.005 * Math.sin(time * 1.7 + i * 1.3) - 0.035 * down + 0.045 * up;
+    // A body afloat has weight: it swings past, and rocks before it lies still. While it stands on its head the feet keep it there, by jerks.
+    const aim = -1.40 * over + over * (0.09 * Math.sin(time * 5.3 + i) + 0.05 * Math.sin(time * 9.1 + i * 2));
+    for (let left = dt; left > 1e-6; left -= 1 / 120) { const h = Math.min(left, 1 / 120); m.leaning += ((aim - m.lean) * 105 - m.leaning * 10.5) * h; m.lean += m.leaning * h; }
+    const down = THREE.MathUtils.clamp(-m.lean / 1.4, 0, 1);
+    d.pitch = m.lean - 0.30 * under + 0.62 * up + 0.05 * smoothstep(d.speed, 0.6, 1.5) + 0.018 * Math.sin(time * 1.3 + i);
+    d.roll = 0.03 * Math.sin(time * 1.1 + i * 2) + 0.022 * stroke * Math.min(1, d.speed * 2) + down * 0.11 * Math.sin(time * 4.3 + i) - swing * 0.05 + 0.08 * back * side;
+    d.rise = 0.005 * Math.sin(time * 1.7 + i * 1.3) - 0.030 * down + 0.045 * up - 0.006 * under;
     const look = does === 'look' ? side * swell(at, long, 0.25) * 0.95 : 0;
-    d.turn = ease(d.turn, back ? side * (2.35 * back + 0.10 * Math.sin(time * 17) * back) : look + THREE.MathUtils.clamp(off, -0.6, 0.6) * 0.55 + 0.16 * Math.sin(time * 0.43 + i * 2.2) + shake * 0.5 * Math.sin(at * 38), dt, shake ? 30 : 9);
-    d.reach = ease(d.reach, 1.75 * under + 0.5 * down + back * (0.62 + 0.12 * Math.sin(time * 13)) + 0.75 * rush - 0.15 * up, dt, 11);
+    d.turn = ease(d.turn, back ? side * (2.35 * back + 0.10 * Math.sin(time * 17) * back) : look + (1 - Math.max(sunk, under)) * (THREE.MathUtils.clamp(off, -0.6, 0.6) * 0.55 + 0.16 * Math.sin(time * 0.43 + i * 2.2)) + shake * 0.5 * Math.sin(at * 38) + 0.22 * Math.max(sunk, under) * Math.sin(time * 3.7 + i), dt, shake ? 30 : 9);
+    d.reach = ease(d.reach, (1.92 + 0.10 * Math.sin(time * 7 + i)) * under + (1.38 + 0.10 * Math.sin(time * 6 + i)) * sunk + back * (0.62 + 0.12 * Math.sin(time * 13)) + 0.75 * rush - 0.15 * up, dt, 16);
+    d.stretch = ease(d.stretch, Math.max(sunk, 0.9 * under, 0.5 * rush, 0.2 * up), dt, 12);
     d.bob = 0.011 * Math.sin(m.paddle - 0.8) * Math.min(1, d.speed * 2.2) + 0.03 * rush;
     d.spread = ease(d.spread, up > 0.15 ? 1 : 0, dt, 14); d.beat = 0.25 + 0.85 * Math.sin(at * 38);
-    d.wag = 0.45 * Math.sin(time * 30) * Math.max(shake, down * 0.35) + 0.10 * Math.sin(m.paddle * 0.5) * Math.min(1, d.speed * 2);
-    d.stir = ease(d.stir, Math.max(down * 0.8, under * 0.7, up, back * 0.3, shake * 0.8, 0.12), dt, 3);
+    d.wag = 0.45 * Math.sin(time * 30) * Math.max(shake, down * 0.15) + 0.10 * Math.sin(m.paddle * 0.5) * Math.min(1, d.speed * 2);
+    m.paddle += dt * 9 * down; d.paddle = m.paddle; d.kick = ease(d.kick, Math.min(0.75, 0.22 + d.speed * 0.9 + 0.5 * down), dt, 5); d.swing = ease(d.swing, swing, dt, 4);
+    this.wet(d, m, up, shake);
+  }
+
+  /** What all that does to the water. */
+  private wet(d: Duck, m: Mind, up: number, shake: number): void {
+    const { random } = this; const { ahead, high } = billOf(d); const [fx, fz] = [-Math.sin(d.yaw), -Math.cos(d.yaw)];
+    const stir = (far: number, aside: number, force: number, drops: number, up_: number): void => this.onStir?.({ x: d.x + fx * far - fz * aside, z: d.z + fz * far + fx * aside, force, drops, up: up_ });
+    // The head goes in, and comes out again running with water.
+    if (!m.wet && high < 0.012) { m.wet = true; stir(ahead, 0, 0.17, 5, 0.55); } else if (m.wet && high > 0.035) { m.wet = false; stir(ahead, 0, 0.12, 7, 0.35); }
+    // The breast goes under; later the whole bird falls back on the water.
+    if (!m.tipped && d.pitch < -0.75) { m.tipped = true; stir(0.08, 0, 0.24, 7, 0.65); } else if (m.tipped && d.pitch > -0.30) { m.tipped = false; stir(0.12, 0, 0.32, 14, 0.85); stir(-0.10, 0, 0.18, 0, 0); }
+    // Every stroke of a foot leaves a small ring; at speed they are lost in the wake.
+    const beat = Math.floor(m.paddle / Math.PI); const side = beat % 2 ? 0.05 : -0.05;
+    if (beat !== m.beat) { m.beat = beat; if (m.tipped) { if (beat % 3 === 0) stir(-0.02, side, 0.10, random() < 0.5 ? 3 : 0, 0.6); } else if (d.speed < 0.3) stir(-0.06, side, 0.035, 0, 0); }
+    if (up > 0.5 && random() < 0.18) stir((random() - 0.3) * 0.2, (random() - 0.5) * 0.7, 0.10, 4, 0.9);
+    if (shake > 0.3 && random() < 0.20) stir((random() - 0.5) * 0.3, (random() - 0.5) * 0.2, 0.05, 3, 0.8);
   }
 }
 

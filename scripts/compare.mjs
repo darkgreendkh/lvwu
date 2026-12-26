@@ -92,6 +92,10 @@ try {
   }
 } finally {
   socket?.close(); page.kill(); server?.kill();
-  await wait(500); try { rmSync(profile, { recursive: true, force: true }); } catch { /* still in use; the system clears it */ }
+  // The browser's helpers hold on to their files for a moment after it is gone. If it is not tried again, about 150 MB may stay behind, and the system does not clear them.
+  for (let i = 0; ; i++) {
+    try { rmSync(profile, { recursive: true, force: true }); break; } catch (e) { if (i === 50) { console.error(`Please delete ${profile} yourself (${e.code}).`); break; } }
+    await wait(200);
+  }
 }
 process.exit(failed ? 1 : 0);

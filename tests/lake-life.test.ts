@@ -20,6 +20,7 @@ describe('on the lake', () => {
   });
 
   it('has lively ducks: they get about, feed, stay apart and off the shore', () => {
+    // Millions of looks: plain comparisons, which only speak up when something is wrong (an expect() for each took over 20 s).
     let seed = 11; const r = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const f = new Flock(r); const far = f.ducks.map(() => 0); let tipped = 0; let flapped = 0; let fast = 0; let turned = 0; let most = 0; const steps = 60 * 600;
     for (let i = 0; i < steps; i++) {
@@ -27,10 +28,10 @@ describe('on the lake', () => {
       f.ducks.forEach((d, k) => {
         const moved = Math.hypot(d.x - before[k][0], d.z - before[k][1]); far[k] += moved; most = Math.max(most, moved * 60);
         if (d.pitch < -0.9) tipped++; if (d.spread > 0.8) flapped++; if (d.speed > 0.9) fast++; if (Math.abs(d.turn) > 1.6) turned++;
-        for (const v of Object.values(d)) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
-        if (i % 10 === 0) { expect(clearOf(d.x, d.z, 0.45), `${d.x.toFixed(1)}, ${d.z.toFixed(1)}`).toBe(true); expect(groundHeight(d.x, d.z)).toBeLessThan(WATER_Y - 0.2); }
+        for (const key in d) { const v = d[key as keyof typeof d]; if (typeof v === 'number' && !Number.isFinite(v)) expect.fail(`${key} is ${v} at step ${i}`); }
+        if (i % 10 === 0 && !(clearOf(d.x, d.z, 0.45) && groundHeight(d.x, d.z) < WATER_Y - 0.2)) expect.fail(`too near the shore: ${d.x.toFixed(1)}, ${d.z.toFixed(1)}`);
       });
-      if (i % 10 === 0) for (let a = 0; a < 5; a++) for (let b = 0; b < a; b++) expect(Math.hypot(f.ducks[a].x - f.ducks[b].x, f.ducks[a].z - f.ducks[b].z)).toBeGreaterThan(0.2);
+      if (i % 10 === 0) for (let a = 0; a < 5; a++) for (let b = 0; b < a; b++) if (!(Math.hypot(f.ducks[a].x - f.ducks[b].x, f.ducks[a].z - f.ducks[b].z) > 0.2)) expect.fail(`ducks ${a} and ${b} swim through each other at step ${i}`);
     }
     const share = (n: number): number => n / (steps * 5);
     for (const m of far) { expect(m).toBeGreaterThan(120); expect(m).toBeLessThan(420); }

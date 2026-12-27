@@ -240,9 +240,9 @@ def berries(g, x, y, z, r, clusters):
 def winter():
     """What stands in the same pots from the first frost on."""
     g = Green(21); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
-    x, _, z = at('orange'); spruce(g, x, f + 0.37, z, 1.62, 0.44)
-    x, _, z = at('leaf-nw'); ball(g, x, f + 0.98, z, 0.25, (.007, .017, .007)); crown(g, x, f + 0.98, z, 0.37, 1500, (0.036, 0.062), flat=1.25, wide=0.52, rgb=HOLLY); berries(g, x, f + 0.98, z, 0.37, 34)
-    for s in (0, 1): g.strip([Vector((x, f + 0.36, z)), Vector((x, f + 0.95, z))], [0.016, 0.012], Vector((s, 0, 1 - s)), (.085, .075, .055))
+    # The trunk by the door is part of the arbour's own model and stays: a holly takes it over, its crown where the oranges' was.
+    x, _, z = at('orange'); ball(g, x, f + 1.72, z, 0.30, (.007, .017, .007)); n = len(g.v); crown(g, x, f + 1.72, z, 0.46, 1600, (0.045, 0.074), flat=0.95, wide=0.52, rgb=HOLLY); within(g, n, -7.18, GX1 - 0.10, 3.20, GZ1 + 0.06); berries(g, x, f + 1.72, z, 0.45, 40)
+    x, _, z = at('leaf-nw'); spruce(g, x, f + 0.36, z, 1.38, 0.38)
     x, _, z = at('leaf-ne'); clipped(g, x, f + 0.62, z, 0.27, 1250)
     x, _, z = at('leaf-sw'); clipped(g, x, f + 0.52, z, 0.225, 950)
     x, _, z = at('leaf-n'); heather(g, x, f + 0.23, z, 0.15, 0.27, 130)

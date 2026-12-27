@@ -84,17 +84,19 @@ export function fallen(): THREE.BufferGeometry { const g = new Blades(); g.leaf(
 
 /** The stems, round. */
 function tubes(stems: Stem[]): THREE.BufferGeometry {
-  const at: number[] = []; const normal: number[] = []; const index: number[] = [];
+  const at: number[] = []; const normal: number[] = []; const colour: number[] = []; const index: number[] = [];
   for (const { points, radius: [r0, r1] } of stems) {
-    const segs = r0 > 0.01 ? 7 : 4; const first = at.length / 3; const p = points.map((q) => V(...q)); let x = V(0, 0, 0);
+    const segs = r0 > 0.01 ? 7 : 4; const first = at.length / 3; const bent = points.map((q) => V(...q)); let x = V(0, 0, 0);
+    // Wood bends, it has no corners.
+    const p = bent.length > 30 ? bent : new THREE.CatmullRomCurve3(bent, false, 'centripetal').getPoints((bent.length - 1) * (r0 > 0.0051 && bent.length > 8 ? 2 : 3));
     p.forEach((q, i) => {
       const way = p[Math.min(i + 1, p.length - 1)].clone().sub(p[Math.max(i - 1, 0)]).normalize(); if (!i) x = (Math.abs(way.y) < 0.8 ? V(0, 1, 0) : V(1, 0, 0)).cross(way).normalize(); else x.addScaledVector(way, -x.dot(way)).normalize(); const y = way.clone().cross(x);
       // Bark: knobbly and twisted.
-      for (let k = 0; k < segs; k++) { const a = 2 * Math.PI * k / segs + i * 0.22; const r = (r0 + (r1 - r0) * i / (p.length - 1)) * (r0 > 0.01 ? 1 + 0.16 * Math.sin(a * 3 + i * 1.7) : 1); const n = x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)); at.push(...q.clone().addScaledVector(n, r).toArray()); normal.push(...n.toArray()); }
+      for (let k = 0; k < segs; k++) { const a = 2 * Math.PI * k / segs + i * 0.22; const knob = r0 > 0.01 ? Math.sin(a * 3 + i * 1.7) : 0; const r = (r0 + (r1 - r0) * i / (p.length - 1)) * (1 + 0.16 * knob); const tone = 0.92 + 0.30 * knob + 0.10 * Math.sin(i * 2.9 + k * 4.1); colour.push(tone, tone, tone); const n = x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)); at.push(...q.clone().addScaledVector(n, r).toArray()); normal.push(...n.toArray()); }
       if (i) for (let k = 0; k < segs; k++) { const [a, b] = [first + (i - 1) * segs + k, first + (i - 1) * segs + (k + 1) % segs]; index.push(a, b, b + segs, a, b + segs, a + segs); }
     });
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(at.length / 3 * 2), 2)); g.setIndex(index); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(at.length / 3 * 2), 2)); g.setIndex(index); return g;
 }
 
 /** The wisteria on the arbour: a draw each for stems, leaves, flowers (or pods) and what has fallen. It stands still, and is lit, wetted and shadowed like the terrace's plants. */
@@ -113,7 +115,8 @@ export class Wisteria {
     m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.vertexShader = s.vertexShader.replace('vProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;', 'vProbeWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'); };
     m.customProgramCacheKey = () => `${key}-wisteria`;
     this.leaves = new THREE.InstancedMesh(this.sprays[0], m, leaves.length); this.flowers = new THREE.InstancedMesh(this.bunches[0], m, racemes.length); this.lying = new THREE.InstancedMesh(fallen(), m, BLOOM.spring.lie);
-    const wood = new THREE.Mesh(tubes(stems), surfaces.make('wisteria-bark'));
+    // Lighter on the ridges of the bark, darker between them.
+    const bark = surfaces.make('wisteria-bark'); bark.vertexColors = true; const wood = new THREE.Mesh(tubes(stems), bark);
     for (const o of [this.leaves, this.flowers, wood]) o.castShadow = true;
     for (const o of [this.leaves, this.flowers, this.lying, wood]) { o.receiveShadow = true; this.group.add(o); }
     this.group.name = 'wisteria';

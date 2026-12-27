@@ -305,6 +305,22 @@ def denoise(img, file):
     bpy.data.scenes.remove(s); bpy.data.node_groups.remove(t)
 
 
+def clear_stones(a, size, x0, z0, metres):
+    """No light arrives beneath a stepping stone, and a texel is wide: left so, dark rims would show round each. The stones take the light of the open ground about them."""
+    n = size; step = metres / n; x = x0 + (np.arange(n) + 0.5) * step; z = z0 + (np.arange(n) + 0.5) * step; px = a.reshape(n, n, 4)
+    def within(s, grow):
+        (cx, _, cz), (sx, _, sz) = s['center'], s['size']; return np.abs(z - cz)[:, None] < sz / 2 + grow, np.abs(x - cx)[None, :] < sx / 2 + grow
+    stones = [s for s in HOUSE['solids'] if s['id'].startswith('stone-')]; dark, closed = np.zeros((n, n), bool), np.zeros((n, n), bool)
+    for s in stones: v, u = within(s, 0.16); dark |= v & u
+    for s in HOUSE['solids']:
+        if s['center'][1] - s['size'][1] / 2 < 0.7: v, u = within(s, 0.12); closed |= v & u
+    reach = round(1.2 / step); d = np.arange(-reach, reach + 1) * step; bell = np.exp(-(d[:, None] ** 2 + d[None, :] ** 2) / (2 * 0.35 ** 2)); before = px.copy()
+    for j, i in zip(*np.nonzero(dark)):
+        if not (reach <= j < n - reach and reach <= i < n - reach): continue
+        part = np.s_[j - reach:j + reach + 1, i - reach:i + reach + 1]; w = bell * ~(dark | closed)[part]
+        if w.sum() > 1e-3: px[j, i, :3] = (before[part][..., :3] * w[..., None]).sum((0, 1)) / w.sum()
+
+
 def bake_ground(ground, water):
     """Sky light on the grass (soft, so coarse), and where the sun reaches it, over the 100 m square round the lake (v runs south)."""
     s = bpy.context.scene
@@ -328,7 +344,7 @@ def bake_ground(ground, water):
     if SPILT:
         for part, circuits in fixtures.GLOW_PASSES:
             kindle(circuits)
-            img, _ = pass_(1024, False, False, {'DIRECT', 'INDIRECT'}, 256)
+            img, spilt = pass_(1024, False, False, {'DIRECT', 'INDIRECT'}, 256); clear_stones(spilt, 1024, x0, z0, g['size']); img.pixels.foreach_set(spilt); img.update()
             denoise(img, path(OUT, f'glow-ground{part}.exr')); say('ground', part)
         water.hide_render = False; return
     shines = scene.weather()['sun']['intensity'] > 0
@@ -337,6 +353,7 @@ def bake_ground(ground, water):
     if shines:
         img, bounce = pass_(1024, False, True, {'INDIRECT'}, 32)
         sky += bounce * KEEP
+    clear_stones(sky, 1024, x0, z0, g['size'])
     img.pixels.foreach_set(sky); img.update()
     denoise(img, path(LIT, 'ground.exr'))
     if not shines: water.hide_render = False; return

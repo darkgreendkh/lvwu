@@ -31,6 +31,8 @@ describe('the arbour', () => {
     for (let i = 0; i < p.count; i++) { const over = p.getY(i) - glassAt(p.getX(i)); expect(over).toBeGreaterThan(0); expect(over).toBeLessThan(0.06); expect(flow.getY(i)).toBeCloseTo(p.getX(i) > -7 ? 0 : 5.06, 1); }
     WEATHER.rain.value = 1; roof.update(); expect(roof.mesh.visible).toBe(true);
     WEATHER.rain.value = 0; roof.update(); expect(roof.mesh.visible).toBe(false);
+    // Snow on the glass has an underside too.
+    WEATHER.snow.value = 1; roof.update(); expect(roof.mesh.visible).toBe(true); WEATHER.snow.value = 0; roof.update(); expect(roof.mesh.visible).toBe(false);
   });
 
   it('stands on six posts and is open between them, except toward the house', () => {

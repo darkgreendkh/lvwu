@@ -3,7 +3,7 @@ import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
 import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import { WEATHER } from './state';
 
-/** Rain on the glass roof: a film that gathers into runs and slides down to the west, seen from below and, out of the bedroom's window, from above. One draw, only while it rains. */
+/** Rain on the glass roof: a film that gathers into runs and slides down to the west, seen from below and, out of the bedroom's window, from above. In winter it is the underside of the snow that lies on the glass, grey against the sky (the snow model has only an upper side). One draw, only in rain or snow. */
 export class GlassRoof {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
@@ -15,13 +15,13 @@ export class GlassRoof {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 2));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-      uniforms: { clock: WEATHER.clock, amount: WEATHER.rain, haze: WEATHER.haze, day: WEATHER.day, nearLamps: NEAR_LAMPS },
+      uniforms: { clock: WEATHER.clock, amount: WEATHER.rain, snow: WEATHER.snow, haze: WEATHER.haze, day: WEATHER.day, nearLamps: NEAR_LAMPS },
       vertexShader: /* glsl */`
         ${NEAR_LAMPS_GLSL}
         attribute vec2 flow; varying vec2 vFlow; varying vec3 vLamps;
         void main() { vFlow = flow; vLamps = lampsNear(position) * 0.318; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */`
-        uniform float clock; uniform float amount; uniform vec3 haze; uniform float day; varying vec2 vFlow; varying vec3 vLamps;
+        uniform float clock; uniform float amount; uniform float snow; uniform vec3 haze; uniform float day; varying vec2 vFlow; varying vec3 vLamps;
         float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         // Runs of water, "wide" metres apart: x how much light they catch (one side bright, the other dark), y how solid they are.
@@ -34,6 +34,14 @@ export class GlassRoof {
           return vec2(d, (1.0 - smoothstep(0.7, 1.0, abs(d))) * there);
         }
         void main() {
+          if (snow > 0.5) {
+            // A little of the sky comes through, more where the snow is thin; by night only what the lamps send up.
+            float thick = 0.6 * noise(vFlow * 1.7 + 3.0) + 0.3 * noise(vFlow * 5.3) + 0.1 * noise(vFlow * 21.0);
+            gl_FragColor = vec4(haze * mix(0.62, 0.40, thick) * vec3(0.95, 0.99, 1.04) + vLamps * mix(0.72, 0.82, thick), 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
           float fine = max(fwidth(vFlow.x), fwidth(vFlow.y));
           vec2 a = runs(vFlow, 0.17, 1.5); vec2 b = runs(vFlow + vec2(4.1, 0.3), 0.075, 0.9); vec2 run = a.y > b.y ? a : vec2(b.x, b.y * 0.7);
           // Drops bursting on it.
@@ -50,6 +58,6 @@ export class GlassRoof {
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'glass-roof-water'; this.mesh.visible = false; this.mesh.renderOrder = 7; this.mesh.raycast = () => {};
   }
 
-  /** Dry when no rain falls. */
-  update(): void { this.mesh.visible = WEATHER.rain.value > 0; }
+  /** Nothing on it when no rain falls and no snow lies. */
+  update(): void { const snow = WEATHER.snow.value > 0; this.mesh.visible = snow || WEATHER.rain.value > 0; /* No flake shows through snow. */ this.mesh.material.depthWrite = snow; }
 }

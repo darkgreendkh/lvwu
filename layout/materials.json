@@ -26,7 +26,6 @@
   "rug-flat":     { "tex": "wool", "color": [0.93, 0.80, 0.62], "sheen": 0.3 },
   "leather":      { "tex": "leather" },
   "frame":        { "tex": "oak", "color": [0.62, 0.42, 0.27], "rough": 0.9 },
-  "glasshouse-frame": { "color": [0.028, 0.055, 0.040], "rough": 0.42 },
   "black-metal":  { "color": [0.03, 0.03, 0.03], "rough": 0.38, "metal": 0.6 },
   "steel":        { "color": [0.56, 0.56, 0.55], "rough": 0.28, "metal": 1 },
   "brass":        { "color": [0.72, 0.50, 0.24], "rough": 0.3, "metal": 1 },

@@ -51,6 +51,5 @@ def build():
         elif d['type'] == 'double': out.append(join(d['id'], glazed(d['width'] / 2 - 0.01, h, 'frame') + handle(d['width'] / 4 - 0.04, 1, 'brass')))
         else:
             s = 1 if d['hinge'] == 'start' else -1
-            if d.get('glazed'): out.append(join(d['id'], glazed(w, h, 'glasshouse-frame') + handle(s * (w / 2 - 0.035), s, 'brass')))
-            else: out.append(join(d['id'], leaf(w, h, d['id'] == 'entry') + handle(s * (w / 2 - 0.065), s)))
+            out.append(join(d['id'], leaf(w, h, d['id'] == 'entry') + handle(s * (w / 2 - 0.065), s)))
     return out

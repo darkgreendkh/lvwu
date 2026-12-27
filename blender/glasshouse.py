@@ -1,28 +1,31 @@
-"""The glasshouse on the west wall: low stone walls, slim painted steel, glass, and what stands and grows in it.
-Its sizes are layout/house.json "glasshouse", the same that src/layout/glasshouse.ts reads. Plants are lit live by the page; all the rest gets baked light."""
+"""The arbour on the west wall: a paved floor, timber posts and beams, a glass roof over them, and what stands and grows in pots there. It has no walls.
+Its sizes are layout/house.json "glasshouse", the same that src/layout/glasshouse.ts reads. Plants are lit live by the page; all the rest gets baked light.
+The wisteria that climbs over it is grown by src/layout/wisteria.ts and drawn by the page; blender/wisteria.py has its shade."""
 from furniture import *
 from terrace import Green, weave
 from things import watering_can
 
-G = RAW['glasshouse']
-(GX0, GZ0, GX1, GZ1), FLOOR, SILL, EAVE, RIDGE, WALL = G['rect'], G['floor'], G['sill'], G['eave'], G['ridge'], G['wall']
-ZM, XM, IN = (GZ0 + GZ1) / 2, (GX0 + GX1) / 2, WALL / 2
-DZ0, DZ1 = G['door']['at'] - G['door']['width'] / 2, G['door']['at'] + G['door']['width'] / 2
-HEAD = FLOOR + G['door']['height']
-FZ0, FZ1, FX0, FX1 = GZ0 + IN, GZ1 - IN, GX0 + IN, GX1 - 0.03      # where the frame stands
+G = RAW['glasshouse']; R = G['roof']
+(GX0, GZ0, GX1, GZ1), FLOOR, (RX0, RZ0, RX1, RZ1) = G['rect'], G['floor'], R['rect']
+ZM, XM = (GZ0 + GZ1) / 2, (GX0 + GX1) / 2
 AISLE = (1.8, 3.1, FLOOR, 2.3)          # z and y that stay clear of leaves
-steel = 'glasshouse-frame'
-roof = lambda z: EAVE + (RIDGE - EAVE) * (1 - abs(z - ZM) / (FZ1 - ZM))      # along the middle of the rafters
+timber = 'frame'
+glass_at = lambda x: R['west'] + (R['east'] - R['west']) * (x - RX0) / (RX1 - RX0)      # src/layout/glasshouse.ts glassAt, beamAt
+beam_at = lambda x: glass_at(x) - 0.22
+RAFTERS = [RX0 + 0.05 + (RX1 - 0.10 - RX0 - 0.05) * i / 8 for i in range(9)]
 
 
-def bar(a, b, s=0.045, mat=steel):
-    """A square bar from `a` to `b`, a little longer than that at both ends so that joints close."""
+def beam(a, b, w, h, mat=timber, soft=0.06):
+    """A squared timber from `a` to `b`, w wide and h high, its grain along it."""
     a, b = Vector(a), Vector(b); d = b - a; bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
-    for v in bm.verts: v.co = Vector((v.co.x * s, v.co.y * s, v.co.z * (d.length + s * 0.6)))
-    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=s * 0.08, segments=1, profile=0.5, affect='EDGES')
-    z = d.normalized(); x = (Vector((0, 1, 0)) if abs(z.y) < 0.9 else Vector((1, 0, 0))).cross(z).normalized()
-    m = Matrix((x, z.cross(x), z)).transposed().to_4x4(); m.translation = (a + b) / 2; bm.transform(m)
-    return finish(bm, 'bar', mat, smooth=False)
+    z = d.normalized(); up = Vector((0, 1, 0)) if abs(z.y) < 0.98 else Vector((1, 0, 0)); up = (up - z * up.dot(z)).normalized(); x = up.cross(z)
+    layer = bm.loops.layers.uv.new('UVMap'); s = rng.random() * 5
+    for v in bm.verts: v.co = Vector((v.co.x * w, v.co.y * h, v.co.z * d.length))
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(w, h) * soft, segments=2, profile=0.5, affect='EDGES'); bm.normal_update()
+    for f in bm.faces:
+        for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, 2, (s, s))
+    m = Matrix((x, up, z)).transposed().to_4x4(); m.translation = (a + b) / 2; bm.transform(m)
+    return finish(bm, 'beam', mat, uv=True, smooth=False)
 
 
 def pane(corners, t=0.008):
@@ -35,18 +38,21 @@ def pane(corners, t=0.008):
 
 
 def masonry():
-    """Floor, low walls with their coping, and what the steps and stepping stones are."""
-    p = [box((GX1 - GX0 - 0.004, 0.74, GZ1 - GZ0 - 0.004), (XM, FLOOR - 0.02 - 0.37, ZM), 'stone', bevel=0.004, grain='y'), box((GX1 - GX0 - 0.1, 0.02, GZ1 - GZ0 - 0.1), (XM, FLOOR - 0.01, ZM), 'stone-tile', bevel=0)]
-    corner = OZ1
-    for x0, z0, x1, z1 in ((GX0, GZ0, GX1, GZ0 + WALL), (GX0, GZ1 - WALL, GX1, GZ1), (GX0 + 0.001, GZ0 + WALL, GX0 + WALL, DZ0), (GX0 + 0.001, DZ1, GX0 + WALL, GZ1 - WALL), (GX1 - WALL, corner, GX1 - 0.001, GZ1 - WALL)):
-        p.append(box((x1 - x0, SILL - 0.035 - FLOOR + 0.02, z1 - z0), ((x0 + x1) / 2, (SILL - 0.035 + FLOOR - 0.02) / 2, (z0 + z1) / 2), 'stone', bevel=0.005, grain='y'))
-        long = x1 - x0 > z1 - z0
-        p.append(box((x1 - x0 if long else 0.22, 0.035, 0.22 if long else z1 - z0 - 0.04), ((x0 + x1) / 2, SILL - 0.0175, (z0 + z1) / 2), 'trim', bevel=0.005))
+    """Paving nearly level with the grass, the wide steps along it, the stepping stones, and a ring of stone with soil in it where each wisteria comes up."""
+    p = [box((GX1 - GX0 - 0.004, 0.74, GZ1 - GZ0 - 0.004), (XM, FLOOR - 0.025 - 0.37, ZM), 'stone', bevel=0.004, grain='y'), box((GX1 - GX0 + 0.018, 0.045, GZ1 - GZ0 + 0.04), (XM - 0.011, FLOOR - 0.0225, ZM), 'stone-tile', bevel=0.006)]
     for s in HOUSE['solids']:
         c, z = s['center'], s['size']
-        if s['id'] in ('glasshouse-step', 'deck-step-west'): p.append(box(z, c, 'stone', bevel=0.012, grain='y'))
+        if s['id'] == 'glasshouse-corner':
+            p += [box((z[0], z[1] - 0.03, z[2]), (c[0], c[1] - 0.015, c[2]), 'stone', bevel=0.004, grain='y'), box((z[0] - 0.002, 0.045, z[2] + 0.019), (c[0], FLOOR - 0.0225, c[2] + 0.0105), 'stone-tile', bevel=0.006)]
+        elif s['id'].startswith('glasshouse-step') or s['id'] == 'deck-step-west': p.append(box(z, c, 'stone', bevel=0.012, grain='x' if z[0] > z[2] else 'z'))
         if s['id'].startswith('stone-'): p.append(stepping_stone(c, z, c[1] + z[1] / 2))
+    for x, z in ROOTS: p += [lathe([(0.130, -0.01), (0.130, 0.016), (0.137, 0.022), (0.158, 0.022), (0.166, 0.014), (0.168, -0.01)], (x, FLOOR, z), 'stone', segs=28), lathe([(0.131, 0.006), (0.07, 0.014), (0, 0.017)], (x, FLOOR, z), 'soil', segs=20)]
     return p
+
+
+LAMP = next(g for g in RAW['outdoorLights'] if g['id'] == 'glasshouse')
+XS, ZS = G['posts']['x'], G['posts']['z']
+ROOTS = ((XS[0] + 0.03, ZS[1] - 0.09), (XS[1], ZS[1] - 0.09), (XS[0] + 0.03, ZS[0] + 0.09))
 
 
 def stepping_stone(c, z, top):
@@ -60,34 +66,25 @@ def stepping_stone(c, z, top):
 
 
 def frame():
-    p = []; xs = [FX0 + (FX1 - FX0) * i / G['bays'] for i in range(G['bays'] + 1)]
-    for z in (FZ0, FZ1):
-        for x in xs: p.append(bar((x, SILL, z), (x, EAVE, z)))
-        p += [bar((FX0, SILL + 0.022, z), (FX1, SILL + 0.022, z), 0.04), bar((FX0, EAVE, z), (FX1, EAVE, z), 0.055), bar((FX0, 2.12, z), (FX1, 2.12, z), 0.028)]
-        half = (z + ZM) / 2; p.append(bar((FX0, roof(half), half), (FX1, roof(half), half), 0.028))
-        for x in xs: p.append(bar((x, EAVE, z), (x, RIDGE, ZM)))
-        # A gutter along the eaves.
-        out = -1 if z < ZM else 1; p.append(box((GX1 - GX0 - 0.03, 0.05, 0.07), (XM - 0.01, EAVE - 0.03, z + out * 0.06), steel, bevel=0.006))
-    p.append(bar((FX0, RIDGE, ZM), (FX1, RIDGE, ZM), 0.07))
-    # West end, round the door; the strip past the corner of the house.
-    for z in (DZ0 - 0.0225, DZ1 + 0.0225): p.append(bar((FX0, FLOOR, z), (FX0, roof(z), z)))
-    for z in ((FZ0 + DZ0) / 2, (FZ1 + DZ1) / 2): p.append(bar((FX0, SILL, z), (FX0, roof(z), z), 0.035))
-    p += [bar((FX0, HEAD + 0.0225, DZ0), (FX0, HEAD + 0.0225, DZ1)), bar((FX0, HEAD, ZM), (FX0, RIDGE, ZM), 0.035), bar((FX0, EAVE, FZ0), (FX0, EAVE, FZ1), 0.035)]
-    for a, b in ((FZ0, DZ0), (DZ1, FZ1)): p += [bar((FX0, y, a), (FX0, y, b), s) for y, s in ((SILL + 0.022, 0.04), (2.12, 0.028))]
-    e = OZ1 + 0.03; p += [bar((FX1, SILL, e), (FX1, roof(e), e)), bar((FX1, SILL + 0.022, e), (FX1, SILL + 0.022, FZ1), 0.04), bar((FX1, EAVE, e), (FX1, EAVE, FZ1), 0.035)]
-    # Two rods under the rafters to hang things from.
-    for z in {b[1] for b in G['baskets']}: p.append(tube([(FX0, roof(z) - 0.035, z), (FX1, roof(z) - 0.035, z)], 0.009, steel, segs=8))
+    p = []; w = G['posts']['size']
+    for z in ZS:
+        for i, x in enumerate(XS):
+            p += [beam((x, FLOOR + 0.035, z), (x, beam_at(x) - 0.08, z), w, w), box((w + 0.024, 0.05, w + 0.024), (x, FLOOR + 0.02, z), 'black-metal', bevel=0.004)]
+            for d in ((1,), (1, -1), (-1,))[i]: p.append(beam((x, beam_at(x) - 0.52, z), (x + d * 0.46, beam_at(x + d * 0.46) - 0.07, z), 0.05, 0.06))
+        p.append(beam((RX0 - 0.05, beam_at(RX0 - 0.05), z), (RX1 - 0.002, beam_at(RX1 - 0.002), z), 0.07, 0.17))
+    for x in RAFTERS:
+        p.append(beam((x, glass_at(x) - 0.08, RZ0), (x, glass_at(x) - 0.08, RZ1), 0.045, 0.12))
+        # A strip on top holds the glass down.
+        p.append(beam((x, glass_at(x) + 0.012, RZ0 + 0.01), (x, glass_at(x) + 0.012, RZ1 - 0.01), 0.04, 0.014))
+    # Between two rafters, for the lamp.
+    lamp = next(f for f in LAMP['fixtures'])['at']; a, b = max(x for x in RAFTERS if x < lamp[0]), min(x for x in RAFTERS if x > lamp[0])
+    p.append(beam((a, glass_at(a) - 0.09, lamp[1]), (b, glass_at(b) - 0.09, lamp[1]), 0.05, 0.05))
     return p
 
 
 def glazing():
-    """Upright glass, and the roof on its own: the page has rain run down it."""
-    up = [pane([(FX0, SILL, z), (FX1, SILL, z), (FX1, EAVE, z), (FX0, EAVE, z)]) for z in (FZ0, FZ1)]
-    up += [pane([(FX0, SILL, FZ0), (FX0, EAVE, FZ0), (FX0, roof(DZ0 - 0.0225), DZ0 - 0.0225), (FX0, SILL, DZ0 - 0.0225)]), pane([(FX0, SILL, FZ1), (FX0, EAVE, FZ1), (FX0, roof(DZ1 + 0.0225), DZ1 + 0.0225), (FX0, SILL, DZ1 + 0.0225)])]
-    up += [pane([(FX0, HEAD + 0.0225, DZ0 - 0.0225), (FX0, roof(DZ0 - 0.0225), DZ0 - 0.0225), (FX0, RIDGE, ZM), (FX0, roof(DZ1 + 0.0225), DZ1 + 0.0225), (FX0, HEAD + 0.0225, DZ1 + 0.0225)])]
-    e = OZ1 + 0.03; up.append(pane([(FX1, SILL, e), (FX1, roof(e), e), (FX1, EAVE, FZ1), (FX1, SILL, FZ1)]))
-    top = [pane([(GX0, EAVE - 0.01, z), (GX1 - 0.002, EAVE - 0.01, z), (GX1 - 0.002, RIDGE + 0.03, ZM), (GX0, RIDGE + 0.03, ZM)]) for z in (GZ0 + 0.02, GZ1 - 0.02)]
-    return [join('glasshouse-glass', up), join('glasshouse-roof', top)]
+    """The page has rain run down it."""
+    return [join('glasshouse-roof', [pane([(RX0, glass_at(RX0), RZ0), (RX1 - 0.002, glass_at(RX1 - 0.002), RZ0), (RX1 - 0.002, glass_at(RX1 - 0.002), RZ1), (RX0, glass_at(RX0), RZ1)])])]
 
 
 # ---------------------------------------------------------------- what stands in it
@@ -131,18 +128,6 @@ def tea_table(w, h, d):
 
 MAKE = {'glasshouse-orange': orange_tub, 'glasshouse-leaf-nw': tub(0.27, 0.42), 'glasshouse-leaf-ne': tub(0.24, 0.38), 'glasshouse-leaf-sw': tub(0.20, 0.32), 'glasshouse-leaf-n': tub(0.16, 0.26),
         'glasshouse-shrub': tub(0.18, 0.30), 'glasshouse-staging': staging, 'glasshouse-table': tea_table, 'glasshouse-armchair': armchair}
-BASKET = 2.98       # the hanging pots' underside
-
-
-def baskets():
-    p = []
-    for x, z in G['baskets']:
-        p += clay(0.14, 0.13, (x, BASKET, z)); rod = roof(z) - 0.035
-        p += [tube([(x + 0.132 * math.cos(a), BASKET + 0.125, z + 0.132 * math.sin(a)), (x, rod - 0.06, z)], 0.0028, 'black-metal', segs=5) for a in (0.3, 2.4, 4.5)]
-        p.append(tube([(x, rod - 0.065, z), (x, rod - 0.02, z - 0.013), (x, rod + 0.013, z), (x, rod - 0.004, z + 0.012)], 0.003, 'black-metal', segs=6, smooth_path=3))
-    return join('glasshouse-baskets', p)
-
-
 # ---------------------------------------------------------------- what grows in it
 
 LEAF = ((.075, .15, .035), (.05, .115, .03), (.10, .19, .045))
@@ -156,36 +141,35 @@ def bend(v, lo, hi, soft=0.12):
 
 
 def within(g, start, x0, x1, z0, z1):
-    """Holds everything grown since `start` in this part of the glasshouse, and under its roof."""
+    """Holds everything grown since `start` in this part of the floor, and below the beams."""
     for v in g.v[start:]:
-        v.x = bend(v.x, x0, x1); v.z = bend(v.z, z0, z1); v.y = bend(v.y, -9, roof(v.z) - 0.07)
+        v.x = bend(v.x, x0, x1); v.z = bend(v.z, z0, z1); v.y = bend(v.y, -9, beam_at(v.x) - 0.12)
 
 
-def crown(g, x, y, z, r, n, size, flat=0.85, wide=0.5):
+def crown(g, x, y, z, r, n, size, flat=0.85, wide=0.5, rgb=LEAF):
     q = g.q
     for _ in range(n):
         a, b = q.uniform(0, 6.283), math.acos(q.uniform(-0.75, 1)); o = Vector((math.sin(b) * math.cos(a), math.cos(b) * flat, math.sin(b) * math.sin(a))); k = r * q.uniform(0.35, 1) ** 0.5 * (1 + 0.20 * noise.noise(o * 2.3 + Vector((x, 0, 0))))
         d = (o + Vector((q.uniform(-.8, .8), q.uniform(-.8, .4), q.uniform(-.8, .8)))).normalized()
-        g.leaf(Vector((x, y, z)) + o * k, d, q.uniform(*size), g.tint([v * (0.62 + 0.45 * k / r) for v in q.choice(LEAF)]), wide, 0.10)
+        g.leaf(Vector((x, y, z)) + o * k, d, q.uniform(*size), g.tint([v * (0.62 + 0.45 * k / r) for v in q.choice(rgb)]), wide, 0.10)
 
 
 def plants():
     """Everything that stands in pots: one mesh of leaves, and the oranges."""
     g = Green(9); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
-    lo, hi, north, south = GX0 + WALL + 0.02, GX1 - 0.10, (GZ0 + WALL + 0.02, 1.70), (3.20, GZ1 - WALL - 0.02)
-    x, _, z = at('orange'); n = len(g.v); crown(g, x, f + 1.74, z, 0.52, 2700, (0.045, 0.080), wide=0.56); within(g, n, lo, hi, *south)
+    lo, hi, north, south = GX0 - 0.10, GX1 - 0.10, (GZ0 - 0.12, 1.70), (3.20, GZ1 + 0.06)
+    x, _, z = at('orange'); n = len(g.v); crown(g, x, f + 1.74, z, 0.52, 2700, (0.045, 0.080), wide=0.56); within(g, n, -7.18, hi, *south)
     fruit = []
     for i in range(45):
         # Even over the crown, low and outward more than on top.
         t = (i + 0.5) / 45; b = math.acos(0.72 - 1.35 * t); a = i * 2.39996 + q.uniform(-.25, .25); k = 0.52 * q.uniform(0.86, 1.0)
-        c = (bend(x + k * math.sin(b) * math.cos(a), lo, hi), f + 1.72 + k * 0.85 * math.cos(b) - 0.02, bend(z + k * math.sin(b) * math.sin(a), *south))
+        c = (bend(x + k * math.sin(b) * math.cos(a), -7.18, hi), f + 1.72 + k * 0.85 * math.cos(b) - 0.02, bend(z + k * math.sin(b) * math.sin(a), *south))
         fruit.append(lathe([(0, -0.0195), (0.011, -0.0165), (0.0185, -0.007), (0.0195, 0.003), (0.015, 0.0135), (0.006, 0.0182), (0, 0.0175)], c, 'fruit', segs=12, rot=(q.uniform(-15, 15), 0, q.uniform(-15, 15))))
-    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.55, 0.32, 0.40, (lo, -8.95, *north)), ('leaf-ne', 8, 2.35, 0.28, 0.36, (-7.2, hi, north[0], 1.52)), ('leaf-sw', 9, 1.75, 0.23, 0.30, (lo, -9.55, *south)), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
+    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.20, 0.32, 0.40, (lo, -9.05, *north)), ('leaf-ne', 8, 2.35, 0.28, 0.36, (-7.2, hi, north[0], 1.52)), ('leaf-sw', 9, 1.65, 0.23, 0.30, (lo, -9.68, 3.45, south[1])), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
         x, _, z = at(k); n = len(g.v); g.paddles(x, f + rim, z, count, tall, wide); within(g, n, *box_)
-    x, _, z = at('shrub'); n = len(g.v); crown(g, x, f + 0.66, z, 0.35, 620, (0.055, 0.10), wide=0.46); within(g, n, -7.05, hi, 3.40, south[1])
+    x, _, z = at('shrub'); n = len(g.v); crown(g, x, f + 0.66, z, 0.35, 620, (0.055, 0.10), wide=0.46); within(g, n, lo, -9.75, north[0], 1.78)
     for i in range(7):
         a = i * 2.4; s = Vector((math.cos(a), 0, math.sin(a))); g.strip([Vector((x, f + 0.27, z)), Vector((x, f + 0.45, z)) + s * 0.05, Vector((x, f + 0.68, z)) + s * 0.2], [0.010, 0.008, 0.004], s.cross(Vector((0, 1, 0))), (.10, .075, .045))
-    # The bench stands turned by nothing: along the wall as it is.
     x, _, z = at('staging'); n = len(g.v)
     for i, (dx, dz, r, h) in enumerate(POTS):
         y = f + 0.80 + h - 0.01
@@ -200,18 +184,75 @@ def plants():
     return [leaves, join('glasshouse-fruit', fruit)]
 
 
-def hanging():
-    """Strands over the rims of the three hanging pots."""
-    g = Green(31); q = g.q; y0 = BASKET + 0.13; low = 2.30
-    for x, z in G['baskets']:
-        for i in range(44):
-            a = i * 2.39996 + q.uniform(-.2, .2); r = 0.145; reach = y0 - low - 0.07; m = reach * (q.uniform(0.25, 1) if i % 3 else q.uniform(0.7, 1)); ph = q.uniform(0, 6)
-            for k in range(int(m / 0.030)):
-                t = k * 0.030; w = r + 0.045 * min(1, t * 5) + 0.012 * math.sin(t * 7 + ph)
-                p = Vector((x + math.cos(a) * w + 0.015 * math.sin(t * 6 + ph), y0 + 0.02 * math.exp(-t * 20) - t, z + math.sin(a) * w))
-                g.leaf(p, Vector((q.uniform(-1, 1), q.uniform(-1, .3), q.uniform(-1, 1))).normalized(), q.uniform(0.030, 0.052) * (1 - 0.35 * t / m), g.tint((.10, .19, .055), 0.25), 0.78, 0.08)
-        crown(g, x, y0 + 0.03, z, 0.17, 130, (0.035, 0.06), flat=0.6, wide=0.7)
-    return g.object('glasshouse-hanging')
+# In winter the tender ones are indoors, and hardy ones have their pots. The page shows whichever is in season (src/world/World.ts).
+FIR, BOX, HOLLY = ((.022, .050, .026), (.030, .066, .030), (.018, .042, .024)), ((.040, .078, .022), (.032, .064, .020), (.054, .096, .028)), ((.016, .046, .018), (.022, .060, .022), (.030, .072, .026))
+
+
+def spruce(g, x, y, z, h, r):
+    """A young one: whorls of boughs, each a spine with twigs to both sides, thick with needles."""
+    q = g.q; rings = 15; g.strip([Vector((x, y, z)), Vector((x, y + h * 0.97, z))], [0.016, 0.004], Vector((1, 0, 0)), (.07, .05, .035)); g.strip([Vector((x, y, z)), Vector((x, y + h * 0.97, z))], [0.016, 0.004], Vector((0, 0, 1)), (.07, .05, .035))
+    for i in range(rings):
+        t = i / (rings - 1); long = r * (1 - t) ** 0.85 + 0.045; n = 10 - int(5 * t)
+        for k in range(n):
+            a = 6.283 * (k + 0.5 * (i % 2)) / n + q.uniform(-.18, .18); o = Vector((math.cos(a), 0, math.sin(a))); side = Vector((-o.z, 0, o.x)); l = long * q.uniform(0.82, 1.08); rise = 0.10 + 0.55 * t; base = Vector((x, y + 0.13 + (h * 0.92 - 0.13) * t + q.uniform(-.02, .02), z)); m = max(3, int(l / 0.045))
+            for j in range(m):
+                u = (j + 0.6) / m; at = base + o * (l * u) + Vector((0, l * (rise * u - 0.30 * u * u), 0)); twig = 0.030 + 0.085 * (1 - u) * min(1, l / 0.25)
+                for s in (-1, 1):
+                    d = (o * 0.75 + side * s * 0.8 + Vector((0, q.uniform(-.25, .2), 0))).normalized()
+                    g.leaf(at, d, twig + 0.036, g.tint([v * (0.62 + 0.62 * u) for v in q.choice(FIR)]), 0.26, 0.10)
+                g.leaf(at, (o + Vector((0, q.uniform(.1, .7), 0)) + side * q.uniform(-.3, .3)).normalized(), 0.05, g.tint([v * (0.7 + 0.6 * u) for v in q.choice(FIR)]), 0.24, 0.10)
+    for k in range(5): a = k * 1.257; g.leaf(Vector((x, y + h * 0.90, z)), Vector((0.25 * math.cos(a), 1, 0.25 * math.sin(a))).normalized(), 0.13, g.tint(FIR[1]), 0.16, 0.1)
+
+
+def ball(g, x, y, z, r, rgb, sides=12, rings=7):
+    """A dark round heart, so that one does not see through what is clipped round it."""
+    n = len(g.v)
+    for i in range(rings + 1):
+        b = math.pi * i / rings
+        for k in range(sides): a = 6.283 * k / sides; g.v.append(Vector((x + r * math.sin(b) * math.cos(a), y + r * math.cos(b), z + r * math.sin(b) * math.sin(a)))); g.c.append(rgb)
+    g.f += [(n + i * sides + k, n + i * sides + (k + 1) % sides, n + (i + 1) * sides + (k + 1) % sides, n + (i + 1) * sides + k) for i in range(rings) for k in range(sides)]
+
+
+def clipped(g, x, y, z, r, n):
+    """Box, cut to a ball."""
+    q = g.q; ball(g, x, y, z, r * 0.90, (.010, .020, .007))
+    for i in range(n):
+        b, a = math.acos(1 - 2 * (i + 0.5) / n), i * 2.39996; o = Vector((math.sin(b) * math.cos(a), math.cos(b), math.sin(b) * math.sin(a))); d = (o * 0.8 + Vector((q.uniform(-1, 1), q.uniform(-.6, 1), q.uniform(-1, 1)))).normalized()
+        g.leaf(Vector((x, y, z)) + o * r * q.uniform(0.86, 0.97), d, q.uniform(0.023, 0.037), g.tint(q.choice(BOX)), 0.62, 0.10)
+
+
+def heather(g, x, y, z, r, tall, n):
+    q = g.q
+    for i in range(n):
+        a, k = i * 2.39996, math.sqrt((i + 0.5) / n); o = Vector((math.cos(a) * k * 0.9 + q.uniform(-.2, .2), 1.25, math.sin(a) * k * 0.9 + q.uniform(-.2, .2))).normalized(); foot = Vector((x + math.cos(a) * r * k * 0.6, y, z + math.sin(a) * r * k * 0.6)); l = tall * q.uniform(0.7, 1.05); side = o.cross(Vector((0.3, 0, 1))).normalized(); c = q.choice(((.34, .10, .24), (.42, .16, .32), (.27, .075, .17)))
+        g.strip([foot, foot + o * l], [0.003, 0.002], side, (.045, .062, .026))
+        for j in range(9):
+            t = 0.18 + 0.82 * j / 8; b = j * 2.4 + a; g.leaf(foot + o * (l * t), (o * 0.6 + Vector((math.cos(b), 0.2, math.sin(b)))).normalized(), 0.017 if t < 0.5 else 0.013, g.tint((.050, .082, .030) if t < 0.5 else c), 0.5, 0.05)
+
+
+def berries(g, x, y, z, r, clusters):
+    q = g.q
+    for i in range(clusters):
+        b, a = math.acos(0.85 - 1.5 * (i + 0.5) / clusters), i * 2.39996; o = Vector((math.sin(b) * math.cos(a), math.cos(b) * 0.95, math.sin(b) * math.sin(a))); at = Vector((x, y, z)) + o * r * q.uniform(0.90, 1.0)
+        for _ in range(q.randint(2, 5)): c = at + Vector((q.uniform(-1, 1), q.uniform(-1, 1), q.uniform(-1, 1))) * 0.013; ball(g, *c, 0.0058, g.tint((.36, .012, .010), 0.2), 5, 3)
+
+
+def winter():
+    """What stands in the same pots from the first frost on."""
+    g = Green(21); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
+    x, _, z = at('orange'); spruce(g, x, f + 0.37, z, 1.62, 0.44)
+    x, _, z = at('leaf-nw'); ball(g, x, f + 0.98, z, 0.25, (.007, .017, .007)); crown(g, x, f + 0.98, z, 0.37, 1500, (0.036, 0.062), flat=1.25, wide=0.52, rgb=HOLLY); berries(g, x, f + 0.98, z, 0.37, 34)
+    for s in (0, 1): g.strip([Vector((x, f + 0.36, z)), Vector((x, f + 0.95, z))], [0.016, 0.012], Vector((s, 0, 1 - s)), (.085, .075, .055))
+    x, _, z = at('leaf-ne'); clipped(g, x, f + 0.62, z, 0.27, 1250)
+    x, _, z = at('leaf-sw'); clipped(g, x, f + 0.52, z, 0.225, 950)
+    x, _, z = at('leaf-n'); heather(g, x, f + 0.23, z, 0.15, 0.27, 130)
+    x, _, z = at('shrub'); clipped(g, x, f + 0.46, z, 0.19, 720)
+    x, _, z = at('staging')
+    for i, (dx, dz, r, h) in enumerate(POTS):
+        y = f + 0.80 + h - 0.01
+        if i % 3 == 1: clipped(g, x + dx, y + r * 0.95, z + dz, r * 1.15, 170)
+        else: heather(g, x + dx, y - 0.005, z + dz, r, 0.15, 46)
+    return g.object('glasshouse-winter')
 
 
 def moss():
@@ -254,14 +295,14 @@ def clear_aisle(obs):
         co = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', co); co = (co.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3(), np.float32).T) + np.array(o.matrix_world.translation, np.float32)
         bad = (-co[:, 1] > z0) & (-co[:, 1] < z1) & (co[:, 2] > y0) & (co[:, 2] < y1) & (co[:, 0] < GX1)
         if bad.any(): raise SystemExit(f'{o.name}: {int(bad.sum())} corners of leaves hang into the way, such as {co[bad][0]}')
-        if (-co[:, 1]).min() < GZ0 or (-co[:, 1]).max() > GZ1: raise SystemExit(f'{o.name} grows through the glass')
 
 
-def build():
+def build(plants_now='summer'):
     # Not just `glasshouse`: that is the name of its door.
     body = join('glasshouse-body', flat([masonry(), frame()]))
-    green = plants() + [hanging()]; clear_aisle(green)
-    leaves = sum(len(p.vertices) - 2 for o in green if o.name != 'glasshouse-fruit' for p in o.data.polygons)
-    if leaves > 60000: raise SystemExit(f'{leaves} triangles of leaves in the glasshouse; 60000 are allowed')
-    print('glasshouse leaves', leaves, 'triangles', flush=True)
-    return {'glasshouse': [body, *place(MAKE, {}, ()), baskets()], 'glass': glazing(), 'garden': green + [moss()]}
+    green = plants(); cold = winter(); clear_aisle(green + [cold])
+    for some in ([green[0]], [cold]):
+        n = sum(len(p.vertices) - 2 for o in some for p in o.data.polygons); print(some[0].name, n, 'triangles', flush=True)
+        if n > 45000: raise SystemExit(f'{n} triangles of leaves in the arbour; 45000 are allowed')
+    for o in green + [cold]: o.hide_render = (o is cold) != (plants_now == 'winter')
+    return {'glasshouse': [body, *place(MAKE, {}, ())], 'glass': glazing(), 'garden': green + [cold, moss()]}

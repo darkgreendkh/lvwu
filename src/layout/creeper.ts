@@ -18,7 +18,7 @@ const { seed, top, roots, hang } = data.creeper as unknown as { seed: number; to
 
 /** Which axis runs along a wall, where its face is, and which way out is. */
 export const WALLS: Record<Side, { axis: 0 | 2; plane: number; out: 1 | -1; from: number; to: number }> = {
-  // No further than the corner of the glasshouse; and on the lake side it stays west of the big windows.
+  // Clear of the arbour's roof; and on the lake side it stays west of the big windows.
   west: { axis: 2, plane: OUTER.x0, out: -1, from: OUTER.z0, to: 0.6 }, south: { axis: 0, plane: OUTER.z1, out: 1, from: OUTER.x0, to: -1.3 }, north: { axis: 0, plane: OUTER.z0, out: -1, from: OUTER.x0, to: OUTER.x1 },
 };
 

@@ -62,9 +62,7 @@ def shut_doors(ids=('entry', 'terrace')):
     for d in HOUSE['doors']:
         if d['id'] not in ids: continue
         (x, y, z), w, h = d['center'], d['width'], d['height']
-        if d.get('glazed'):
-            import doors; out.append(join('leaf', doors.glazed(w - 0.01, h - 0.01, 'glasshouse-frame'), (x, y, z), math.pi / 2 if abs(d['along'][2] if len(d['along']) > 2 else d['along'][1]) > 0.5 else 0))
-        else: out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
+        out.append(box((w, h, 0.046) if abs(d['along'][0]) > 0.5 else (0.046, h, w), (x, y + h / 2, z), 'oak', bevel=0))
         out[-1].name = f"shut-{d['id']}"
     return out
 
@@ -83,16 +81,15 @@ def assemble(what):
         import terrace; out.update(terrace.build())
     if 'glasshouse' in what:
         import glasshouse
-        for k, obs in glasshouse.build().items(): out[k] = out.get(k, []) + obs
-        shut_doors(('glasshouse-west',))
+        for k, obs in glasshouse.build(weather()['plants']).items(): out[k] = out.get(k, []) + obs
     if 'ground' in what: out['ground'] = terrain()
     if 'creeper' in what:
-        import creeper; out['creeper'] = creeper.build(weather()['plants'])
+        import creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants'])
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
     if 'snow' in what:
         import snow
-        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'glasshouse', 'green', 'glass') for o in out.get(k, []) if k != 'green' or not weather()['snow']])]
+        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'glasshouse', 'green', 'glass', 'creeper') for o in out.get(k, []) if (k != 'green' or not weather()['snow']) and (k != 'creeper' or o.name == 'wisteria-wood')])]
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
     for k, obs in out.items():

@@ -1,11 +1,10 @@
 // @ts-expect-error Node's types are not installed; only this test reads files.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GLASSHOUSE, inGlasshouse } from '../src/layout/glasshouse';
+import { GLASSHOUSE, POSTS, glassAt, underGlass } from '../src/layout/glasshouse';
 import { OUTER, SWITCHES, expandHouse, rotate } from '../src/layout/house';
 import { openModel } from '../src/render/unpack';
 import { SCENES, lamplit } from '../src/scenes';
-import { rainStrikes } from '../src/weather/Panes';
 
 const DIR = 'public/assets/house';
 interface Node { name: string; mesh?: number; translation?: number[]; extras?: { build?: number } }
@@ -131,25 +130,20 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     });
   };
 
-  it('get wet on the outer face of every pane of the glasshouse', () => {
-    const middle = [(GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, GLASSHOUSE.mid] as const; let faces = 0;
-    for (const [a, b, c] of triangles('glass', 'glasshouse-glass')) {
-      const [u, v] = [b, c].map((q) => q.map((w, i) => w - a[i])); const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const size = Math.hypot(...n);
-      // The narrow edges of a pane sit in its frame.
-      if (size < 0.02 || Math.abs(n[1]) / size > 0.5) continue;
-      const out = n.map((w) => w / size); const at = [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3);
-      const within = inGlasshouse({ x: at[0] + out[0] * 0.4, y: Math.min(at[1], 2), z: at[2] + out[2] * 0.4 });
-      expect(rainStrikes(out, at, middle), `${at.map((w) => w.toFixed(2))}`).toBe(!within); faces++;
-    }
-    expect(faces).toBeGreaterThan(20);
+  it('lay the glass of the arbour where the layout says, with nothing standing between its posts', () => {
+    const { roof } = GLASSHOUSE; const corners = triangles('glass', 'glasshouse-roof').flat(); expect(corners.length).toBeGreaterThan(0);
+    for (const [x, y, z] of corners) { expect(Math.abs(y - glassAt(x))).toBeLessThan(0.012); expect(x).toBeGreaterThan(roof.x0 - 0.01); expect(x).toBeLessThan(roof.x1 + 0.01); expect(z).toBeGreaterThan(roof.z0 - 0.01); expect(z).toBeLessThan(roof.z1 + 0.01); }
+    expect(readModel('glass').nodes.some((n) => n.name === 'glasshouse-glass')).toBe(false);
+    // From the knee to above the head: posts and what is on them only.
+    for (const [x, y, z] of triangles('glasshouse', 'glasshouse-body').flat()) if (y > 0.4 && y < 2.3) expect(POSTS.some((p) => Math.abs(p.x - x) < 0.5 && Math.abs(p.z - z) < 0.07), `${x} ${y} ${z}`).toBe(true);
   });
 
-  it('leave the upper half of the glass roof clear of snow', () => {
-    const lying = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat().filter(([x, y, z]) => inGlasshouse({ x, y: 1, z }) && y > 2.6 && x < GLASSHOUSE.x1 - 0.1);
-    expect(lying.length).toBeGreaterThan(200);
-    const within = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat().filter(([x, y, z]) => y < 2.6 && x > GLASSHOUSE.x0 + 0.3 && x < GLASSHOUSE.x1 - 0.1 && z > GLASSHOUSE.z0 + 0.3 && z < GLASSHOUSE.z1 - 0.3);
-    expect(within.length, 'under the glass').toBe(0);
-    for (const [x, y, z] of lying) expect(y, `${x} ${z}`).toBeLessThan(3.53);
+  it('cover the whole glass roof with snow, and none of the floor beneath it', () => {
+    const { roof } = GLASSHOUSE; const all = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat(); const lying = all.filter(([x, y, z]) => underGlass({ x, y: 2, z }) && y > 2.9);
+    // Every square of half a metre has some.
+    for (let x = roof.x0 + 0.25; x < roof.x1 - 0.2; x += 0.5) for (let z = roof.z0 + 0.25; z < roof.z1; z += 0.5) expect(lying.some((p) => Math.abs(p[0] - x) < 0.3 && Math.abs(p[2] - z) < 0.3), `${x} ${z}`).toBe(true);
+    for (const [x, y] of lying) { expect(y).toBeLessThan(glassAt(x) + 0.32); expect(y).toBeGreaterThan(glassAt(x) - 0.3); }
+    expect(all.filter(([x, y, z]) => y < 2.6 && x > GLASSHOUSE.x0 + 0.3 && x < GLASSHOUSE.x1 - 0.1 && z > GLASSHOUSE.z0 + 0.3 && z < GLASSHOUSE.z1 - 0.3).length, 'under the glass').toBe(0);
   });
 
   it('light the frame of every window upstairs with the lamps of its own room', () => {
@@ -199,11 +193,13 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     expect(existsSync(`${DIR}/fridge.exr`)).toBe(true);
   });
 
-  it('keep the glasshouse plants under the glass and the baskets above the head', () => {
-    const { nodes, ...g } = readModel('garden'); const of = (name: string): { min: number[]; max: number[] } => { const n = nodes.find((o) => o.name === name); expect(n, name).toBeDefined(); return extents({ nodes, ...g }, n!); };
-    const grown = of('glasshouse-plants');
-    expect(grown.min[0]).toBeGreaterThan(-10.65); expect(grown.max[0]).toBeLessThan(-6); expect(grown.min[2]).toBeGreaterThan(0.25); expect(grown.max[2]).toBeLessThan(4.65); expect(grown.max[1]).toBeLessThan(3.8);
-    expect(of('glasshouse-hanging').min[1]).toBeGreaterThanOrEqual(2.3);
+  it('keep the plants of the arbour under its beams, with hardy ones for the winter', () => {
+    const { nodes, ...g } = readModel('garden'); const { roof } = GLASSHOUSE;
+    for (const name of ['glasshouse-plants', 'glasshouse-winter']) {
+      const n = nodes.find((o) => o.name === name); expect(n, name).toBeDefined(); const grown = extents({ nodes, ...g }, n!);
+      expect(grown.min[0]).toBeGreaterThan(roof.x0); expect(grown.max[0]).toBeLessThan(-6); expect(grown.min[2]).toBeGreaterThan(roof.z0 - 0.06); expect(grown.max[2]).toBeLessThan(roof.z1); expect(grown.max[1]).toBeLessThan(2.95);
+    }
+    expect(nodes.some((o) => /basket|hanging/.test(o.name))).toBe(false);
   });
 
   it('keep snow out of the house', () => {

@@ -53,7 +53,7 @@ def post(glow):
 
 
 def pendant(glow, up):
-    """Work lamp under the glasshouse's ridge: a wide dark green enamel shade, pale inside, on a cord. Its zero is the bulb, `up` the length to the ridge."""
+    """Work lamp under the arbour's glass roof: a wide dark green enamel shade, pale inside, on a cord. Its zero is the bulb, `up` the length to the bar it hangs from."""
     skin = [(0.19, -0.062), (0.19, -0.056), (0.155, -0.020), (0.105, 0.022), (0.062, 0.050), (0.044, 0.072), (0.036, 0.105), (0.030, 0.135)]
     lining = [(r - 0.003, y - 0.001) for r, y in skin[1:6]]
     return [lathe(skin, (0, 0, 0), 'enamel-green', segs=56), lathe([*lining, *[(max(r - 0.004, 0.0), y - 0.003) for r, y in lining[::-1]], lining[0]], (0, 0, 0), 'enamel', segs=56),
@@ -73,6 +73,10 @@ def string(f, glow):
     return p
 
 
+def glass_above(x):
+    r = RAW['glasshouse']['roof']; x0, _, x1, _ = r['rect']; return r['west'] + (r['east'] - r['west']) * (x - x0) / (x1 - x0)
+
+
 def build():
     lamps, plates = [], []
     for g in OUTDOOR:
@@ -82,7 +86,7 @@ def build():
             at = (f['at'][0], foot(f), f['at'][1])
             if t == 'lantern': lamps += [move(o, at, fixtures.turned(f['face'])) for o in lantern(g['id'])]
             elif t == 'post': lamps += [move(o, at) for o in post(g['id'])]
-            elif t == 'pendant': lamps += [move(o, at) for o in pendant(g['id'], RAW['glasshouse']['ridge'] - 0.03 - at[1])]
+            elif t == 'pendant': lamps += [move(o, at) for o in pendant(g['id'], glass_above(at[0]) - 0.105 - at[1])]
             elif t == 'downlight': lamps.append(box((0.046, 0.004, 0.046), at, f"lamp@{g['id']}", bevel=0.001))      # the lens under the box that hangs there already (blender/house.py)
             else: lamps.append(lathe([(0, -0.014), (0.0055, -0.008), (0.007, 0.0), (0.004, 0.012), (0, 0.022)], at, f"lamp@{g['id']}", segs=12))
         for i, s in enumerate(g['switches']):

@@ -139,7 +139,7 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
   });
 
   it('cover the whole glass roof with snow, and none of the floor beneath it', () => {
-    const { roof } = GLASSHOUSE; const all = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat(); const lying = all.filter(([x, y, z]) => underGlass({ x, y: 2, z }) && y > 2.9);
+    const { roof } = GLASSHOUSE; const all = triangles('snow', readModel('snow').nodes.find((n) => n.mesh !== undefined)!.name).flat(); const lying = all.filter(([x, y, z]) => underGlass({ x, y: 2, z }) && y > 2.9 && y < 5); // Not what lies on the rim of the terrace, high above its edge.
     // Every square of half a metre has some.
     for (let x = roof.x0 + 0.25; x < roof.x1 - 0.2; x += 0.5) for (let z = roof.z0 + 0.25; z < roof.z1; z += 0.5) expect(lying.some((p) => Math.abs(p[0] - x) < 0.3 && Math.abs(p[2] - z) < 0.3), `${x} ${z}`).toBe(true);
     for (const [x, y] of lying) { expect(y).toBeLessThan(glassAt(x) + 0.32); expect(y).toBeGreaterThan(glassAt(x) - 0.3); }

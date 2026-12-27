@@ -1,3 +1,4 @@
+import { POSTS } from '../src/layout/glasshouse';
 import { describe, expect, it } from 'vitest';
 import { expandHouse, furnitureSolids, rotate } from '../src/layout/house';
 import { JETTY, groundHeight, jettySeat, shoreDistance, shorePoint } from '../src/layout/grounds';
@@ -59,7 +60,7 @@ describe('house', () => {
   });
 
   it('has doors wide enough to walk through', () => {
-    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'glasshouse', 'glasshouse-west', 'slider', 'study', 'terrace']);
+    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'glasshouse', 'slider', 'study', 'terrace']);
     for (const d of house.doors) expect(d.width, d.id).toBeGreaterThanOrEqual(0.8);
   });
 
@@ -89,9 +90,13 @@ describe('house', () => {
     }
   });
 
-  it('keeps the aisle of the glasshouse free and its chair facing the lake', () => {
+  it('keeps the aisle of the arbour free and its chair facing the lake', () => {
     const aisle: Solid = { id: 'aisle', kind: 'furniture', collide: true, rotY: 0, center: [-8.35, 1.3, 2.45], size: [4.7, 2, 1.3] };
     expect(items.filter((s) => overlaps(s, aisle)).map((s) => s.id)).toEqual([]);
+    // Between the pots one comes in from the lake as well.
+    expect(items.filter((s) => overlaps(s, { ...aisle, center: [-7.65, 1.3, 3.9], size: [1.1, 2, 1.7] })).map((s) => s.id)).toEqual([]);
+    // Nor does a post stand right before the chair.
+    const chair = house.seats.find((s) => s.id === 'glasshouse-armchair')!; for (const { x, z } of POSTS) if (z > 3) { const off = Math.atan2(-(x - chair.position[0]), -(z - chair.position[2])) - chair.yaw; expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off)))).toBeGreaterThan(0.35); }
     // Yaw 180 degrees looks due south, over the lake.
     expect(Math.cos(house.seats.find((s) => s.id === 'glasshouse-armchair')!.yaw - Math.PI)).toBeGreaterThan(Math.cos((32 * Math.PI) / 180));
   });

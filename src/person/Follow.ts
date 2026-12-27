@@ -23,13 +23,10 @@ const pane = (normal: THREE.Vector3, on: THREE.Vector3, holds: (p: THREE.Vector3
     return t < most && (touches(t) || touches(side * start / toward)) ? t : most;
   };
 };
-/** The two slopes of the glasshouse's roof, and its gable to the west above the eaves; the other end stands against the house. */
-const PANES: Pane[] = (() => {
-  const { x0, x1, z0, z1, mid, eave, ridge, wall } = GLASSHOUSE; const rise = ridge - eave; const run = z1 - mid; const top = new THREE.Vector3(x0, ridge, mid); const beside = (p: THREE.Vector3): boolean => p.x > x0 - BERTH && p.x < x1 + BERTH;
-  return [
-    pane(new THREE.Vector3(0, run, -rise), top, (p) => beside(p) && p.z > z0 - BERTH && p.z < mid + BERTH), pane(new THREE.Vector3(0, run, rise), top, (p) => beside(p) && p.z > mid - BERTH && p.z < z1 + BERTH),
-    pane(new THREE.Vector3(1, 0, 0), new THREE.Vector3(x0 + wall / 2, 0, 0), (p) => p.y > eave - BERTH && p.y < glassAt(p.z) + BERTH),
-  ];
+/** The arbour's roof, from the underside of its beams: what grows on it hangs lower, and may brush past. */
+const ROOF: Pane = (() => {
+  const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const slope = (glassAt(x1) - glassAt(x0)) / (x1 - x0);
+  return pane(new THREE.Vector3(-slope, 1, 0), new THREE.Vector3(x0, glassAt(x0) - 0.2, z0), (p) => p.x > x0 - BERTH && p.x < x1 + BERTH && p.z > z0 - BERTH && p.z < z1 + BERTH);
 })();
 
 /** The eye that sees the walker from behind, over the right shoulder. It stays on this side of walls and comes closer where there is no room. */
@@ -54,9 +51,8 @@ export class Follow {
     const { from } = this; const flat = Math.cos(pitch) * BACK; way.set(Math.cos(yaw) * side + Math.sin(yaw) * flat, ABOVE - Math.sin(pitch) * BACK, -Math.sin(yaw) * side + Math.cos(yaw) * flat); const long = way.length();
     let most = this.physics.castBall(from, way, BERTH, long) / long; const low = WATER_Y + DRY; const y = from.y + way.y * most;
     if (y < low && shoreDistance(from.x + way.x * most, from.z + way.z * most) < 0.4) most = clamp((from.y - low) / -way.y, 0, most);
-    // The glass roof and the gable under it are nothing solid.
-    for (const pane of PANES) most = pane(from, way, most);
-    return most;
+    // The arbour's roof is nothing solid.
+    return ROOF(from, way, most);
   }
 
   update(dt: number, eyes: THREE.Vector3, yaw: number, pitch: number): void {

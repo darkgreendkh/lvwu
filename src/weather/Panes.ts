@@ -187,10 +187,10 @@ export class Panes {
     });
   }
 
-  /** Lays the wet skin over every pane found under `root`; it moves with it. `middle`: of the building the panes belong to. */
-  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean, framed = 0, middle: readonly [number, number] = [0, 0]): void {
+  /** Lays the wet skin over every pane found under `root`; it moves with it. */
+  cover(root: THREE.Object3D, isGlass: (m: THREE.Mesh) => boolean, framed = 0): void {
     // Without its uniforms while it is copied: they are to stay the same objects, not copies.
-    const own = (m: THREE.ShaderMaterial): THREE.ShaderMaterial => { const { uniforms } = m; m.uniforms = {}; const c = m.clone(); m.uniforms = uniforms; c.uniforms = { ...uniforms, middle: { value: new THREE.Vector2(...middle) } }; return c; };
+    const own = (m: THREE.ShaderMaterial): THREE.ShaderMaterial => { const { uniforms } = m; m.uniforms = {}; const c = m.clone(); m.uniforms = uniforms; c.uniforms = { ...uniforms, middle: { value: new THREE.Vector2() } }; return c; };
     const coat = { rain: own(this.material), snow: own(this.frost) };
     const panes: THREE.Mesh[] = [];
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh && isGlass(o as THREE.Mesh)) panes.push(o as THREE.Mesh); });

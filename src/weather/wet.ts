@@ -1,4 +1,4 @@
-import { GLASSHOUSE } from '../layout/glasshouse';
+import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
 import type * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
@@ -35,13 +35,18 @@ const SOAK = [0.58, 0.59, 0.59];
 /** What is left of a colour in the rain. `sealed`, 0..1: how much of the water its paint keeps out. The shader below reckons the same. */
 export const wetShade = (soaked: number, sealed: number): number => 1 - SOAK[0] * soaked * (1 - sealed);
 
-const CENTRE = [(GLASSHOUSE.x0 + GLASSHOUSE.x1) / 2, GLASSHOUSE.mid];
+const ROOF = GLASSHOUSE.roof; const G = (v: number): string => v.toFixed(3);
 const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
 ${SHELTER_GLSL}
 ${RINGS_GLSL}
-/** 1 in the glasshouse, where it never rains. */
-float underGlass(vec3 p) { vec2 off = abs(p.xz - vec2(${CENTRE.map((v) => v.toFixed(3)).join(', ')})); return off.x < ${((GLASSHOUSE.x1 - GLASSHOUSE.x0) / 2).toFixed(3)} && off.y < ${((GLASSHOUSE.z1 - GLASSHOUSE.z0) / 2).toFixed(3)} && p.y < ${GLASSHOUSE.ridge.toFixed(2)} - off.y * ${((GLASSHOUSE.ridge - GLASSHOUSE.eave) / (GLASSHOUSE.z1 - GLASSHOUSE.mid)).toFixed(3)} ? 1.0 : 0.0; }
+/** 1 under the glass of the arbour. */
+float underGlass(vec3 p) { return p.x > ${G(ROOF.x0)} && p.x < ${G(ROOF.x1)} && p.z > ${G(ROOF.z0)} && p.z < ${G(ROOF.z1)} && p.y < ${G(glassAt(0))} + p.x * ${G(glassAt(1) - glassAt(0))} ? 1.0 : 0.0; }
+/** Its sides are open: how much is blown in there, less and less from the edge of its floor. */
+float blownIn(vec3 p) {
+  float deep = min(p.x - ${G(GLASSHOUSE.x0)}, min(p.z - ${G(GLASSHOUSE.z0)}, ${G(GLASSHOUSE.z1)} - p.z));
+  return underGlass(p) * (1.0 - smoothstep(-0.05, 0.75, deep + 0.7 * (texture2D(patches, p.xz / 1.7).b - 0.5)));
+}
 /** How soaked a spot is and whether water stands on it; set by soakAt, read by the lines below. */
 float soaked = 0.0; float puddle = 0.0;`;
 
@@ -66,7 +71,8 @@ export function wetSurface(fragment: string, at: string, pools = true, sealed = 
         float under = openSky(${at} + vec3(0.0, 0.02, 0.0));
         float splashed = 1.0 - smoothstep(0.35, 1.3, ${at}.y);
         float eaves = level < 0.5 ? mix(0.4, 1.0, openSky(${at} + vec3(facing.x, 0.0, facing.z) * 0.35)) : 1.0;
-        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward) * eaves * (1.0 - underGlass(${at} + facing * 0.1)), under, level);
+        float blown = blownIn(${at} + facing * 0.02);
+        soaked = wet * mix(mix(0.35, 0.85, splashed) * smoothstep(-0.2, 0.1, upward) * eaves * max(1.0 - underGlass(${at} + facing * 0.1), blown), max(under, 0.85 * blown), level);
         float dip = texture2D(patches, ${at}.xz / 3.1).b * 0.65 + texture2D(patches, ${at}.zx / 0.83).b * 0.35;
         puddle = ${pools ? '1.0' : '0.0'} * wet * level * under * smoothstep(0.52, 0.64, dip);
         float porous = 1.0 - metalnessFactor;

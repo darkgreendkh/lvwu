@@ -4,7 +4,7 @@ export type LevelId = 'f1' | 'f2' | 'f3';
 /** An upright box, turned `rotY` radians about Y. */
 export interface Solid {
   id: string;
-  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'handrail' | 'furniture' | 'deck' | 'glasshouse' | 'glasshouse-glass';
+  kind: 'wall' | 'wall-exterior' | 'slab' | 'glass' | 'frame' | 'rail' | 'stone' | 'roof' | 'tread' | 'landing' | 'handrail' | 'furniture' | 'deck' | 'glasshouse';
   center: Vec3;
   size: Vec3;
   rotY: number;
@@ -33,8 +33,6 @@ export interface DoorSpec {
   hinge: 'start' | 'end';
   /** Horizontal direction the leaf swings toward. */
   swing: [number, number];
-  /** Mostly glass; so are all sliding and double doors. */
-  glazed?: boolean;
 }
 
 export interface PlacedItem {

@@ -8,11 +8,20 @@ const CELL = 0.1;
 /** How wide a berth the middle of the cat gives to things. */
 export const BERTH = 0.17;
 const FLOOR = 0.302;
-/** All it knows: the hall, the glasshouse, the deck, the grass down to the shore and the first part of the jetty. */
-const LAND = { x0: -11, x1: 10, z0: INNER.z0, z1: 18.6 };
+/** All it knows: the hall, the arbour, the deck, the grass down to the shore and the first part of the jetty. */
+const LAND = { x0: -13, x1: 10, z0: INNER.z0, z1: 18.6 };
 const [DECK, STEP] = ['deck', 'deck-step'].map((id) => { const { min, max } = GROUNDS.platforms.find((p) => p.id === id)!; return { x0: min[0], x1: max[0], z0: min[2], z1: max[2], y: max[1] }; });
-/** The stone step from the west side of the deck down to the grass. */
-const WEST = ((s) => ({ x0: s.rect[0], z0: s.rect[1], x1: s.rect[2], z1: s.rect[3], y: s.top }))(STEPS[1]);
+/** What lies above the ground on the west side, the lower before the higher: steps, reaching a little way under what they lead up to, the floor of the arbour, the deck. */
+const LAID = (() => {
+  const under: Record<string, [number, number, number, number]> = { 'glasshouse-step-west': [0, 0, 0.1, 0], 'glasshouse-step-lake': [0, -0.1, 0.1, 0], 'glasshouse-corner': [-0.1, -0.1, 0.1, 0], 'deck-step-west': [0, 0, 0.1, 0] };
+  const steps = STEPS.map(({ id, rect, top }) => ({ x0: rect[0] + under[id][0], z0: rect[1] + under[id][1], x1: rect[2] + under[id][2], z1: rect[3] + under[id][3], y: top }));
+  return [...steps, { x0: GLASS.x0, z0: GLASS.z0, x1: GLASS.x1 + 0.1, z1: GLASS.z1, y: GLASS.floor }, DECK].sort((a, b) => a.y - b.y);
+})();
+type Slab = (typeof LAID)[number];
+const inside = (b: Slab, x: number, z: number): number => Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z);
+/** Where these are what counts: west of the deck's first planks, up to its corner. */
+const westward = (x: number, z: number): boolean => x < DECK.x0 + 0.3 && z < DECK.z1 - 0.5 && (x < OUTER.x0 || z > OUTER.z1);
+const levelAt = (x: number, z: number): number => x > OUTER.x0 && z < OUTER.z1 ? FLOOR : LAID.reduce((y, b) => (inside(b, x, z) > 0 ? b.y : y), groundHeight(x, z));
 /** The two doors it goes through: the middle of the wall each is in, and how far to either side one can pass when it is open. */
 export const DOORS = { slider: { x: 0, z: 3.875, half: 1.1 }, glasshouse: { x: (INNER.x0 + OUTER.x0) / 2, z: GLASS.mid, half: 0.8 } };
 export type DoorId = keyof typeof DOORS;
@@ -22,10 +31,16 @@ export function zoneOf(x: number, z: number): Zone {
   if (x < DOORS.glasshouse.x && x > GLASS.x0 && z > GLASS.z0 && z < GLASS.z1) return 'glasshouse';
   return z > DOORS.slider.z || x < DOORS.glasshouse.x ? 'garden' : 'hall';
 }
-/** Whether a place lies out of doors. */
+/** Whether a place lies under the open sky. */
 export const isOut = (x: number, z: number): boolean => zoneOf(x, z) === 'garden';
-/** Whether the way from one zone to another leads through a door. */
-export const leadsThrough = (door: DoorId, a: Zone, b: Zone): boolean => { const far = door === 'slider' ? 'garden' : 'glasshouse'; return (a === far) !== (b === far); };
+/** Which door a way leads through, corner by corner; the first, if there are several. */
+export function doorOn(way: readonly Spot[]): DoorId | null {
+  for (let i = 1; i < way.length; i++) for (const id of DOOR_IDS) {
+    const d = DOORS[id]; const k = id === 'slider' ? 1 : 0; const [p, q] = [way[i - 1], way[i]]; const [a, b] = [p[k] - (k ? d.z : d.x), q[k] - (k ? d.z : d.x)];
+    if (a * b < 0 && Math.abs(p[1 - k] + (q[1 - k] - p[1 - k]) * a / (a - b) - (k ? d.x : d.z)) < d.half + 0.1) return id;
+  }
+  return null;
+}
 /** How far a place lies from the wall a door is in, and how far to the side of its middle. */
 export const offDoor = (door: DoorId, x: number, z: number): [across: number, aside: number] => { const d = DOORS[door]; return door === 'slider' ? [Math.abs(z - d.z), Math.abs(x - d.x)] : [Math.abs(x - d.x), Math.abs(z - d.z)]; };
 /** How near the shore it goes. */
@@ -37,12 +52,9 @@ const soft = (a: number, b: number, v: number): number => { const t = Math.min(1
 
 /** How high the ground lies under a paw: floor, boards, their step, or grass. */
 export function footing(x: number, z: number): number {
-  if (zoneOf(x, z) === 'glasshouse') return GLASS.floor + (FLOOR - GLASS.floor) * soft(OUTER.x0, DOORS.glasshouse.x, x);
+  if (x < OUTER.x0 + 0.13 && x > OUTER.x0 && z < OUTER.z1) return GLASS.floor + (FLOOR - GLASS.floor) * soft(OUTER.x0, DOORS.glasshouse.x, x);
+  if (westward(x, z)) return LAID.reduce((y, b) => y + (b.y - y) * soft(-0.03, 0.03, inside(b, x, z)), groundHeight(x, z));
   if (z < DECK.z0) return FLOOR + (DECK.y - FLOOR) * soft(DOORS.slider.z, DECK.z0, z);
-  if (between(z, WEST.z0, WEST.z1) && between(x, WEST.x0 - 0.03, DECK.x0 + 0.03)) {
-    if (x > WEST.x0 + 0.03) return WEST.y + (DECK.y - WEST.y) * soft(DECK.x0 - 0.03, DECK.x0 + 0.03, x);
-    return groundHeight(x, z) + (WEST.y - groundHeight(x, z)) * soft(WEST.x0 - 0.03, WEST.x0 + 0.03, x);
-  }
   if (between(x, JETTY.x0, JETTY.x1) && z > JETTY.z0 - 0.03) return z > JETTY.z0 + 0.03 ? JETTY.y : groundHeight(x, z) + (JETTY.y - groundHeight(x, z)) * soft(JETTY.z0 - 0.03, JETTY.z0 + 0.03, z);
   if (between(x, DECK.x0, DECK.x1) && z < DECK.z1 - 0.03) return DECK.y;
   if (between(x, STEP.x0, STEP.x1) && z < STEP.z1 + 0.03) {
@@ -53,14 +65,16 @@ export function footing(x: number, z: number): number {
 }
 
 /** Whether that is boards or a step, not grass. */
-export const onBoards = (x: number, z: number): boolean => [DECK, STEP, JETTY, WEST].some((b) => between(x, b.x0, b.x1) && z >= b.z0 && z <= b.z1);
+export const onBoards = (x: number, z: number): boolean => [DECK, STEP, JETTY, ...LAID].some((b) => between(x, b.x0, b.x1) && z >= b.z0 && z <= b.z1);
 
 /** Where the cat may walk, as squares, and ways across them. */
 export class CatWalk {
   private readonly wide = Math.round((LAND.x1 - LAND.x0) / CELL); private readonly deep = Math.round((LAND.z1 - LAND.z0) / CELL);
-  /** 0 free, 1 not, 2 only while the sliding door is open, 3 only while the glasshouse door is. */
+  /** 0 free, 1 not, 2 only while the sliding door is open, 3 only while the double door is. */
   private readonly shut = new Uint8Array(this.wide * this.deep);
   private readonly blocks: { x: number; z: number; w: number; d: number; c: number; s: number }[] = [];
+  /** Where the sky is open overhead. */
+  private readonly garden = new Uint8Array(this.wide * this.deep);
   /** Which doors stand open. */
   readonly open: Record<DoorId, boolean> = { slider: true, glasshouse: true };
 
@@ -74,11 +88,11 @@ export class CatWalk {
     for (const [x0, z0, x1, z1] of CLUTTER) box((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2);
     const { slider, glasshouse } = DOORS; for (const s of [-1, 1]) { box(s * (slider.half + 0.12), slider.z, 0.12, 0.13); /* A leaf folded back. */ box(OUTER.x0 - glasshouse.half / 2, glasshouse.z + s * glasshouse.half, glasshouse.half / 2, 0.03); }
     for (const f of OUTDOOR_LIGHTS.flatMap((g) => g.fixtures) as unknown as { type: string; at: Spot }[]) if (f.type === 'post') box(f.at[0], f.at[1], 0.06);
-    for (const p of undergrowth()) if (p.kind.startsWith('rock') && between(p.x, LAND.x0, LAND.x1) && between(p.z, DECK.z1, LAND.z1)) box(p.x, p.z, p.scale * ROCK_RADIUS);
+    for (const p of undergrowth()) if (p.kind.startsWith('rock') && between(p.x, LAND.x0, LAND.x1) && p.z < LAND.z1 && (p.z > DECK.z1 || p.x < GLASS.x0)) box(p.x, p.z, p.scale * ROCK_RADIUS);
 
     // How far down the grass goes: the shore runs across, so one look for each row will do.
     const shore = Array.from({ length: wide }, (_, i) => { let [a, b] = [10, LAND.z1]; const [x] = this.middle(i, 0); for (let k = 0; k < 7; k++) { const z = (a + b) / 2; if (shoreDistance(x, z) > DRY) a = z; else b = z; } return a; });
-    for (let j = 0; j < deep; j++) for (let i = 0; i < wide; i++) { const [x, z] = this.middle(i, j); shut[j * wide + i] = this.lies(x, z, shore[i]); }
+    for (let j = 0; j < deep; j++) for (let i = 0; i < wide; i++) { const [x, z] = this.middle(i, j); shut[j * wide + i] = this.lies(x, z, shore[i]); this.garden[j * wide + i] = isOut(x, z) ? 1 : 0; }
     for (const b of blocks) {
       const r = Math.hypot(b.w, b.d) + BERTH + CELL; const [i0, i1] = [b.x - r, b.x + r].map((x) => Math.floor((x - LAND.x0) / CELL)); const [j0, j1] = [b.z - r, b.z + r].map((z) => Math.floor((z - LAND.z0) / CELL));
       for (let j = Math.max(0, j0); j <= Math.min(deep - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(wide - 1, i1); i++) if (away(b, ...this.middle(i, j)) < BERTH) shut[j * wide + i] = 1;
@@ -88,9 +102,14 @@ export class CatWalk {
   /** Whether there is ground to walk on, things on it left aside. Off the deck only by its steps, onto the jetty only from the path. */
   private lies(x: number, z: number, shore: number): 0 | 1 | 2 | 3 {
     const well = BERTH + 0.03;
-    if (x < INNER.x0 + 0.01 && x > GLASS.x0 && z > GLASS.z0 && z < GLASS.z1) { const way = Math.abs(z - DOORS.glasshouse.z) < DOORS.glasshouse.half; return x > OUTER.x0 ? (way ? 3 : 1) : x > GLASS.x0 + GLASS.wall + BERTH ? 0 : 1; }
+    if (between(x, OUTER.x0, INNER.x0 + 0.01) && z < OUTER.z1) return Math.abs(z - DOORS.glasshouse.z) < DOORS.glasshouse.half ? 3 : 1;
+    // Up and down by the steps, wherever these are; not over an edge higher than that.
+    if (westward(x, z)) {
+      const y = levelAt(x, z); if (z < GLASS.z0 + (x < GLASS.x0 ? 0.5 : well)) return 1;
+      for (let k = 0; k < 8; k++) if (Math.abs(levelAt(x + well * Math.cos(k * Math.PI / 4), z + well * Math.sin(k * Math.PI / 4)) - y) > 0.2) return 1;
+      return 0;
+    }
     if (z < DECK.z0) return between(x, INNER.x0 + (Math.abs(z - DOORS.glasshouse.z) < DOORS.glasshouse.half ? 0 : BERTH), INNER.x1 - BERTH) && between(z, INNER.z0 + BERTH, INNER.z1) ? 0 : z > INNER.z1 && Math.abs(x) < DOORS.slider.half ? 2 : 1;
-    if (between(x, WEST.x0 - well, DECK.x0 + well) && between(z, WEST.z0 - well, WEST.z1 + well)) return between(z, WEST.z0 + well, WEST.z1 - well) || (x > DECK.x0 + well) ? 0 : 1;
     if (between(x, DECK.x0 - well, DECK.x1 + well) && z < DECK.z1) return between(x, DECK.x0 + well, DECK.x1 - well) && (z < DECK.z1 - well || between(x, STEP.x0 + well, STEP.x1 - well)) ? 0 : 1;
     if (between(x, STEP.x0 - well, STEP.x1 + well) && z < STEP.z1) return between(x, STEP.x0 + well, STEP.x1 - well) ? 0 : 1;
     if (z < DECK.z1 + well && between(x, DECK.x0 - well, DECK.x1 + well)) return 1;
@@ -118,9 +137,9 @@ export class CatWalk {
     return best;
   }
 
-  /** The way from `a` to `b`, corner by corner; null if there is none. */
-  way(a: Spot, b: Spot): Spot[] | null {
-    if (DOOR_IDS.some((d) => !this.open[d] && leadsThrough(d, zoneOf(...a), zoneOf(...b)))) return null;
+  /** The way from `a` to `b`, corner by corner; null if there is none. `dry`: it must not leave the shelter of a roof. */
+  way(a: Spot, b: Spot, dry = false): Spot[] | null {
+    if ((zoneOf(...a) === 'hall') !== (zoneOf(...b) === 'hall') && !this.open.glasshouse && (dry || !this.open.slider)) return null;
     const from = this.nearest(a); const to = this.nearest(b); const start = this.cell(from); const end = this.cell(to); const { wide, deep } = this;
     const cost = new Float64Array(wide * deep).fill(Infinity); const back = new Int32Array(wide * deep).fill(-1); const heap: [number, number][] = [[0, start]]; cost[start] = 0;
     const guess = (k: number): number => Math.hypot(k % wide - end % wide, Math.floor(k / wide) - Math.floor(end / wide));
@@ -131,7 +150,7 @@ export class CatWalk {
       const i = k % wide; const j = Math.floor(k / wide);
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         const x = i + di; const y = j + dj; if (!di && !dj || x < 0 || y < 0 || x >= wide || y >= deep) continue;
-        const q = y * wide + x; if (!this.passes(q) || !this.passes(j * wide + x) || !this.passes(y * wide + i)) continue;
+        const q = y * wide + x; if (dry && this.garden[q] || !this.passes(q) || !this.passes(j * wide + x) || !this.passes(y * wide + i)) continue;
         const c = cost[k] + Math.hypot(di, dj); if (c < cost[q] - 1e-6) { cost[q] = c; back[q] = k; push([c + guess(q), q]); }
       }
     }

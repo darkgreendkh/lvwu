@@ -29,13 +29,13 @@ const THICK = 0.066; const CURLED = new THREE.CatmullRomCurve3([[0.10, 0.137, -0
 
 /** The coat as painted by blender/cat.py. */
 export interface Coats { asleep: THREE.Texture; awake: THREE.Texture }
-export interface CatSpot { at: [number, number, number]; turn: number; awake: boolean; room: RoomId; /** 0..1: how gladly it goes out. */ outing: number; /** Whether it keeps to the hearth. */ cosy: boolean }
+export interface CatSpot { at: [number, number, number]; turn: number; awake: boolean; room: RoomId; /** 0..1: how gladly it goes out. */ outing: number; /** Whether it sits in the arbour: not while it snows. */ porch: boolean; /** Whether it keeps to the hearth. */ cosy: boolean }
 
 /** At night it sleeps, by the fire when that burns, else on the bench at the foot of the bed. By day it is up and about, in the hall and out of doors. */
 export function catSpot(o: { fire: boolean; night: boolean; fall: boolean; snow: boolean }): CatSpot {
-  const cosy = o.fire || o.fall; const outing = o.night || o.fall ? 0 : o.snow ? 0.5 : 1;
-  if (o.night) return cosy ? { at: [-4.62, 0.325, 0.98], turn: -0.68, awake: false, room: 'hall', cosy, outing } : { at: [-3.62, 3.76, -2.3], turn: -1.7, awake: false, room: 'bed', cosy, outing };
-  return { at: [-1.55, 0.302, 3.0], turn: Math.PI - 0.25, awake: true, room: 'hall', cosy, outing };
+  const cosy = o.fire || o.fall; const outing = o.night || o.fall ? 0 : o.snow ? 0.5 : 1; const porch = !(o.fall && o.snow);
+  if (o.night) return cosy ? { at: [-4.62, 0.325, 0.98], turn: -0.68, awake: false, room: 'hall', cosy, outing, porch } : { at: [-3.62, 3.76, -2.3], turn: -1.7, awake: false, room: 'bed', cosy, outing, porch };
+  return { at: [-1.55, 0.302, 3.0], turn: Math.PI - 0.25, awake: true, room: 'hall', cosy, outing, porch };
 }
 
 /** The house cat, a ginger tabby. At night it sleeps; by day it goes where it likes. Stroked, it purrs. */
@@ -198,7 +198,7 @@ export class Cat implements Interactable {
   settle(spot: CatSpot): void {
     this.spot = spot; this.stroked = 0;
     this.poses.asleep.visible = !spot.awake; this.poses.awake.visible = spot.awake;
-    if (spot.awake) { this.mind.settle(spot.cosy, spot.outing); this.hold(); } else { this.group.position.set(...spot.at); this.group.rotation.set(0, spot.turn, 0); }
+    if (spot.awake) { this.mind.settle(spot.cosy, spot.outing, spot.porch); this.hold(); } else { this.group.position.set(...spot.at); this.group.rotation.set(0, spot.turn, 0); }
   }
 
   prompt(): string { return '摸摸猫'; }
@@ -243,10 +243,10 @@ export class Cat implements Interactable {
     this.bones.forEach((b, i) => { b.matrix.copy(body.bones[i]); b.matrixWorldNeedsUpdate = true; }); this.face.matrix.copy(body.bones[HEAD]); this.face.matrixWorldNeedsUpdate = true;
     shade.material.uniforms.low.value = THREE.MathUtils.clamp((0.206 - mind.pose.hipY) / 0.13, 0, 1);
     // Over the snow, which its paws sink into.
-    const snowed = this.snow && z > 4 && mind.out; shade.position.y = snowed ? 0.07 * SINKS + 0.004 : 0.003;
-    // In the glasshouse it stands in daylight, though walls and leaves take some of the sky.
-    const west = DOORS.glasshouse.x - x; const glazed = mind.zone === 'glasshouse' || mind.zone === 'hall' && west > -0.5 && Math.abs(z - DOORS.glasshouse.z) < 1;
-    air.out.value = glazed ? THREE.MathUtils.smoothstep(west, -0.45, 0.75) : THREE.MathUtils.smoothstep(z, 3.45, 4.5); air.open.value = glazed ? 0.5 : 0.42 + 0.44 * THREE.MathUtils.smoothstep(z, 4, 8);
+    const snowed = this.snow && (z > 4 || x < DOORS.glasshouse.x) && mind.out; shade.position.y = snowed ? 0.07 * SINKS + 0.004 : 0.003;
+    // In the arbour it stands in daylight, though leaves take some of the sky.
+    const west = DOORS.glasshouse.x - x; const side = mind.zone !== 'hall' || west > -0.5 && Math.abs(z - DOORS.glasshouse.z) < 1;
+    air.out.value = Math.max(side ? THREE.MathUtils.smoothstep(west, -0.45, 0.75) : 0, THREE.MathUtils.smoothstep(z, 3.45, 4.5)); air.open.value = mind.zone === 'glasshouse' ? 0.62 : 0.42 + 0.44 * THREE.MathUtils.smoothstep(Math.max(z - 4, west - 1), 0, 4);
     if (snowed) this.tread();
   }
 

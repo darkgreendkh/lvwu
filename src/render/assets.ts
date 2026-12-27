@@ -18,14 +18,14 @@ export type Group = (typeof GROUPS)[number];
 export const LATER = ['room', 'suite'] as const;
 const isLater = (n: string): n is (typeof LATER)[number] => (LATER as readonly string[]).includes(n);
 export type ModelName = Group | (typeof PLAIN)[number];
-/** Light on the outside doors, indoors and out, matched by eye to the baked walls beside them. The glasshouse is as good as outdoors. */
+/** Light on the outside doors, indoors and out, matched by eye to the baked walls beside them. */
 const LEAF: Record<string, LeafLight> = {
   entry: { axis: 'z', at: OUTER.z0 + 0.13, out: -1, inner: [0, 0, 0], outer: [0.34, 0.38, 0.44], fire: [0.12, 0.046, 0.013] },
   terrace: { axis: 'z', at: 0.56, out: 1, inner: [0.2, 0.18, 0.15], outer: [0.7, 0.8, 0.95] },
   glasshouse: { axis: 'x', at: OUTER.x0, out: -1, inner: [0.1, 0.1, 0.09], outer: [0.55, 0.6, 0.62] },
 };
 /** Which room's reflections a door shows; null: it hangs out of doors. */
-const DOOR_ROOM: Record<string, RoomId | null> = { 'glasshouse-west': null, bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
+const DOOR_ROOM: Record<string, RoomId | null> = { bedroom: 'bed', bath: 'bath', study: 'study', terrace: 'landing' };
 /** The doors between a room and the landing swing into the room. */
 const DOORWAY: Record<string, Doorway> = Object.fromEntries(expandHouse().doors.filter((d) => ['bedroom', 'bath', 'study'].includes(d.id)).map((d) => {
   const shone = (r: RoomId): Doorway['within'] => ({ levels: LAMPLIGHT[r], share: ON_DOORS[r]!, ease: LAMP_EASE[r] });
@@ -282,7 +282,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     }
     // What stands in the glasshouse is joined up apart from the glasshouse itself: the lake need not mirror it.
     if (n === 'glasshouse') { const things = new THREE.Group(); things.name = 'glasshouse-things'; things.add(...root.children.filter((c) => c.name !== 'glasshouse-body' && !apart.has(c.name))); root.add(things); }
-    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror', 'glasshouse-things', 'glasshouse-glass', 'glasshouse-roof']));
+    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror', 'glasshouse-things', 'glasshouse-roof']));
     return [...cache.values()];
   };
   for (const n of soon) atOnce(wear(n, result.models[n]));
@@ -406,8 +406,8 @@ export class Reflections {
   /** Asks for new pictures of these rooms, to be taken a side at a time so that no single frame has to wait for them. */
   queue(ids: Mirrored[]): void { for (const id of ids) this.waiting.add(id); }
 
-  /** What wears a room's picture all the time. The glasshouse's is only for its panes, which World hands round. */
-  private showing(id: Mirrored): THREE.MeshStandardMaterial[] { return id === 'glasshouse' ? [] : this.assets.reflecting[id]; }
+  /** What wears a room's picture all the time. */
+  private showing(id: Mirrored): THREE.MeshStandardMaterial[] { return this.assets.reflecting[id]; }
 
   /** Rooms whose picture is still to come. */
   get overdue(): Mirrored[] { return [...this.waiting, ...(this.taking ? [this.taking.id] : [])]; }

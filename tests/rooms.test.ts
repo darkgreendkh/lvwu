@@ -9,8 +9,8 @@ const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3
 const spot = (id: string): THREE.Vector3 => at(...VIEWS.find((v) => v.id === id)!.feet);
 
 describe('rooms', () => {
-  it('has whoever is in the glasshouse stand in the light of the open air, with half the sky', () => {
-    expect(airAt(at(-8.35, 1.3, 2.45))).toEqual({ out: 1, open: 0.5 }); expect(airAt(at(-8.35, 1.3, 9)).open).toBeGreaterThan(0.6); expect(airAt(at(-2, 1.3, 0)).out).toBe(0);
+  it('has whoever is in the arbour stand in the light of the open air, with most of the sky', () => {
+    expect(airAt(at(-8.35, 1.3, 2.45))).toEqual({ out: 1, open: 0.62 }); expect(airAt(at(-8.35, 1.3, 9)).open).toBeGreaterThan(0.6); expect(airAt(at(-2, 1.3, 0)).out).toBe(0);
   });
 
   it('know which one a point is in', () => {
@@ -18,7 +18,7 @@ describe('rooms', () => {
     expect(ids).toEqual({ living: 'hall', kitchen: 'hall', bedroom: 'bed', study: 'study', bath: 'bath' });
     expect(roomAt(2, 3.3, 0)).toBe('landing');
     for (const f of expandHouse().furniture) {
-      // The terrace and the deck are outdoors, and the glasshouse is a place of its own.
+      // The terrace and the deck are outdoors, and the arbour is a place of its own.
       if (f.level === 'f3' || f.base[2] > 4 || inGlasshouse({ x: f.base[0], y: f.base[1], z: f.base[2] })) continue;
       const r = ROOMS[roomAt(f.base[0], f.base[1], f.base[2])];
       expect(f.base[0] >= r.min.x && f.base[0] <= r.max.x && f.base[2] >= r.min.z && f.base[2] <= r.max.z, f.id).toBe(true);

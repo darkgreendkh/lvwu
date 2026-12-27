@@ -33,8 +33,8 @@ describe('changes to three\'s shaders', () => {
     expect(THREE.ShaderChunk.colorspace_pars_fragment).toContain('vec4 sRGBTransferEOTF(');
     const wet = wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt');
     expect(wet).toContain('openSky(vAt');
-    // The house's own wall stays dry where the glasshouse stands before it.
-    expect(wet).toContain('* (1.0 - underGlass(vAt + facing * 0.1))');
+    // The house's own wall stays dry under the arbour, whose floor gets wet along its open sides.
+    expect(wet).toContain('max(1.0 - underGlass(vAt + facing * 0.1), blown)'); expect(wet).toContain('max(under, 0.85 * blown)');
     // Roughness and colour must still be open to change there.
     expect(wet.indexOf('soaked = wet')).toBeLessThan(wet.indexOf('#include <lights_physical_fragment>'));
     expect(wet.indexOf('#include <roughnessmap_fragment>')).toBeLessThan(wet.indexOf('soaked = wet'));
@@ -129,13 +129,11 @@ describe('changes to three\'s shaders', () => {
 
   it('wets the outer side of a pane, as seen from the middle of its building', () => {
     expect(rainStrikes([0, 0, 1], [1, 2, 3.9], [0, 0])).toBe(true); expect(rainStrikes([0, 0, -1], [1, 2, 3.9], [0, 0])).toBe(false);
-    // The glasshouse stands west of the house: its south side faces out at z 4.7, its north side at z 0.2.
-    expect(rainStrikes([0, 0, -1], [-8, 2, 0.24], [-8.35, 2.45])).toBe(true); expect(rainStrikes([0, 0, -1], [-8, 2, 0.24], [0, 0])).toBe(false);
     const panes = new Panes(); const pane = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()); const root = new THREE.Group().add(pane);
-    panes.cover(root, () => true, 0, [-8.35, 2.45]); panes.wears = 'rain';
-    const m = panes.meshes[0].material as THREE.ShaderMaterial; expect((m.uniforms.middle.value as THREE.Vector2).toArray()).toEqual([-8.35, 2.45]); expect(m.uniforms.clock).toBe(WEATHER.clock);
+    panes.cover(root, () => true); panes.wears = 'rain';
+    const m = panes.meshes[0].material as THREE.ShaderMaterial; expect((m.uniforms.middle.value as THREE.Vector2).toArray()).toEqual([0, 0]); expect(m.uniforms.clock).toBe(WEATHER.clock);
     expect(m.fragmentShader).toContain('vWorld.xz - middle');
-    panes.wears = 'snow'; expect(((panes.meshes[0].material as THREE.ShaderMaterial).uniforms.middle.value as THREE.Vector2).x).toBe(-8.35);
+    panes.wears = 'snow'; expect(((panes.meshes[0].material as THREE.ShaderMaterial).uniforms.middle.value as THREE.Vector2).x).toBe(0);
   });
 
   it('lets the sky through the cloth overhead', () => {

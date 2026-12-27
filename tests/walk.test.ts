@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GROUNDS, JETTY, LOOP_LINE, WATER_Y, shoreDistance, shorePoint } from '../src/layout/grounds';
-import { STONES } from '../src/layout/glasshouse';
+import { POSTS, STONES } from '../src/layout/glasshouse';
 import { makeWorld, type Point } from './helpers';
 
 const up = (y: number): Point[] => [[6.55, -0.4, y], [6.55, -4, y + 1.588], [5.05, -4, y + 1.588], [5.05, -0.4, y + 3]];
 const down = (y: number): Point[] => [[5.05, -0.4, y], [5.05, -4, y - 1.412], [6.55, -4, y - 1.412], [6.55, -0.4, y - 3]];
 const [F1, F2, F3] = [0.3, 3.3, 6.3];
-/** From the hall through the glasshouse, over the stepping stones and back in by the deck. */
-const LOOP: Point[] = [[-4.9, 2.45, F1], [-6.9, 2.45, F1], [-10.2, 2.45, F1], [-11, 2.45, 0.19], ...STONES.map(([x, z]): Point => [x, z]), [-5, 6.1, F1], [0, 5.5, F1], [0, 2.6, F1]];
+/** From the hall through the arbour, over the stepping stones and back in by the deck. */
+const LOOP: Point[] = [[-4.9, 2.45, F1], [-6.9, 2.45, F1], [-10.2, 2.45, F1], [-11, 2.45, 0.18], ...STONES.map(([x, z]): Point => [x, z]), [-5, 6.1, F1], [0, 5.5, F1], [0, 2.6, F1]];
 
 describe('walking the whole place', () => {
   it('goes from the lake through every room to the terrace and back out of the front door', async () => {
@@ -42,13 +42,21 @@ describe('walking the whole place', () => {
     w.route([...LOOP].reverse(), run, dt);
   });
 
-  it('lets nobody through the glasshouse doors while they are shut, and anybody while they are closing', async () => {
-    const shut = await makeWorld(false);
-    shut.start(-4.9, F1, 2.45); expect(() => shut.route([[-7, 2.45]])).toThrow(/stuck/);
-    shut.start(-9.6, F1, 2.45); expect(() => shut.route([[-12, 2.45]])).toThrow(/stuck/);
-    const w = await makeWorld(true);
-    w.start(-4.6, F1, 2.45); w.doors.find((d) => d.id === 'glasshouse')!.interact(); w.route([[-7.2, 2.45, F1]]);
-    w.start(-9.2, F1, 2.45); w.doors.find((d) => d.id === 'glasshouse-west')!.interact(); w.route([[-11.8, 2.45]]);
+  it.each([['walking', false, 1 / 60], ['running', true, 1 / 60], ['at ten pictures a second', true, 0.1]] as const)('goes into the arbour from the grass, the deck and the west, and out again, %s', async (_how, run, dt) => {
+    const w = await makeWorld(true); const inside: Point = [-7.6, 2.4, F1];
+    for (const from of [[-7.6, 7.2, 0], [-12.6, 2], [-12.4, 3.6], [-4.6, 5]] as Point[]) {
+      w.start(from[0], 0.6, from[1]); const mid: Point[] = from[0] > -5 ? [[-6.2, 5.0], [-7.6, 4.9]] : [];
+      w.route([...mid, inside], run, dt); w.route([...mid].reverse(), run, dt); w.route([from], run, dt);
+    }
+    // The slab by the corner of the house lies level with floor and deck.
+    w.start(-5.75, F1, 5.0); w.route([[-5.75, 4.4, F1], [-5.75, 5.0]], run, dt);
+  });
+
+  it('does not let one walk through its posts, nor through the double door while that is shut', async () => {
+    const w = await makeWorld(false);
+    for (const { x, z } of POSTS.filter((p) => p.x < -7)) { w.start(x + 0.8, F1, z > 2 ? 4.38 : 0.6); const y = z > 2 ? 4.55 : 0.4; w.start(x + 0.7, F1, y); w.face(x - 1, y); for (let i = 0; i < 30; i++) w.tick(1, false); expect(Math.hypot(w.player.position.x - x, w.player.position.z - z), `${x} ${z}`).toBeGreaterThan(0.25); }
+    w.start(-4.9, F1, 2.45); expect(() => w.route([[-7, 2.45]])).toThrow(/stuck/);
+    const open = await makeWorld(true); open.start(-4.6, F1, 2.45); open.doors.find((d) => d.id === 'glasshouse')!.interact(); open.route([[-7.2, 2.45, F1]]);
   });
 
   it('climbs the stairs hugging either side, running, and on slow frames', async () => {

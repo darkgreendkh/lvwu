@@ -1,20 +1,17 @@
 import * as THREE from 'three';
-import { GLASSHOUSE as G, glassAt } from '../layout/glasshouse';
+import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
 import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import { WEATHER } from './state';
 
-/** Rain on the glass roof: a film that gathers into runs and slides down to the eaves, seen from below and, out of the bedroom's window, from above. One draw, only while it rains. */
+/** Rain on the glass roof: a film that gathers into runs and slides down to the west, seen from below and, out of the bedroom's window, from above. One draw, only while it rains. */
 export class GlassRoof {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
   constructor() {
-    const { x0, x1, z0, z1, mid } = G; const over = 0.012; const at: number[] = []; const flow: number[] = [];
-    for (const edge of [z0 + 0.02, z1 - 0.02]) {
-      const long = Math.hypot(edge - mid, G.ridge - G.eave); const [low, high] = [glassAt(edge) + over, G.ridge + 0.03 + over];
-      // Metres along the roof, and down from the ridge.
-      const corners = [[x0, high, mid, 0], [x1, high, mid, 0], [x1, low, edge, long], [x0, low, edge, long]];
-      for (const k of [0, 1, 2, 0, 2, 3]) { const [x, y, z, down] = corners[k]; at.push(x, y, z); flow.push(x + (edge < mid ? 31 : 0), down); }
-    }
+    const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const over = 0.012; const at: number[] = []; const flow: number[] = []; const long = Math.hypot(x1 - x0, glassAt(x1) - glassAt(x0));
+    // Metres along the roof, and down from the house.
+    const corners = [[x1, z0, 0], [x0, z0, long], [x0, z1, long], [x1, z1, 0]];
+    for (const k of [0, 1, 2, 0, 2, 3]) { const [x, z, down] = corners[k]; at.push(x, glassAt(x) + over, z); flow.push(z, down); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 2));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,

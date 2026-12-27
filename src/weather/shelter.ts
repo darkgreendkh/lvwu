@@ -31,10 +31,10 @@ export function withoutNarrow(heights: Float32Array, n: number, r: number): Floa
   return spread(spread(heights, n, r, Math.min), n, r, Math.max);
 }
 
-/** Puts the glass roof of the glasshouse on the map of heights: worked out, since its thin bars and panes would not all come through `withoutNarrow`. */
+/** Puts the glass roof of the arbour on the map of heights: worked out, since its thin bars and panes would not all come through `withoutNarrow`. */
 export function coverGlasshouse(heights: Float32Array, n: number): void {
-  const { x0, x1, z0, z1 } = GLASSHOUSE; const cell = (v: number): number => (v / SQUARE + 0.5) * n; const middle = (i: number): number => ((i + 0.5) / n - 0.5) * SQUARE;
-  for (let j = Math.floor(cell(z0)); j < cell(z1); j++) for (let i = Math.floor(cell(x0)); i < cell(x1); i++) heights[j * n + i] = Math.max(heights[j * n + i], glassAt(Math.min(z1, Math.max(z0, middle(j)))));
+  const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const cell = (v: number): number => (v / SQUARE + 0.5) * n; const middle = (i: number): number => ((i + 0.5) / n - 0.5) * SQUARE;
+  for (let j = Math.floor(cell(z0)); j < cell(z1); j++) for (let i = Math.floor(cell(x0)); i < cell(x1); i++) heights[j * n + i] = Math.max(heights[j * n + i], glassAt(Math.min(x1, Math.max(x0, middle(i)))));
 }
 
 /** Looks straight down on the house once and notes how high the open surface is at every spot. */

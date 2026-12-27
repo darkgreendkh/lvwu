@@ -65,31 +65,13 @@ describe('what one hears', () => {
     expect([dry.rain, dry.rainIndoors, dry.fire, dry.birds]).toEqual([0, 0, 0, 1]);
   });
 
-  it('has steps of stone and rain on glass in the glasshouse', () => {
-    for (const p of [at(-8, 0.3, 2.4), at(-11, 0.19, 2.45), at(-5.7, 0.15, 6.1), onGround(-11.75, 2.55)]) expect(surfaceAt(p).surface, p.toArray().join()).toBe('stone');
+  it('has steps of stone and the open air in the arbour, and rain on the glass overhead', () => {
+    for (const p of [at(-8, 0.3, 2.4), at(-11, 0.18, 2.45), at(-8, 0.15, 5), at(-5.7, 0.15, 6.1), at(-5.75, 0.3, 4.4), onGround(-11.75, 2.55)]) expect(surfaceAt(p).surface, p.toArray().join()).toBe('stone');
     expect(surfaceAt(at(-5.5, 0.3, 2.45)).surface).toBe('wood');
-    const doors = (hall: number, garden = 0) => [{ x: -6, y: 0.3, z: 2.45, open: hall, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: garden }];
-    const wet = { rain: 1, snow: 0, fire: 0 }; const [glass, near, far] = [at(-8, 0.3, 2.4), at(-5, 0.3, 2.45), at(6.5, 0.3, 0)];
-    const loud = [levelsAt(glass, doors(1), wet), levelsAt(near, doors(1), wet), levelsAt(near, doors(0), wet), levelsAt(far, doors(1), wet)].map((l) => l.rainIndoors);
-    for (let i = 1; i < loud.length; i++) expect(loud[i], `${i}: ${loud}`).toBeLessThan(loud[i - 1]);
-    for (const p of [glass, near, far]) expect(levelsAt(p, doors(1, 1)).rainIndoors).toBe(0);
-    expect(levelsAt(glass, doors(1, 1)).outside).toBeLessThan(0.6);
-    expect(levelsAt(glass, doors(1, 0)).outside).toBeCloseTo(0.35);
-    // Through two doors the outdoors come fainter than through one.
-    expect(levelsAt(near, doors(1)).outside).toBeLessThan(levelsAt(near, [{ x: -6, y: 0.3, z: 2.45, open: 1 }]).outside);
-  });
-
-  it('has the open air right up to the corner of the house on the deck, beside the glasshouse', () => {
-    const doors = [{ x: -6, y: 0.3, z: 2.45, open: 0, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: 0 }];
-    for (const [x, z] of [[-5.9, 4.1], [-5, 4.3], [-4.5, 4.6]]) { const l = levelsAt(at(x, 0.3, z), doors, { rain: 1, snow: 0, fire: 0 }); expect(l.outside, `${x}, ${z}`).toBeGreaterThan(0.6); expect(l.rainIndoors, `${x}, ${z}`).toBeLessThan(0.3); }
-  });
-
-  it('goes over from the hall to the glasshouse without a gust of the open air in the doorway', () => {
-    const doors = [{ x: -6, y: 0.3, z: 2.45, open: 1, glass: true as const }, { x: -10.61, y: 0.3, z: 2.45, open: 0 }];
-    for (let x = -10; x < -3; x += 0.1) {
-      const l = levelsAt(at(x, 0.3, 2.45), doors, { rain: 1, snow: 0, fire: 0 });
-      expect(l.outside, `${x}`).toBeLessThan(0.5); expect(l.rainIndoors, `${x}`).toBeGreaterThan(0.7);
-    }
+    const wet = { rain: 1, snow: 0, fire: 0 }; const [glass, lawn, near] = [at(-8, 0.3, 2.4), at(-8, 0, 7), at(-5, 0.3, 2.45)]; const door = (open: number) => [{ x: -5.875, y: 0.3, z: 2.45, open }];
+    expect(levelsAt(glass, door(0)).outside).toBe(1); expect(levelsAt(glass, door(1), wet).rainIndoors).toBeGreaterThan(0.8); expect(levelsAt(lawn, door(1), wet).rainIndoors).toBe(0); expect(levelsAt(glass, door(1)).rainIndoors).toBe(0);
+    // The double door lets the outdoors in as the sliding door does.
+    expect(levelsAt(near, door(1)).outside).toBeGreaterThan(levelsAt(near, door(0)).outside + 0.3); expect(levelsAt(near, door(1)).outside).toBeCloseTo(levelsAt(at(0, 0.3, 3), [{ x: 0, y: 0.3, z: 3.875, open: 1 }]).outside, 1);
   });
 
   it('has fewer birds under snow', () => {

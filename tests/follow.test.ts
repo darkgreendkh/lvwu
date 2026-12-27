@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { GLASSHOUSE, glassAt, inGlasshouse } from '../src/layout/glasshouse';
+import { glassAt, underGlass } from '../src/layout/glasshouse';
 import { WATER_Y, groundHeight } from '../src/layout/grounds';
 import { Follow } from '../src/person/Follow';
 import type { PhysicsWorld } from '../src/physics/PhysicsWorld';
@@ -25,20 +25,21 @@ describe('the view from behind', () => {
     expect(f.share).toBe(1); f.on = false; go(2); expect(f.share).toBe(0); expect(f.at.distanceTo(eyes)).toBeLessThan(1e-6);
   });
 
-  it('stays under the glass with whoever is in the glasshouse, its doors shut', () => {
-    for (const [x, z] of [[-6.6, 1.6], [-9.4, 2.9]]) for (const pitch of [0, 35, -35]) {
+  it('stays under the roof of the arbour with whoever is there, looking out past its posts', () => {
+    for (const [x, z] of [[-7.6, 2.4], [-9.4, 2.9]]) for (const pitch of [0, 35, -35, -60]) {
       const { f, go } = seen(x, 0.3, z, 0, pitch); go(1);
-      for (let i = 0; i < 72; i++) { go(0.1, 1 / 60, Math.PI / 36 / 0.1); const at = `${x}, ${pitch}, ${i * 5}: ${f.at.toArray().map((v) => v.toFixed(2))}`; expect(inGlasshouse(f.at), at).toBe(true); expect(f.at.y, at).toBeLessThan(glassAt(f.at.z) - 0.05); }
+      for (let i = 0; i < 72; i++) { go(0.1, 1 / 60, Math.PI / 36 / 0.1); const at = `${x}, ${pitch}, ${i * 5}: ${f.at.toArray().map((v) => v.toFixed(2))}`; if (underGlass({ ...f.at, y: 1 })) expect(f.at.y, at).toBeLessThan(glassAt(f.at.x) - 0.2); }
     }
   });
 
-  it('never looks through the glass roof or its gable from the hall or the garden either, the doors open', async () => {
+  it('never looks through the glass roof from the hall or the garden either, the doors open', async () => {
     const { physics: open } = await makeWorld(true); const p = V(0, 0, 0);
-    for (const [name, x, y, z] of [['doorway', -5.9, 0.3, 1.95], ['hall', -5.2, 0.3, 2.6], ['garden door', -11.1, 0.19, 2.45], ['garden', -12.2, groundHeight(-12.2, 1.4), 1.4], ['deck corner', -5.4, 0.3, 4.9], ['north of it', -8, groundHeight(-8, -1), -1]] as const) for (const pitch of [0, -30, -45, -65]) {
+    for (const [name, x, y, z] of [['doorway', -5.9, 0.3, 1.95], ['hall', -5.2, 0.3, 2.6], ['west', -11.1, 0.18, 2.45], ['garden', -12.2, groundHeight(-12.2, 1.4), 1.4], ['deck corner', -5.4, 0.3, 4.9], ['north of it', -8, groundHeight(-8, -1), -1]] as const) for (const pitch of [0, -30, -45, -65]) {
       const { f, go } = seen(x, y, z, 0, pitch, open); go(1);
       for (let i = 0; i < 72; i++) {
-        go(0.1, 1 / 60, Math.PI / 36 / 0.1); let was = inGlasshouse(f.from);
-        for (let k = 1; k <= 200; k++) { const now = inGlasshouse(p.lerpVectors(f.from, f.at, k / 200)); if (now !== was) expect(p.y, `${name}, ${pitch}, ${i * 5}: through the glass at ${p.toArray().map((v) => v.toFixed(2))}`).toBeLessThan(GLASSHOUSE.eave); was = now; }
+        go(0.1, 1 / 60, Math.PI / 36 / 0.1); let was = underGlass(f.from);
+        // It may go out by the sides, not by the roof.
+        for (let k = 1; k <= 200; k++) { p.lerpVectors(f.from, f.at, k / 200); const now = underGlass(p); if (now !== was) expect(underGlass({ ...p, y: 1 }) && p.y > glassAt(p.x) - 0.1, `${name}, ${pitch}, ${i * 5}: through the glass at ${p.toArray().map((v) => v.toFixed(2))}`).toBe(false); was = now; }
       }
     }
   });

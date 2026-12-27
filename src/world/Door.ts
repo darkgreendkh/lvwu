@@ -40,7 +40,7 @@ export class Door implements Interactable {
       const pivot = new THREE.Group();
       pivot.position.copy(from);
       pivot.rotation.y = yaw;
-      const leaf = makeLeaf(width - 0.01, spec.height - 0.01, spec.glazed ?? spec.type !== 'door');
+      const leaf = makeLeaf(width - 0.01, spec.height - 0.01, spec.type !== 'door');
       leaf.position.x = offset;
       pivot.add(leaf);
       this.object.add(pivot);

@@ -20,7 +20,6 @@ import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
 import { Sound, type Cue } from './audio/Sound';
 import { levelsAt, surfaceAt } from './audio/soundscape';
-import { inGlasshouse } from './layout/glasshouse';
 import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
 import { RUGS } from './world/footing';
@@ -273,7 +272,7 @@ async function start(): Promise<void> {
   const shadow = new BodyShadow(renderer, world.sun); walker.person.onDress = (meshes) => shadow.wear(meshes);
   const finish = new Finish();
   let first = true;
-  const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace', 'glasshouse', 'glasshouse-west'].includes(d.id));
+  const outside = world.doors.filter((d) => ['slider', 'entry', 'terrace', 'glasshouse'].includes(d.id));
   const frame = (dt: number): void => {
     // Counted over the whole frame: shadows, the lake's mirror picture and the view itself.
     renderer.info.reset();
@@ -301,8 +300,8 @@ async function start(): Promise<void> {
       world.update(dt, player.position, camera, walker.from, eyes);
       physics.step(dt);
       if (!player.sitting && !walker.ready) steps.update(dt, player.position, player.onGround);
-      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness, ...(d.id === 'glasshouse' && { glass: true as const }) })), world.airs), eyes,
-        inGlasshouse(player.position) ? 'glasshouse' : insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
+      sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), eyes,
+        insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
       interaction.update(camera, physics, player.sitting ? [acts.place] : world.interactables, input.consumeInteract(), active && (!player.sitting || drinks) && !reading && !photo.on, walker.outside ? eyes.position : undefined);
     }

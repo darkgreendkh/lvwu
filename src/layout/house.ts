@@ -1,5 +1,5 @@
 import data from '../../layout/house.json';
-import { glasshouseDoor, glasshouseSolids } from './glasshouse';
+import { glasshouseSolids } from './glasshouse';
 import type { DoorSpec, Handrail, House, LevelId, PlacedItem, Ramp, SeatPlace, Solid, Vec3 } from './types';
 
 interface Opening {
@@ -29,7 +29,7 @@ export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; 
 /** Lamps that go on and off together. `channel`: where their light sits in the baked picture of each of `rooms`. */
 export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
 export const LIGHTS = data.lights as unknown as LightGroup[];
-/** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the glasshouse's ridge, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
+/** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the arbour's roof, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
 export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
   | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
   | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
@@ -186,7 +186,6 @@ export function expandHouse(): House {
   for (const w of data.walls as Wall[]) expandWall(w, solids, doors);
   expandStairs(solids, ramps, handrails);
   solids.push(...glasshouseSolids());
-  doors.push(glasshouseDoor());
   for (const b of data.blocks) solids.push(box(b.id, b.kind as Solid['kind'], b.min as Vec3, b.max as Vec3));
   for (const r of data.rails) {
     const y = levels[r.level as LevelId];

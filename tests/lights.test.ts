@@ -78,9 +78,9 @@ describe('lamps out of doors', () => {
     expect(bulbsOf({ type: 'post', at: [1, 2], ground: true }, () => 0.5)[0][1]).toBeGreaterThan(0.9);
   });
 
-  it('has a lamp in the glasshouse, lit on the first night, above every head', () => {
+  it('has a lamp in the arbour, lit on the first night, above every head', () => {
     const lamp = OUTDOOR_LIGHTS.find((g) => g.id === 'glasshouse')!;
-    expect(lamp.name).toBe('花房灯');
+    expect(lamp.name).toBe('花廊灯');
     const [[x, y, z], ...more] = lamp.fixtures.flatMap((f) => bulbsOf(f, () => 0));
     expect(more).toEqual([]); expect(x).toBeCloseTo(-8.35); expect(y).toBeCloseTo(2.6); expect(z).toBeCloseTo(2.45);
     expect(NIGHT_ON).toContain('glasshouse'); expect(GLOW_PARTS).toContain('glasshouse');

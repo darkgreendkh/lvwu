@@ -10,7 +10,7 @@ export const VIEWS: View[] = [
   { id: 'study', name: '书房', feet: [0.3, 3.3, 1.5], yaw: 240, pitch: -8 },
   { id: 'bath', name: '卫生间', feet: [1.0, 3.3, -1.5], yaw: 318, pitch: -14 },
   { id: 'terrace', name: '露台', feet: [4.6, 6.3, 1.6], yaw: 112, pitch: -8 },
-  { id: 'glasshouse', name: '花房', feet: [-6.75, 0.3, 2.3], yaw: 115, pitch: -6 },
+  { id: 'glasshouse', name: '花廊', feet: [-6.35, 0.3, 1.75], yaw: 137, pitch: 3 },
 ];
 
 /** Extra spots used only by `?view=`. */
@@ -52,8 +52,9 @@ export const STILLS: View[] = [
   { id: 'loungers', name: '躺椅', feet: [2.0, 6.3, 3.4], yaw: 58, pitch: -18 },
   { id: 'deck-side', name: '平台西侧', feet: [-1.2, 0.3, 6.6], yaw: 62, pitch: -12 },
   { id: 'pergola', name: '棚架', feet: [-2.0, 6.3, 0.2], yaw: 32, pitch: -4 },
-  { id: 'west', name: '花房外', feet: [-15.5, 0, 10.5], yaw: 318, pitch: 5 },
-  { id: 'garden-door', name: '花房后门', feet: [-10.0, 0.3, 2.45], yaw: 270, pitch: -8 },
-  { id: 'bed-west', name: '卧室看花房', feet: [-4.6, 3.3, 2.4], yaw: 90, pitch: -12 },
+  { id: 'west', name: '花廊外', feet: [-15.5, 0, 10.5], yaw: 318, pitch: 5 },
+  { id: 'arbour', name: '草地看花廊', feet: [-6.6, 0, 10.6], yaw: 11, pitch: 1 },
+  { id: 'arbour-in', name: '花廊里回头', feet: [-10.2, 0.3, 2.4], yaw: 275, pitch: 2 },
+  { id: 'bed-west', name: '卧室看花廊', feet: [-4.6, 3.3, 2.4], yaw: 90, pitch: -12 },
   { id: 'west-window', name: '卧室西窗', feet: [-4.7, 3.3, 2.2], yaw: 95, pitch: -30 },
 ];

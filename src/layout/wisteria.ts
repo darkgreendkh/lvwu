@@ -30,13 +30,13 @@ function grow(): { stems: Stem[]; leaves: Spray[]; racemes: Raceme[] } {
   // Up the posts, round and round.
   const climb = (x: number, z: number, phase: number, r: [number, number], wide: number, turns: number): void => {
     const top = beamAt(x) - 0.02; const points: Vec3[] = [];
-    for (let i = 0; i <= 34; i++) { const t = i / 34; const a = phase + turns * 2 * Math.PI * t + 0.35 * Math.sin(t * 9 + phase); const w = wide * (1.25 - 0.3 * t) + 0.012 * Math.sin(t * 17 + phase); points.push([x + w * Math.cos(a), G.floor - 0.02 + (top - G.floor) * t, z + w * Math.sin(a)]); }
+    for (let i = 0; i <= 34; i++) { const t = i / 34; const a = phase + turns * 2 * Math.PI * t + 0.35 * Math.sin(t * 9 + phase); const w = wide * (1.12 - 0.12 * t) + 0.008 * Math.sin(t * 17 + phase); points.push([x + w * Math.cos(a), G.floor - 0.02 + (top - G.floor) * t, z + w * Math.sin(a)]); }
     smooth(points, r);
   };
   // Each comes up on the inner side of its post, through a hole in the paving (blender/glasshouse.py ROOTS).
-  climb(WEST, LAKE, 5.0, [0.036, 0.022], 0.096, 1.7); climb(WEST, LAKE, 4.1, [0.021, 0.013], 0.100, 2.3);
-  climb(MIDDLE, LAKE, 4.5, [0.032, 0.020], 0.094, 1.6); climb(MIDDLE, LAKE, 5.6, [0.016, 0.010], 0.100, 2.6);
-  climb(WEST, NORTH, 1.1, [0.030, 0.018], 0.094, 1.8);
+  climb(WEST, LAKE, 5.0, [0.046, 0.026], 0.094, 1.7); climb(WEST, LAKE, 4.1, [0.026, 0.015], 0.094, 2.3);
+  climb(MIDDLE, LAKE, 4.5, [0.042, 0.024], 0.092, 1.6); climb(MIDDLE, LAKE, 5.6, [0.020, 0.012], 0.092, 2.6);
+  climb(WEST, NORTH, 1.1, [0.038, 0.022], 0.092, 1.8);
 
   // Along beams and the first rafter, winding about them. `at(s)`: the middle of what carries it; `side`, `rise`: how far it keeps from that.
   const arm = (at: (s: number) => Vec3, long: number, along: 0 | 2, r: [number, number], phase: number, side: number, rise: number): Vec3[] => {
@@ -72,7 +72,7 @@ function grow(): { stems: Stem[]; leaves: Spray[]; racemes: Raceme[] } {
   const tuft = (x: number, y: number, z: number, toward: Vec3, many: number): void => {
     const top = y > glassAt(x) && z < roof.z1 && x > roof.x0; const loose = !(z < roof.z1 && x > roof.x0);
     for (let k = 0; k < many; k++) {
-      const size = between(0.15, 0.25); const a = k * 2.4 + between(-0.6, 0.6); let out: Vec3 = [Math.cos(a) + 0.7 * toward[0], between(-0.75, 0.25) - (loose ? 0.35 : 0), Math.sin(a) + 0.7 * toward[2]]; const from: Vec3 = [x + bell(0.05), y + bell(0.035), z + bell(0.05)];
+      const size = between(0.15, 0.25); const a = k * 2.4 + between(-0.6, 0.6); let out: Vec3 = [Math.cos(a) + 0.7 * toward[0], between(-0.75, 0.25) - (loose ? 0.15 : 0), Math.sin(a) + 0.7 * toward[2]]; const from: Vec3 = [x + bell(0.05), y + bell(0.035), z + bell(0.05)];
       out = unit(out); const tip = from.map((v, i) => v + out[i] * size) as Vec3; const under = tip[2] < roof.z1 + 0.01 && tip[0] > roof.x0 - 0.01;
       // It lies on the glass or stays beneath; it does not go through.
       if (top) { from[1] = Math.max(from[1], glassAt(from[0]) + 0.03); if (under) tip[1] = Math.max(tip[1], glassAt(tip[0]) + 0.02); } else if (!loose) { from[1] = Math.min(from[1], glassAt(from[0]) - 0.05); if (under) tip[1] = Math.min(tip[1], glassAt(tip[0]) - 0.035); } else if (under) continue;
@@ -87,24 +87,29 @@ function grow(): { stems: Stem[]; leaves: Spray[]; racemes: Raceme[] } {
   for (let i = 0; i < 168; i++) {
     const x = along(); const place = next(); const g = glassAt(x);
     if (place < 0.40) tuft(x, g + between(0.04, 0.24) * (1 - 0.3 * next()), between(4.25, roof.z1 - 0.02), [0, 0, 0.6], 5);
-    else if (place < 0.70) tuft(x, g - between(0.08, 0.30), between(4.42, roof.z1 - 0.08), [0, 0, 0.5], 5);
-    else tuft(x, g + between(-0.30, 0.14), roof.z1 + between(0.03, 0.14), [0, 0, 1], 6);
+    else if (place < 0.70) tuft(x, g - between(0.07, 0.24), between(4.42, roof.z1 - 0.08), [0, 0, 0.5], 4);
+    else tuft(x, g + between(-0.12, 0.20), roof.z1 + between(0.03, 0.12), [0, 0, 1], 6);
   }
   for (let i = 0; i < 74; i++) {
     const z = i % 5 ? between(roof.z0 + 0.05, 4.5) : between(roof.z0 + 0.05, 1.2); const place = next(); const g = glassAt(roof.x0);
     if (place < 0.38) { const x = between(roof.x0 + 0.03, roof.x0 + 0.65); tuft(x, glassAt(x) + between(0.04, 0.2), z, [-0.6, 0, 0], 5); }
     else if (place < 0.62) { const x = between(roof.x0 + 0.05, roof.x0 + 0.5); tuft(x, glassAt(x) - between(0.07, 0.24), z, [-0.5, 0, 0], 4); }
-    else tuft(roof.x0 - between(0.03, 0.13), g + between(-0.22, 0.12), z, [-1, 0, 0], 5);
+    else tuft(roof.x0 - between(0.03, 0.11), g + between(-0.10, 0.18), z, [-1, 0, 0], 5);
   }
   for (let i = 0; i < 9; i++) { const x = between(-10.9, -9.2); tuft(x, glassAt(x) + (i % 3 ? between(0.04, 0.16) : -0.12), between(roof.z0 + 0.02, 0.5), [0, 0, -0.5], 4); }
   // A few on the stems themselves, well above the pots.
   for (const [x, z, n] of [[WEST, LAKE, 9], [MIDDLE, LAKE, 8], [WEST, NORTH, 7]]) for (let i = 0; i < n; i++) { const a = between(0, 6.28); tuft(x + 0.12 * Math.cos(a), between(1.75, beamAt(x) - 0.1) > LOWEST + 0.1 ? between(LOWEST + 0.1, beamAt(x) - 0.1) : LOWEST + 0.2, z + 0.12 * Math.sin(a), [Math.cos(a), 0, Math.sin(a)], 3); }
+  // And small ones all the way up, close to the wood.
+  for (const [x, z, n] of [[WEST, LAKE, 40], [MIDDLE, LAKE, 34], [WEST, NORTH, 26]]) for (let i = 0; i < n; i++) {
+    const a = between(0, 6.28); const y = between(1.0, LOWEST); const out = unit([Math.cos(a), between(-0.9, -0.1), Math.sin(a)]); const side = unit([out[2], 0, -out[0]]);
+    leaves.push({ at: [x + 0.1 * Math.cos(a), y, z + 0.1 * Math.sin(a)], out, up: unit([side[1] * out[2] - side[2] * out[1], side[2] * out[0] - side[0] * out[2], side[0] * out[1] - side[1] * out[0]].map((v, _, all) => (all[1] < 0 ? -v : v)) as Vec3), size: between(0.08, 0.15), tone: next(), shade: between(0.78, 1.22), late: next() });
+  }
 
   // Flowers hang under the beams and from the edge; the first hundred or so are spread like all of them.
-  for (let i = 0; i < 300 && racemes.length < 168; i++) {
-    const west = i % 4 === 3; const outer = next() < 0.55; const x = west ? (outer ? roof.x0 - between(0.0, 0.1) : between(roof.x0 + 0.04, roof.x0 + 0.4)) : roof.x0 - 0.05 + 4.55 * next() ** 1.15; const z = west ? between(roof.z0 + 0.1, 4.5) : outer ? roof.z1 + between(-0.06, 0.12) : between(4.42, 4.95);
-    const y = glassAt(x) - between(0.10, 0.22) - (!outer && !west && z < 4.72 ? 0.10 : 0); const length = Math.min(between(0.22, 0.42) * (i % 9 === 0 ? 1.12 : 1), y - LOWEST);
-    if (length < 0.16 || x > G.x1 - 0.3 || racemes.some((r) => Math.hypot(r.at[0] - x, r.at[2] - z) < 0.085)) continue;
+  for (let i = 0; i < 300 && racemes.length < 175; i++) {
+    const west = i % 4 === 3; const outer = next() < 0.68; const x = west ? (outer ? roof.x0 - between(0.04, 0.16) : between(roof.x0 + 0.04, roof.x0 + 0.4)) : roof.x0 - 0.05 + 4.55 * next() ** 1.15; const z = west ? between(roof.z0 + 0.1, 4.5) : outer ? roof.z1 + between(0.04, 0.20) : between(4.42, 4.95);
+    const y = glassAt(x) - between(0.10, 0.24) - (!outer && !west && z < 4.72 ? 0.10 : 0); const length = Math.min(between(0.27, 0.46) * (i % 9 === 0 ? 1.12 : 1), y - LOWEST);
+    if (length < 0.16 || x > G.x1 - 0.3 || racemes.some((r) => Math.hypot(r.at[0] - x, r.at[2] - z) < 0.08)) continue;
     racemes.push({ at: [x, y, z], length, turn: between(0, 6.283), tone: next(), shade: between(0.84, 1.16) });
   }
   // In such an order that the first half, or quarter, of the leaves is every second or fourth of each tuft.
@@ -116,7 +121,7 @@ const GROWN = grow();
 export const wisteria = (): typeof GROWN => GROWN;
 
 /** How many flowers, or pods, hang there; how many petals, or leaves, lie below. */
-export const BLOOM: Record<SceneSpec['plants'], { hang: number; lie: number }> = { spring: { hang: 999, lie: 620 }, summer: { hang: 104, lie: 110 }, autumn: { hang: 24, lie: 90 }, winter: { hang: 0, lie: 0 } };
+export const BLOOM: Record<SceneSpec['plants'], { hang: number; lie: number }> = { spring: { hang: 999, lie: 620 }, summer: { hang: 132, lie: 150 }, autumn: { hang: 24, lie: 90 }, winter: { hang: 0, lie: 0 } };
 /** How many of its leaves are out (Spray.late), and how large they have grown. */
 export const FOLIAGE: Record<SceneSpec['plants'], { share: number; size: number }> = { spring: { share: 0.52, size: 0.68 }, summer: { share: 1.01, size: 1 }, autumn: { share: 0.74, size: 1 }, winter: { share: 0, size: 0 } };
 

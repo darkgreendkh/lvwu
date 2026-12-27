@@ -56,18 +56,18 @@ export function pinnate(fine: boolean): THREE.BufferGeometry {
 }
 
 /** How long the drawn bunch of flowers is, metres. */
-const BUNCH = 0.32;
+const BUNCH = 0.34;
 /** A bunch of flowers, hanging from the origin: open ones above, pale with a yellow eye, buds at the tip, small and dark. */
 export function raceme(fine: boolean): THREE.BufferGeometry {
-  const g = new Blades(); const n = fine ? 66 : 30; const lerp = (a: number[], b: number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t); let seed = 11; const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const g = new Blades(); const n = fine ? 72 : 30; const lerp = (a: number[], b: number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t); let seed = 11; const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   g.strip(V(0, 0.03, 0), V(0, -BUNCH * 0.96, 0), V(1, 0, 0), 0.0035, [0.14, 0.20, 0.07]);
   for (let i = 0; i < n; i++) {
-    const t = 0.05 + 0.95 * (i + 0.5) / n; const a = i * 2.39996 + 0.4 * next(); const wide = 0.058 * (1 - t) ** 0.62 * (0.35 + 0.65 * Math.min(1, t / 0.16)) + 0.005; const open = Math.min(1, Math.max(0, (0.80 - t) / 0.25));
+    const t = 0.05 + 0.95 * (i + 0.5) / n; const a = i * 2.39996 + 0.4 * next(); const wide = 0.064 * (1 - t) ** 0.55 * (0.35 + 0.65 * Math.min(1, t / 0.16)) + 0.005; const open = Math.min(1, Math.max(0, (0.80 - t) / 0.25));
     const out = V(Math.cos(a), -0.30 - 0.25 * next(), Math.sin(a)).normalize(); const p = V(Math.cos(a) * wide * 0.45, -BUNCH * t + 0.012, Math.sin(a) * wide * 0.45); const side = V(-Math.sin(a), 0, Math.cos(a)); const tint = 0.86 + 0.28 * next();
-    const colour = lerp([0.27, 0.165, 0.47], lerp([0.56, 0.45, 0.76], [0.44, 0.32, 0.69], next()), open).map((v) => v * tint); const size = (fine ? 0.027 : 0.041) * (0.45 + 0.55 * open);
+    const colour = lerp([0.24, 0.125, 0.47], lerp([0.50, 0.34, 0.77], [0.38, 0.225, 0.68], next()), open).map((v) => v * tint); const size = (fine ? 0.033 : 0.052) * (0.45 + 0.55 * open);
     // The petal that stands up behind, and the two folded ones before it.
     g.leaf(p, out.clone().add(V(0, 0.45 * open, 0)).normalize(), side, size, size * (0.6 + 0.45 * open), colour, fine, 0.16, 0.55);
-    if (fine && open > 0.3) g.leaf(p.clone().addScaledVector(out, size * 0.35), out.clone().add(V(0, -0.5, 0)).normalize(), side, size * 0.62, size * 0.42, lerp([0.36, 0.22, 0.62], [0.66, 0.60, 0.42], next() < 0.3 ? 0.7 : 0), false, 0.1, 0.5);
+    if (fine && open > 0.3) g.leaf(p.clone().addScaledVector(out, size * 0.35), out.clone().add(V(0, -0.5, 0)).normalize(), side, size * 0.62, size * 0.42, lerp([0.31, 0.16, 0.62], [0.62, 0.54, 0.40], next() < 0.3 ? 0.7 : 0), false, 0.1, 0.5);
   }
   return g.geometry();
 }
@@ -104,13 +104,16 @@ export class Wisteria {
   private readonly sprays = [pinnate(true), pinnate(false)]; private readonly bunches = [raceme(true), raceme(false)]; private readonly pods = pod();
   private plants: Plants = 'summer'; /** How many leaves there are this season. */ private many = 0;
 
+  /** What lies below. */
+  get fallen(): THREE.Object3D { return this.lying; }
+
   constructor(surfaces: Surfaces) {
     const { stems, leaves, racemes } = wisteria();
     const m = surfaces.make('foliage'); m.roughness = 0.75; m.envMapIntensity = 0.7; const before = m.onBeforeCompile; const key = m.customProgramCacheKey();
     m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.vertexShader = s.vertexShader.replace('vProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;', 'vProbeWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'); };
     m.customProgramCacheKey = () => `${key}-wisteria`;
     this.leaves = new THREE.InstancedMesh(this.sprays[0], m, leaves.length); this.flowers = new THREE.InstancedMesh(this.bunches[0], m, racemes.length); this.lying = new THREE.InstancedMesh(fallen(), m, BLOOM.spring.lie);
-    const wood = new THREE.Mesh(tubes(stems), surfaces.make('vine'));
+    const wood = new THREE.Mesh(tubes(stems), surfaces.make('wisteria-bark'));
     for (const o of [this.leaves, this.flowers, wood]) o.castShadow = true;
     for (const o of [this.leaves, this.flowers, this.lying, wood]) { o.receiveShadow = true; this.group.add(o); }
     this.group.name = 'wisteria';

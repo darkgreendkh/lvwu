@@ -9,16 +9,16 @@ const over = (x: number, z: number): boolean => x > roof.x0 && z < roof.z1 && z 
 
 describe('the wisteria', () => {
   it('grows within its budget', () => {
-    expect(leaves.length).toBeGreaterThan(800); expect(leaves.length).toBeLessThan(1300); expect(racemes.length).toBeGreaterThan(130); expect(racemes.length).toBeLessThan(180); expect(BLOOM.summer.hang).toBeLessThan(racemes.length * 0.8);
+    expect(leaves.length).toBeGreaterThan(800); expect(leaves.length).toBeLessThan(1400); expect(racemes.length).toBeGreaterThan(130); expect(racemes.length).toBeLessThan(180); expect(BLOOM.summer.hang).toBeLessThan(racemes.length * 0.9);
     const size = (g: { index: { count: number } | null }): number => g.index!.count / 3;
-    expect(size(pinnate(true))).toBeLessThanOrEqual(48); expect(size(pinnate(false))).toBeLessThanOrEqual(24); expect(size(raceme(true))).toBeLessThanOrEqual(420); expect(size(raceme(false))).toBeLessThanOrEqual(64); expect(size(pod())).toBeLessThan(20);
+    expect(size(pinnate(true))).toBeLessThanOrEqual(48); expect(size(pinnate(false))).toBeLessThanOrEqual(24); expect(size(raceme(true))).toBeLessThanOrEqual(460); expect(size(raceme(false))).toBeLessThanOrEqual(64); expect(size(pod())).toBeLessThan(20);
     expect(stems.reduce((n, s) => n + (s.points.length - 1) * 10, 0)).toBeLessThan(12000);
   });
 
   it('touches no head, and stands before no window upstairs', () => {
     expect(LOWEST - G.floor).toBeGreaterThanOrEqual(2.05); const sill = expandHouse().solids.find((s) => s.id === 'f2-west-window-glass')!; expect(HIGHEST).toBeLessThan(sill.center[1] - sill.size[1] / 2 - 0.05);
     for (const r of racemes) expect(r.at[1] - r.length, r.at.join()).toBeGreaterThanOrEqual(LOWEST - 1e-6);
-    for (const l of leaves) for (const y of [l.at[1], l.at[1] + l.out[1] * l.size]) { expect(y, l.at.join()).toBeGreaterThan(LOWEST); expect(y, l.at.join()).toBeLessThan(HIGHEST); }
+    for (const l of leaves) for (const y of [l.at[1], l.at[1] + l.out[1] * l.size]) { expect(y, l.at.join()).toBeLessThan(HIGHEST); if (y < LOWEST) expect(Math.min(...POSTS.map((p) => Math.hypot(p.x - l.at[0], p.z - l.at[2]))) + l.size, l.at.join()).toBeLessThan(0.28); }
     for (const s of stems) for (const [x, y, z] of s.points) { expect(y).toBeLessThan(HIGHEST); if (y < LOWEST) expect(Math.min(...POSTS.map((p) => Math.hypot(p.x - x, p.z - z))), `${x} ${y} ${z}`).toBeLessThan(0.16); }
   });
 

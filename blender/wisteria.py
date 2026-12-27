@@ -3,7 +3,7 @@ light, and to be snowed on: src/world/Wisteria.ts draws it."""
 from lib import *
 
 COLOR = {'spring': (0.150, 0.225, 0.055), 'summer': (0.082, 0.160, 0.040), 'autumn': (0.38, 0.27, 0.05)}
-FLOWER, POD = (0.43, 0.31, 0.66), (0.20, 0.165, 0.09)
+FLOWER, POD = (0.40, 0.25, 0.66), (0.20, 0.165, 0.09)
 # Leaflets along a leaf one metre long: from where, which way, how long.
 PARTS = [(0.20 + 0.125 * i + (0.03 if s > 0 else 0), s * math.radians(62 - 5 * i), 0.34) for i in range(5) for s in (-1, 1)] + [(0.72, 0.0, 0.30)]
 
@@ -35,7 +35,7 @@ def hanging(plants):
 
 
 def build(plants):
-    stems = LAYOUT['wisteria']['stems']; tubes = lambda some, segs: [tube([tuple(p) for p in s['points']], list(np.linspace(*s['radius'], len(s['points']))), 'vine', segs=segs, caps=False) for s in some]
+    stems = LAYOUT['wisteria']['stems']; tubes = lambda some, segs: [tube([tuple(p) for p in s['points']], list(np.linspace(*s['radius'], len(s['points']))), 'wisteria-bark', segs=segs, caps=False) for s in some]
     # Snow settles on the stout ones only.
     out = [join('wisteria-wood', tubes([s for s in stems if s['radius'][0] > 0.008], 7)), join('wisteria-shoots', tubes([s for s in stems if s['radius'][0] <= 0.008], 4))]
     return out if plants == 'winter' else out + [leaves(plants), hanging(plants)]

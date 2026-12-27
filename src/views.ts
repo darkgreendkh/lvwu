@@ -10,7 +10,7 @@ export const VIEWS: View[] = [
   { id: 'study', name: '书房', feet: [0.3, 3.3, 1.5], yaw: 240, pitch: -8 },
   { id: 'bath', name: '卫生间', feet: [1.0, 3.3, -1.5], yaw: 318, pitch: -14 },
   { id: 'terrace', name: '露台', feet: [4.6, 6.3, 1.6], yaw: 112, pitch: -8 },
-  { id: 'glasshouse', name: '花廊', feet: [-6.35, 0.3, 1.75], yaw: 137, pitch: 3 },
+  { id: 'glasshouse', name: '花廊', feet: [-6.95, 0.3, 2.0], yaw: 140, pitch: 4 },
 ];
 
 /** Extra spots used only by `?view=`. */

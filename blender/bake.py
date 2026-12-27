@@ -14,6 +14,9 @@ import subprocess
 from mathutils import kdtree
 import scene
 
+if os.name == 'nt':
+    # Windows slows programs without a window to a third once nobody is at the screen: not this one.
+    import ctypes; k = ctypes.windll.kernel32; k.GetCurrentProcess.restype = ctypes.c_void_p; k.SetProcessInformation(ctypes.c_void_p(k.GetCurrentProcess()), 4, (ctypes.c_ulong * 3)(1, 1, 0), 12)
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 LIGHT = 'light' in args
 MEND = 'mend' in args

@@ -241,7 +241,7 @@ def winter():
     """What stands in the same pots from the first frost on."""
     g = Green(21); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
     # The trunk by the door is part of the arbour's own model and stays: a holly takes it over, its crown where the oranges' was.
-    x, _, z = at('orange'); ball(g, x, f + 1.72, z, 0.30, (.007, .017, .007)); n = len(g.v); crown(g, x, f + 1.72, z, 0.46, 1600, (0.045, 0.074), flat=0.95, wide=0.52, rgb=HOLLY); within(g, n, -7.18, GX1 - 0.10, 3.20, GZ1 + 0.06); berries(g, x, f + 1.72, z, 0.45, 40)
+    x, _, z = at('orange'); n = len(g.v); crown(g, x, f + 1.72, z, 0.25, 210, (0.085, 0.115), flat=0.95, wide=0.7, rgb=[[v * 0.45 for v in c] for c in HOLLY]); crown(g, x, f + 1.72, z, 0.42, 1400, (0.070, 0.104), flat=0.95, wide=0.56, rgb=HOLLY); within(g, n, -7.18, GX1 - 0.10, 3.20, GZ1 + 0.06); berries(g, x, f + 1.72, z, 0.43, 40)
     x, _, z = at('leaf-nw'); spruce(g, x, f + 0.36, z, 1.38, 0.38)
     x, _, z = at('leaf-ne'); clipped(g, x, f + 0.62, z, 0.27, 1250)
     x, _, z = at('leaf-sw'); clipped(g, x, f + 0.52, z, 0.225, 950)

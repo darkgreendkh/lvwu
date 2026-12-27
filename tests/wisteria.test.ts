@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GLASSHOUSE as G, POSTS, glassAt } from '../src/layout/glasshouse';
 import { expandHouse } from '../src/layout/house';
 import { BLOOM, HIGHEST, LOWEST, shed, wisteria } from '../src/layout/wisteria';
-import { pinnate, pod, raceme, sprayLook } from '../src/world/Wisteria';
+import { fallen, pinnate, pod, raceme, sprayLook } from '../src/world/Wisteria';
 
 const { stems, leaves, racemes } = wisteria(); const { roof } = G;
 const over = (x: number, z: number): boolean => x > roof.x0 && z < roof.z1 && z > roof.z0;
@@ -42,6 +42,8 @@ describe('the wisteria', () => {
   });
 
   it('sheds petals onto paving and grass, not in the air or into a step', () => {
+    // Hollow side up, no part of it in the paving.
+    const one = fallen(); const at = one.getAttribute('position'); const up = one.getAttribute('normal'); for (let i = 0; i < at.count; i++) { expect(at.getY(i)).toBeGreaterThanOrEqual(-1e-6); expect(up.getY(i)).toBeGreaterThan(0.3); }
     const lying = shed(); expect(lying).toHaveLength(BLOOM.spring.lie); const house = expandHouse().solids.filter((s) => s.id.startsWith('glasshouse-') && !s.id.includes('post'));
     for (const p of lying) { const tops = house.filter((s) => Math.abs(p.x - s.center[0]) < s.size[0] / 2 && Math.abs(p.z - s.center[2]) < s.size[2] / 2).map((s) => s.center[1] + s.size[1] / 2); if (tops.length) expect(p.y - Math.max(...tops)).toBeCloseTo(0.003); }
     expect(lying.filter((p) => p.y > 0.1).length).toBeGreaterThan(150);

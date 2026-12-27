@@ -80,7 +80,7 @@ export function pod(): THREE.BufferGeometry {
 }
 
 /** One petal, or one leaflet, lying flat, its length 1; hollow. */
-function fallen(): THREE.BufferGeometry { const g = new Blades(); g.leaf(V(0, 0, -0.5), V(0, 0, 1), V(1, 0, 0), 1, 0.62, [1, 1, 1], true, 0.10, 0.55); return g.geometry(); }
+export function fallen(): THREE.BufferGeometry { const g = new Blades(); g.leaf(V(0, 0.1, -0.5), V(0, 0, 1), V(-1, 0, 0), 1, 0.62, [1, 1, 1], true, 0.10, 0.55); return g.geometry(); }
 
 /** The stems, round. */
 function tubes(stems: Stem[]): THREE.BufferGeometry {
@@ -138,7 +138,7 @@ export class Wisteria {
       this.flowers.setMatrixAt(i, m.makeRotationY(r.turn).scale(at.set(size ** 0.5, down, size ** 0.5)).setPosition(...r.at));
       const k = r.shade * (plants === 'summer' ? 0.92 : 1); this.flowers.setColorAt(i, plants === 'autumn' ? c.setRGB(k, k, k) : c.setRGB(k * (0.94 + 0.12 * r.tone), k * (0.97 + 0.04 * r.tone), k * (1.03 - 0.06 * r.tone)));
     });
-    const petal = plants === 'autumn' ? 0.052 : 0.017; const lying = shed().slice(0, bloom.lie); this.lying.count = lying.length; const q = new THREE.Quaternion(); const e = new THREE.Euler();
+    const petal = plants === 'autumn' ? 0.055 : 0.023; const lying = shed().slice(0, bloom.lie); this.lying.count = lying.length; const q = new THREE.Quaternion(); const e = new THREE.Euler();
     lying.forEach((p, i) => { this.lying.setMatrixAt(i, m.compose(at.set(p.x, p.y, p.z), q.setFromEuler(e.set(p.tilt, p.yaw, p.tilt * 0.6, 'YXZ')), x.setScalar(petal * p.scale))); const rgb = pick(FALLEN[plants], p.tone); this.lying.setColorAt(i, c.setRGB(rgb[0], rgb[1], rgb[2])); });
     for (const o of [this.leaves, this.flowers, this.lying]) o.instanceMatrix.needsUpdate = o.instanceColor!.needsUpdate = true;
   }

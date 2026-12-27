@@ -37,6 +37,15 @@ describe('house', () => {
     }
   });
 
+  it('looks on the lake through whole panes: no window has a post but at its two ends', () => {
+    const wide = { 'f1-glass-w': 4.1, 'f1-glass-e': 5.6, 'f2-bed-window': 4.4, 'f2-study-window': 6.4 };
+    for (const [id, width] of Object.entries(wide)) {
+      const posts = house.solids.filter((s) => s.id.startsWith(`${id}-post`)); const glass = house.solids.find((s) => s.id === `${id}-glass`)!;
+      expect(posts, id).toHaveLength(2); expect(glass.size[0]).toBeCloseTo(width, 5);
+      for (const p of posts) expect(Math.abs(p.center[0] - glass.center[0]) + p.size[0] / 2, p.id).toBeCloseTo(width / 2, 5);
+    }
+  });
+
   it('has the storeys and footprint of the spec', () => {
     expect(house.levels).toEqual({ f1: 0.3, f2: 3.3, f3: 6.3 });
     const s = house.solids.find((q) => q.id === 'slab-f1-0')!;

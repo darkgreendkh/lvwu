@@ -18,9 +18,9 @@
   },
   "walls": [
     { "id": "f1-south", "level": "f1", "exterior": true, "from": [-6, 3.875], "to": [7.5, 3.875], "openings": [
-      { "id": "f1-glass-w", "type": "window", "at": 2.65, "width": 4.1, "sill": 0, "height": 2.5, "panes": 3 },
+      { "id": "f1-glass-w", "type": "window", "at": 2.65, "width": 4.1, "sill": 0, "height": 2.5 },
       { "id": "slider", "type": "slider", "at": 6, "width": 2.6, "sill": 0, "height": 2.5, "name": "推拉门" },
-      { "id": "f1-glass-e", "type": "window", "at": 10.1, "width": 5.6, "sill": 0, "height": 2.5, "panes": 4 } ] },
+      { "id": "f1-glass-e", "type": "window", "at": 10.1, "width": 5.6, "sill": 0, "height": 2.5 } ] },
     { "id": "f1-north", "level": "f1", "exterior": true, "from": [-6, -4.875], "to": [7.5, -4.875], "openings": [
       { "id": "entry", "type": "door", "at": 4.9, "width": 1.0, "sill": 0, "height": 2.15, "hinge": "end", "swing": [0, 1], "name": "入户门" },
       { "id": "f1-sink-window", "type": "window", "at": 7.9, "width": 1.4, "sill": 1.1, "height": 0.9 } ] },
@@ -33,8 +33,8 @@
     { "id": "f1-closet", "level": "f1", "thickness": 0.12, "height": 2.02, "from": [4.35, -2.21], "to": [5.85, -2.21] },
 
     { "id": "f2-south", "level": "f2", "exterior": true, "from": [-6, 3.875], "to": [7.5, 3.875], "openings": [
-      { "id": "f2-bed-window", "type": "window", "at": 3.0, "width": 4.4, "sill": 0, "height": 2.45, "panes": 3 },
-      { "id": "f2-study-window", "type": "window", "at": 9.55, "width": 6.4, "sill": 0, "height": 2.45, "panes": 4 } ] },
+      { "id": "f2-bed-window", "type": "window", "at": 3.0, "width": 4.4, "sill": 0, "height": 2.45 },
+      { "id": "f2-study-window", "type": "window", "at": 9.55, "width": 6.4, "sill": 0, "height": 2.45 } ] },
     { "id": "f2-north", "level": "f2", "exterior": true, "from": [-6, -4.875], "to": [7.5, -4.875], "openings": [
       { "id": "f2-bath-window", "type": "window", "at": 7.35, "width": 2.4, "sill": 1.3, "height": 1.1 },
       { "id": "f2-landing-window", "type": "window", "at": 11.8, "width": 1.6, "sill": 0.15, "height": 1.15 } ] },

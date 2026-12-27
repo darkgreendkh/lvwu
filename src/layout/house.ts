@@ -4,7 +4,7 @@ import type { DoorSpec, Handrail, House, LevelId, PlacedItem, Ramp, SeatPlace, S
 
 interface Opening {
   id: string; type: string; at: number; width: number; sill: number; height: number;
-  panes?: number; hinge?: string; swing?: number[]; name?: string;
+  hinge?: string; swing?: number[]; name?: string;
 }
 interface Wall {
   id: string; level: string; from: number[]; to: number[];
@@ -112,11 +112,8 @@ function expandWall(w: Wall, solids: Solid[], doors: DoorSpec[]): void {
     cursor = b;
     if (o.type === 'window') {
       part(`${o.id}-glass`, 'glass', a, b, lo, hi, GLASS);
-      const panes = o.panes ?? 1;
-      for (let i = 0; i <= panes; i++) {
-        const m = Math.min(b - FRAME, Math.max(a, a + (o.width * i) / panes - FRAME / 2));
-        part(`${o.id}-post${i}`, 'frame', m, m + FRAME, lo, hi, 0.09);
-      }
+      part(`${o.id}-post0`, 'frame', a, a + FRAME, lo, hi, 0.09);
+      part(`${o.id}-post1`, 'frame', b - FRAME, b, lo, hi, 0.09);
       part(`${o.id}-rail0`, 'frame', a, b, lo, lo + 0.05, 0.09);
       part(`${o.id}-rail1`, 'frame', a, b, hi - 0.05, hi, 0.09);
     } else {

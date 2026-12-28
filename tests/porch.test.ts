@@ -82,3 +82,14 @@ describe('the gate and the ways to it', () => {
     expect(builtDistance(8, 8)).toBe(3);
   });
 });
+
+describe('eyes in the shade of the porch', () => {
+  it('open under its roof, whichever way one looks, and towards the woods from the way, but nowhere else', async () => {
+    const { Vector3 } = await import('three'); const { inPorchShade } = await import('../src/world/rooms');
+    const at = (x: number, z: number, south: number, y = 0.3): number => inPorchShade(new Vector3(x, y, z), south);
+    expect(at(-4.45, -6.25, -1)).toBe(1); expect(at(-1.1, -5.6, 1)).toBe(2); expect(at(-1.9, -7.25, 0.37)).toBe(2); expect(at(-3.9, -10.6, -1)).toBeCloseTo(0.7); expect(at(-3.9, -10.6, 1)).toBeLessThan(0.05);
+    expect(at(-15, 5, -1)).toBe(0); expect(at(0, 8, -1)).toBe(0); expect(at(-1, -4, -1, 3.3)).toBe(0);
+    // Nothing jumps as one walks.
+    for (let z = -16; z < -5; z += 0.1) expect(Math.abs(at(-3, z + 0.1, -1) - at(-3, z, -1))).toBeLessThan(0.17);
+  });
+});

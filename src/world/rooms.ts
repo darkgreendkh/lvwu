@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import house from '../../layout/house.json';
 import { inGlasshouse } from '../layout/glasshouse';
 import { HUT, INNER, OUTER, type Rect } from '../layout/house';
+import { GATE, PORCH } from '../layout/porch';
 
 export type RoomId = 'hall' | 'bed' | 'bath' | 'study' | 'landing';
 
@@ -60,12 +61,21 @@ export function airAt(p: THREE.Vector3Like): { out: number; open: number } {
   return { out: 1 - smoothstep(deep, -0.45, 0.6), open: p.y > 5.9 ? 0.8 : inGlasshouse(p) ? 0.62 : 0.42 + 0.44 * smoothstep(-deep, 0, 4) };
 }
 
-/** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`. */
-export function facingShade(p: THREE.Vector3, south: number): number {
+/** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`; `east`: how far the eyes look east, -1..1. */
+export function facingShade(p: THREE.Vector3, south: number, east = 0): number {
   const north = OUTER.z0 - p.z;
   if (p.y > 2 || north < -1) return 0;
   const { smoothstep } = THREE.MathUtils;
-  return (1 - 0.6 * smoothstep(north, 2.5, 7) - 0.4 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * smoothstep(south, -0.1, 0.7);
+  // Where one's look meets that wall, or passes it by.
+  const aim = p.x + THREE.MathUtils.clamp(east / Math.max(0.2, south), -2, 2) * Math.max(0, north); const by = Math.max(OUTER.x0 - aim, aim - OUTER.x1);
+  return (1 - 0.6 * smoothstep(north, 2.5, 7) - 0.4 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * (1 - 0.75 * smoothstep(by, -0.6, 1.2)) * smoothstep(south, -0.1, 0.7);
+}
+
+/** How far one stands in the shade of the porch's roof, or looks north from before it into the shade of the woods; twice that where one looks along or at the wall beneath it. `south` as in `exposureAt`. */
+export function inPorchShade(p: THREE.Vector3, south: number): number {
+  if (p.y > 2.4) return 0;
+  const { smoothstep } = THREE.MathUtils; const beyond = (r: { x0: number; z0: number; x1: number; z1: number }): number => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.z0 - p.z, 0, p.z - r.z1));
+  return Math.max((1 - smoothstep(beyond(PORCH), 0, 1)) * (2 - smoothstep(-south, -0.2, 0.7)), 0.7 * (1 - smoothstep(beyond({ x0: GATE.x - 1, z0: GATE.z + 0.5, x1: PORCH.x1, z1: PORCH.z0 }), 0, 3)) * smoothstep(-south, 0, 0.6));
 }
 
 /** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */

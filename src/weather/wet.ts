@@ -43,6 +43,16 @@ ${SHELTER_GLSL}
 ${RINGS_GLSL}
 /** 1 under the roof of the porch; 1 under that or the glass of the arbour. */
 float underPorch(vec3 p) { return p.x > ${G(P.x0)} && p.x < ${G(P.x1)} && p.z > ${G(P.z0)} && p.z < ${G(P.z1)} && p.y < ${G(porchRoofAt(0))} + p.z * ${G(porchRoofAt(1) - porchRoofAt(0))} ? 1.0 : 0.0; }
+/** 0..1: how deep under the porch, from the edge of its roof inwards. */
+float deepInPorch(vec3 p) { return underPorch(p) * smoothstep(0.0, 1.1, min(min(p.x - ${G(P.x0)}, ${G(P.x1)} - p.x), p.z - ${G(P.z0)})); }
+/** Under the porch most of what a glossy thing would mirror is not sky but its roof, or the wall of the house: how much of the sky's gleam is left in the direction r. */
+float skyUnderPorch(vec3 p, vec3 r) {
+  if (underPorch(p) < 0.5) return 1.0;
+  float wall = r.z > 0.01 ? (${G(P.z1)} - p.z) / r.z : 99.0; float up = r.y > 0.01 ? (${G(porchRoofAt((P.z0 + P.z1) / 2))} - p.y) / r.y : 99.0;
+  vec2 at = p.xz + r.xz * up; vec2 off = vec2(max(${G(P.x0)} - at.x, at.x - ${G(P.split)}), ${G(P.z0)} - at.y);
+  float boards = up < 98.0 ? 1.0 - smoothstep(-0.15, 0.5, max(off.x, off.y)) : 0.0;
+  return 1.0 - 0.8 * max(boards, (1.0 - smoothstep(4.0, 9.0, wall)) * step(wall, 98.0));
+}
 float underGlass(vec3 p) { return underPorch(p) > 0.5 || (p.x > ${G(ROOF.x0)} && p.x < ${G(ROOF.x1)} && p.z > ${G(ROOF.z0)} && p.z < ${G(ROOF.z1)} && p.y < ${G(glassAt(0))} + p.x * ${G(glassAt(1) - glassAt(0))}) ? 1.0 : 0.0; }
 /** Their sides are open: how much is blown in there, less and less from the edge of the floor. */
 float blownIn(vec3 p) {

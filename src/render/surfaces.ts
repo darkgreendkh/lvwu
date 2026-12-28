@@ -295,6 +295,14 @@ ${probe ? `
           lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));
           // Eyes also get used to each corner of the room by itself: daylight there is evened out a little.
           if (eyesAt > 0.0) lightMapIrradiance *= pow(clamp(eyesAt / max(grey, 1e-6), 0.2, 12.0), ${LOCAL.toFixed(2)});` : ''}
+${outdoors ? `
+          // In the porch it is as in a room: eyes get used to the yellow of the lawn and of the boards, and to the darkest corner.
+          float porch = deepInPorch(vProbeWorld);
+          if (porch > 0.0) {
+            float dull = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
+            lightMapIrradiance = mix(lightMapIrradiance, vec3(dull), 0.55 * porch);
+            if (eyesAt > 0.0) lightMapIrradiance *= mix(1.0, pow(clamp(eyesAt / max(dull, 1e-6), 1.0, 12.0), 0.42), porch);
+          }` : ''}
 ${fire ? `
           // Right by the flames it would burn out: ease off there.
           vec4 hearth = texture2D(fireMap, vLightMapUv);
@@ -311,7 +319,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '')
         .replace('radiance += iblRadiance;', `
           float around = dot(lightMapTexel.rgb, vec3(0.3, 0.6, 0.1))${lamps ? ' + lampGlow.g * 0.318' : ''};
-          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around));`));
+          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around))${outdoors ? ' * skyUnderPorch(vProbeWorld, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix))' : ''};`));
     }
     if (fire) {
       s.uniforms.fireMap = { value: fire };
@@ -405,7 +413,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
-    if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
+    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
     // After the rain's own changes, so that these come first in the shader.
     if (family) {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 gloss;\nvarying vec4 vTint;\nvarying vec3 vGloss;')

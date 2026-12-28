@@ -165,8 +165,8 @@ def plants():
         t = (i + 0.5) / 45; b = math.acos(0.72 - 1.35 * t); a = i * 2.39996 + q.uniform(-.25, .25); k = 0.52 * q.uniform(0.86, 1.0)
         c = (bend(x + k * math.sin(b) * math.cos(a), -7.18, hi), f + 1.72 + k * 0.85 * math.cos(b) - 0.02, bend(z + k * math.sin(b) * math.sin(a), *south))
         fruit.append(lathe([(0, -0.0195), (0.011, -0.0165), (0.0185, -0.007), (0.0195, 0.003), (0.015, 0.0135), (0.006, 0.0182), (0, 0.0175)], c, 'fruit', segs=12, rot=(q.uniform(-15, 15), 0, q.uniform(-15, 15))))
-    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.20, 0.32, 0.40, (lo, -9.05, *north)), ('porch-leaf', 9, 1.75, 0.26, 0.36, (-6.15, -5.0, -6.05, -5.08)), ('leaf-sw', 9, 1.65, 0.23, 0.30, (lo, -9.68, 3.45, south[1])), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
-        x, _, z = at(k); n = len(g.v); g.paddles(x, f + rim, z, count, tall, wide); within(g, n, *box_)
+    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.20, 0.32, 0.40, (lo, -9.05, *north)), ('porch-leaf', 10, 1.32, 0.21, 0.36, (-6.10, -5.24, -6.0, -5.07)), ('leaf-sw', 9, 1.65, 0.23, 0.30, (lo, -9.68, 3.45, south[1])), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
+        x, _, z = at(k); n = len(g.v); g.paddles(x, f + rim, z, count, tall, wide, **(dict(room=0.40, ripple=0.03) if k == 'porch-leaf' else {})); within(g, n, *box_)
     x, _, z = at('shrub'); n = len(g.v); crown(g, x, f + 0.66, z, 0.35, 620, (0.055, 0.10), wide=0.46); within(g, n, lo, -9.75, north[0], 1.78)
     for i in range(7):
         a = i * 2.4; s = Vector((math.cos(a), 0, math.sin(a))); g.strip([Vector((x, f + 0.27, z)), Vector((x, f + 0.45, z)) + s * 0.05, Vector((x, f + 0.68, z)) + s * 0.2], [0.010, 0.008, 0.004], s.cross(Vector((0, 1, 0))), (.10, .075, .045))

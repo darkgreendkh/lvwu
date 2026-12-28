@@ -35,13 +35,13 @@ def plate(a, b, c, d, t, mat):
 # ---------------------------------------------------------------- stone
 
 def chunk(size, at, along, r, mat='stone'):
-    """One rough block, its corners off square."""
-    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); j = 0.055; t = Vector(along); n = Vector((-t.z, 0, t.x))
+    """One rough block, its corners off square. `along`: which way its length runs, uphill too."""
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); j = 0.055; t = Vector(along).normalized(); n = Vector((-t.z, 0, t.x)).normalized(); up = n.cross(t); up = up if up.y > 0 else -up
     for v in bm.verts: v.co = Vector((v.co.x * size[0] * (1 + r.uniform(-j, j)), v.co.y * size[1] * (1 + r.uniform(-j, j) * 1.5), v.co.z * size[2] * (1 + r.uniform(-j, j))))
     bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(size) * 0.18, segments=1, affect='EDGES'); s = (r.random() * 5, r.random() * 5); layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update()
     for f in bm.faces:
         for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, 1, s)
-    m = Matrix((t, Vector((0, 1, 0)), -n)).transposed().to_4x4(); m.translation = Vector(at); bm.transform(m)
+    m = Matrix((t, up, -n)).transposed().to_4x4(); m.translation = Vector(at); bm.transform(m)
     return finish(bm, 'chunk', mat, uv=True)
 
 
@@ -68,9 +68,11 @@ def rubble(line, tall, thick, seed, stone=(0.27, 0.14), foot=0.12):
                 out.append(chunk((w - 0.012, h - 0.010, deep), (c.x, ground(c.x, c.z) + y + h / 2, c.z), t, r))
     d = 0.0
     while d < whole - 0.05:
-        w = min(r.uniform(0.34, 0.62), whole - d); p, t = at(d + w / 2); d += w
+        w = min(r.uniform(0.26, 0.50), whole - d); p, t = at(d + w / 2); d += w
         if high(d - w / 2) < tall * 0.93: continue
-        out.append(chunk((w - 0.014, 0.075 * r.uniform(0.85, 1.2), thick + 0.06 * r.uniform(0.4, 1.3)), (p.x, ground(p.x, p.z) + tall + 0.035, p.z), t, r))
+        # The flat ones on top follow the slope.
+        a, b = p - t * (w / 2), p + t * (w / 2); ya, yb = ground(a.x, a.z), ground(b.x, b.z)
+        out.append(chunk((math.hypot(w, yb - ya) - 0.012, 0.085 * r.uniform(0.85, 1.25), thick + 0.06 * r.uniform(0.2, 1.3)), (p.x, (ya + yb) / 2 + tall + 0.032, p.z), (t.x, (yb - ya) / w + r.uniform(-0.02, 0.02), t.z), r))
     return out
 
 
@@ -120,7 +122,10 @@ def flags(wide, size=0.45, seed=3, lift=0.022, joint=0.022):
             rings.append([bm.verts.new((v.x, ground(v.x, v.y) + dy + (v.x - mid.x) * tilt[0] + (v.y - mid.y) * tilt[1], v.y)) for v in (mid + (w - mid) * q for w in poly)])
         for a, b in zip(rings, rings[1:]):
             for i in range(len(a)): bm.faces.new((a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i]))
-        bm.faces.new(rings[-1]); outward(bm); layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update(); a = r.uniform(0, 6.28); off = (r.random() * 6, r.random() * 6)
+        # Open below, so that nothing but its top can tell which way is out.
+        lid = bm.faces.new(rings[-1]); outward(bm); bm.normal_update()
+        if lid.normal.y < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update(); a = r.uniform(0, 6.28); off = (r.random() * 6, r.random() * 6)
         for f in bm.faces:
             for lp in f.loops: x, z = lp.vert.co.x, lp.vert.co.z; lp[layer].uv = (x * math.cos(a) - z * math.sin(a) + off[0], x * math.sin(a) + z * math.cos(a) + off[1] + lp.vert.co.y)
         out.append(finish(bm, 'flag', 'slate', uv=True, smooth=False))
@@ -140,6 +145,8 @@ def floor():
     n = round((X1 - X0) / 0.14); w = (X1 - X0) / n; deep = WALL - 0.047 - Z0; mid = (X0 + X1) / 2
     p = [box((w - .005, .028, deep + .01), (X0 + w * (i + .5), F - .014, WALL - .047 - deep / 2 - .005), 'teak', bevel=.003, grain='z') for i in range(n)]
     p += [box((X1 - X0 - .05, .60, WALL - Z0 - .03), (mid, F - .032 - .30, (WALL + Z0) / 2), 'stone', bevel=.004, grain='y'), box((X1 - X0 + .01, .055, .022), (mid, F - .032, Z0 - .012), 'teak', bevel=.003)]
+    # Before the house's stone foot, which would show above the boards.
+    p += [box((b - a, .125, .022), ((a + b) / 2, F + .0625, WALL - .062), M, bevel=.004, grain='x') for a, b in ((X0 + .19, DOOR - .63), (DOOR + .63, X1 - .02))]
     p += [box((.022, .055, WALL - .05 - Z0), (x, F - .032, (WALL - .05 + Z0) / 2), 'teak', bevel=.003, grain='z') for x in (X0 - .006, X1 + .006)]
     for q in GROUNDS['platforms']:
         if q['id'].startswith('porch-step'): p += step(q)

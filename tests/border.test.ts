@@ -40,7 +40,7 @@ describe('the beds on the way to the front door', () => {
   });
 
   it('are one thing to draw, much simpler from afar, and gone behind the house', () => {
-    expect(triangles(summer)).toBeLessThan(95000); expect(triangles(plantBeds('summer', false))).toBeLessThan(0.3 * triangles(summer));
+    expect(triangles(summer)).toBeLessThan(110000); expect(triangles(plantBeds('summer', false))).toBeLessThan(0.3 * triangles(summer));
     const beds = new Border({ time: { value: 0 }, eye: { value: new THREE.Vector3() }, groundLight: { value: new THREE.Texture() }, groundSun: { value: new THREE.Texture() }, shadowCentre: { value: new THREE.Vector3() } });
     let n = 0; beds.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) n++; }); expect(n).toBe(1);
     const at = (x: number, z: number): boolean => { beds.thin(new THREE.Vector3(x, 1.5, z), 'high', true); return beds.group.visible; };

@@ -90,5 +90,7 @@ describe('rooms', () => {
     expect(facingShade(at(-1.1, 0, -7.6), 1)).toBeGreaterThan(0.9);
     expect(facingShade(at(-1.1, 0, -7.6), -1)).toBe(0);
     expect(facingShade(at(0, 0, 12), 1)).toBe(0);
+    // Past the corner of the house, along its sunlit side, they need not.
+    expect(facingShade(at(-6.3, 0, -6.35), 0.98, -0.12)).toBeLessThan(0.5 * facingShade(at(-4.95, 0, -11.7), 0.86, 0.5) + 0.35);
   });
 });

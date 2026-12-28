@@ -78,16 +78,16 @@ function hydrangea(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, look
     if (inside(c0, rr * 1.3)) { for (let n = 0; n < 48; n++) r(); continue; }
     const low = foot.clone().add(V(o.x * 0.05, 0, o.z * 0.05)); const bend = foot.clone().add(V(o.x * 0.24, 0.16 + o.y * 0.22, o.z * 0.24).multiplyScalar(size)); g.stick(low, bend, 0.007, 0.005, WOOD); g.stick(bend, c0, 0.005, 0.003, WOOD);
     if (!tone) continue;
-    const n = fine ? 46 : 16;
+    const n = fine ? 42 : 14;
     for (let j = 0; j < n; j++) {
       const up = 1 - 1.55 * (j + 0.5) / n; const a = j * 2.39996 + k; const s = Math.sqrt(1 - up * up); const d = V(s * Math.cos(a), up * 0.86, s * Math.sin(a)); const k1 = between(0.80, 1.22) * (0.80 + 0.26 * Math.max(0, up));
       g.floret(c0.clone().addScaledVector(d, rr * between(0.90, 1.05)), d.clone().add(V(between(-0.3, 0.3), between(-0.2, 0.3), between(-0.3, 0.3))).normalize(), (fine ? 0.0205 : 0.034) * size ** 0.5 * between(0.88, 1.15), between(0, 1.57), [tone[0] * k1, tone[1] * k1, tone[2] * k1], fine);
     }
   }
   if (!look.leaf.length) return;
-  const n = Math.round((fine ? 250 : 130) * size * look.share);
+  const n = Math.round((fine ? 430 : 210) * size * look.share);
   for (let k = 0; k < n; k++) {
-    const o = way(r() * 6.2832, between(-0.12, 1)); const deep = Math.sqrt(between(0.32, 1)); const at = foot.clone().add(V(o.x * 0.47 * deep, 0.19 + o.y * 0.53 * deep, o.z * 0.47 * deep).multiplyScalar(size));
+    const o = way(r() * 6.2832, between(-0.22, 1)); const deep = Math.sqrt(between(0.22, 1)); const at = foot.clone().add(V(o.x * 0.50 * deep, 0.17 + o.y * 0.56 * deep, o.z * 0.50 * deep).multiplyScalar(size));
     const out = o.clone().add(V(between(-0.6, 0.6), between(-0.55, 0.25), between(-0.6, 0.6))).normalize(); const long = between(0.10, 0.165) * size * look.size * (fine ? 1 : 1.3); if (at.y < y + 0.03 || inside(at) || inside(at.clone().addScaledVector(out, long * 0.6), long * 0.45)) continue;
     const c = pick(look.leaf); const k1 = (0.52 + 0.55 * deep) * between(0.84, 1.18); g.leaf(at, out, o, long, long * 0.66, fine ? [0.72, 1, 0.70] : [1], [c[0] * k1, c[1] * k1, c[2] * k1]);
   }

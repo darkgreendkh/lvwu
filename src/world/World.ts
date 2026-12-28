@@ -48,7 +48,7 @@ import { Wisteria } from './Wisteria';
 import { GlowMixer, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
 import type { LampsRound } from './LampsRound';
-import { MIRRORED, ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, gapsInSight, insideness, mirrored, roomAt, storeysInSight, type Mirrored, type RoomId } from './rooms';
+import { MIRRORED, ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, inPorchShade, gapsInSight, insideness, mirrored, roomAt, storeysInSight, type Mirrored, type RoomId } from './rooms';
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
 const OUT_THERE = 1.6;
@@ -597,10 +597,11 @@ export class World {
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;
       // On a bright day the green wall there is the darkest thing far and wide. In the dark the front door has a lamp of its own; at dusk that counts only close by.
       const lamp = night ? 1 : this.lowSun ? 0.9 * (1 - THREE.MathUtils.smoothstep(Math.hypot(from.x + 1.1, from.z - OUTER.z0), 3.5, 8)) : 0;
-      const dim = camera ? facingShade(from, south) * (night ? 0.5 : this.sun.intensity > 0 ? 3.6 : 1.3) * (1 - lamp * this.circuits.get('porch').level) : 0;
+      const dim = camera ? facingShade(from, south, this.gaze.x) * (night ? 0.5 : this.sun.intensity > 0 ? 3.6 : 1.3) * (1 - lamp * this.circuits.get('porch').level) : 0;
+      const porch = camera && !night ? 1.1 * inPorchShade(from, south) : 0;
       // Away from the lamps eyes open to the night, most of all under rain clouds.
       const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(from) : 0;
-      const open = EXPOSURE.outside * used.outside * (1 + 0.9 * shade + dim + dark);
+      const open = EXPOSURE.outside * used.outside * (1 + 0.9 * shade + Math.max(dim, porch) + dark);
       const here = roomAt(from.x, from.y, from.z);
       // From a lamp-lit room the night outside looks darker than to eyes used to it.
       MOON_INDOORS.value = night ? 1 - Math.max(0.92 * this.circuits.lampLit(here), 0.2 + (here === 'hall' ? 0.4 * this.fire.glow : 0)) * inside : 1;

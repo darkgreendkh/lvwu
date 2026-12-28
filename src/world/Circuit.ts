@@ -13,7 +13,7 @@ export const LAMP_TUNING: Record<string, { power: number; shine: number; eyes: n
   bedroom: { power: 2.6, shine: 0.4, eyes: 0.15 }, study: { power: 2.6, shine: 0.5, eyes: 0.12 },
   'floor-lamp': { power: 3, shine: 1, eyes: 0.03 }, 'dining-pendant': { power: 3, shine: 1, eyes: 0.03 }, 'bed-lamp': { power: 2.6, shine: 0.4, eyes: 0.04 }, 'desk-lamp': { power: 2.6, shine: 0.6, eyes: 0.03 },
   porch: { power: 3, shine: 0.8, eyes: 0 }, garden: { power: 3, shine: 0.8, eyes: 0 }, roof: { power: 3, shine: 1, eyes: 0 },
-  glasshouse: { power: 3, shine: 0.8, eyes: 0 },
+  glasshouse: { power: 3, shine: 0.8, eyes: 0 }, tea: { power: 3, shine: 0.8, eyes: 0 }, temple: { power: 3, shine: 0.8, eyes: 0 },
 };
 
 /** Lamp light burns out near the lamp: how firmly it is eased off, more where eyes open wide. Hall and landing share the stairwell's walls, so they share this too. */
@@ -42,7 +42,10 @@ const STANDING: { id: string; name: string; room: RoomId; channel: number; spill
 ];
 
 /** What burns when one arrives at night for the first time. */
-export const NIGHT_ON: readonly string[] = ['living', 'stairs', 'corridor', 'bath', 'vanity', 'floor-lamp', 'dining-pendant', 'bed-lamp', 'desk-lamp', 'porch', 'garden', 'roof', 'glasshouse'];
+export const NIGHT_ON: readonly string[] = ['living', 'stairs', 'corridor', 'bath', 'vanity', 'floor-lamp', 'dining-pendant', 'bed-lamp', 'desk-lamp', 'porch', 'garden', 'roof', 'glasshouse', 'tea', 'temple'];
+
+/** The lanterns up the hill and the lamps of tea house and spring; those of the temple. Whoever looks after them lights them at dusk. */
+const ON_THE_HILL: CircuitSpec[] = [{ id: 'tea', name: '石灯', rooms: [], on: false }, { id: 'temple', name: '寺里的灯', rooms: [], on: false }];
 
 /** `spills`: its light sits in SPILL rather than in LAMPLIGHT. Without a channel it lights no room. */
 export interface CircuitSpec { id: string; name: string; rooms: string[]; on: boolean; channel?: number; spills?: boolean }
@@ -119,7 +122,7 @@ export class WallSwitch implements Interactable {
 
 /** Every lamp there is. What is on stays on when the season changes; day and night each keep their own. */
 export class Circuits {
-  readonly all = [...LIGHTS, ...STANDING.map((l) => ({ ...l, rooms: [l.room], on: false })), ...OUTDOOR_LIGHTS].map((g) => new Circuit(g));
+  readonly all = [...LIGHTS, ...STANDING.map((l) => ({ ...l, rooms: [l.room], on: false })), ...OUTDOOR_LIGHTS, ...ON_THE_HILL].map((g) => new Circuit(g));
   readonly switches: WallSwitch[];
   private night = false;
   private other = new Set(NIGHT_ON);

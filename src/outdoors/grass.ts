@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { glasshouseDistance, stoneDistance } from '../layout/glasshouse';
 import { GROUNDS, groundHeight, houseDistance, rectDistance, shoreDistance, smoothstep } from '../layout/grounds';
 import { OUTER } from '../layout/house';
+import { HILL_FROM, hillBuilt } from '../layout/hill';
 import { builtDistance } from '../layout/porch';
 import type { Surfaces } from '../render/surfaces';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
 import { WEATHER } from '../weather/state';
-import { FIELD, GROUND_LIGHT_GLSL, bindGround, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
+import { FIELD, GROUND_LIGHT_GLSL, HILL_FIELD, bindGround, inFields, softGloss, wedgeSees, withFarSun, type OutdoorUniforms, type Wedge } from './shared';
 import { behindHouse, gapsSee, type Gap } from '../world/rooms';
 import { groundCover } from './terrain';
 
@@ -25,12 +26,13 @@ const RISE = 1.5;
 
 /** r: how thick the grass stands, g: how tall, ba: ground height. */
 function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; grows: (x: number, z: number, size: number) => boolean } {
-  const cover = new Uint8Array(MAP * MAP * 4);
-  const height = new Float32Array(MAP * MAP);
-  for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
-    const x = FIELD.x0 + ((i + 0.5) / MAP) * FIELD.size; const z = FIELD.z0 + ((j + 0.5) / MAP) * FIELD.size;
+  // The lake's square, and after it the hill's.
+  const cover = new Uint8Array(MAP * MAP * 8);
+  const height = new Float32Array(MAP * MAP * 2);
+  for (let j = 0; j < 2 * MAP; j++) for (let i = 0; i < MAP; i++) {
+    const x = FIELD.x0 + ((i + 0.5) / MAP) * FIELD.size; const z = (j < MAP ? FIELD.z0 : HILL_FIELD.z0) + (((j % MAP) + 0.5) / MAP) * FIELD.size;
     const [woods, path, shore] = groundCover(x, z);
-    const inHouse = rectDistance(HOUSE, x, z) < 0.1 || PLATFORMS.some((p) => rectDistance(p, x, z) < 0.1) || glasshouseDistance(x, z) < 0.1 || stoneDistance(x, z) < 0.1 || builtDistance(x, z) < 0.05;
+    const inHouse = rectDistance(HOUSE, x, z) < 0.1 || PLATFORMS.some((p) => rectDistance(p, x, z) < 0.1) || glasshouseDistance(x, z) < 0.1 || stoneDistance(x, z) < 0.1 || builtDistance(x, z) < 0.05 || (z < HILL_FROM && hillBuilt(x, z) < 0.06);
     const onJetty = x > 2 && x < 4 && z > 13.3;
     let thick = (1 - smoothstep(0.1, 0.6, path)) * (1 - smoothstep(0.15, 0.7, shore)) * (1 - 0.8 * woods);
     if (inHouse || onJetty || shoreDistance(x, z) < -0.2) thick = 0;
@@ -48,14 +50,14 @@ function fieldMaps(): { cover: THREE.DataTexture; height: THREE.DataTexture; gro
     if (any === undefined) {
       const at = (v: number, from: number): number => ((v - from) / FIELD.size) * MAP;
       any = false;
-      for (let j = Math.max(0, Math.floor(at(z, FIELD.z0)) - 1); !any && j <= Math.min(MAP - 1, Math.ceil(at(z + size, FIELD.z0)) + 1); j++) {
-        for (let i = Math.max(0, Math.floor(at(x, FIELD.x0)) - 1); !any && i <= Math.min(MAP - 1, Math.ceil(at(x + size, FIELD.x0)) + 1); i++) any = cover[(j * MAP + i) * 4] > 12;
+      for (const [z0, first] of [[FIELD.z0, 0], [HILL_FIELD.z0, MAP]]) if (first ? z < HILL_FIELD.change : z + size > HILL_FIELD.change) for (let j = Math.max(0, Math.floor(at(z, z0)) - 1); !any && j <= Math.min(MAP - 1, Math.ceil(at(z + size, z0)) + 1); j++) {
+        for (let i = Math.max(0, Math.floor(at(x, FIELD.x0)) - 1); !any && i <= Math.min(MAP - 1, Math.ceil(at(x + size, FIELD.x0)) + 1); i++) any = cover[((first + j) * MAP + i) * 4] > 12;
       }
       known.set(key, any);
     }
     return any;
   };
-  return { grows, cover: wrap(new THREE.DataTexture(cover, MAP, MAP)), height: wrap(new THREE.DataTexture(height, MAP, MAP, THREE.RedFormat, THREE.FloatType)) };
+  return { grows, cover: wrap(new THREE.DataTexture(cover, MAP, MAP * 2)), height: wrap(new THREE.DataTexture(height, MAP, MAP * 2, THREE.RedFormat, THREE.FloatType)) };
 }
 
 function patch(level: (typeof LEVELS)[number], seed: number): THREE.InstancedBufferGeometry {
@@ -100,6 +102,8 @@ export class Grass {
   private readonly levels: { spec: (typeof LEVELS)[number]; mesh: THREE.Mesh; cells: THREE.InstancedBufferAttribute }[] = [];
   private readonly last = new THREE.Vector3(1e9, 0, 0);
   private readonly grows: (x: number, z: number, size: number) => boolean;
+  /** How far up the eyes count as farther off: over the lawn by the house, or over the hill where one stands. */
+  private readonly raised = { value: 0 };
   /** 1 = full; the medium quality setting thins it. */
   density = 1;
   /** Makes the lists anew at the next update, after `density` changed. */
@@ -115,22 +119,23 @@ export class Grass {
       g.setAttribute('cell', cells);
       const m = new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide, envMapIntensity: 0.6 });
       m.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, { time: u.time, eye: u.eye, coverMap: { value: maps.cover }, heightMap: { value: maps.height }, patches: { value: noise }, lawnMap: { value: surfaces.texture('grass', 'color', false) }, meadowMap: { value: surfaces.texture('meadow', 'color', false) } });
+        Object.assign(s.uniforms, { time: u.time, eye: u.eye, raised: this.raised, coverMap: { value: maps.cover }, heightMap: { value: maps.height }, patches: { value: noise }, lawnMap: { value: surfaces.texture('grass', 'color', false) }, meadowMap: { value: surfaces.texture('meadow', 'color', false) } });
         bindGround(s, u);
         bindSeason(s);
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
           attribute vec4 root; attribute vec2 cell;
-          uniform float time; uniform float snow; uniform vec3 eye; uniform sampler2D coverMap, heightMap, patches;
+          uniform float time; uniform float snow; uniform vec3 eye; uniform float raised; uniform sampler2D coverMap, heightMap, patches;
           varying vec3 vRoot; varying float vUp; varying float vSeed; varying float vDry;`)
           .replace('#include <beginnormal_vertex>', `
             vec2 at = cell + root.xy;
-            vec2 field = (at - vec2(${FIELD.x0.toFixed(1)}, ${FIELD.z0.toFixed(1)})) / ${FIELD.size.toFixed(1)};
+            vec2 field = vec2(at.x - ${FIELD.x0.toFixed(1)}, at.y < ${HILL_FIELD.change.toFixed(2)} ? (at.y - ${HILL_FIELD.z0.toFixed(1)}) * 0.5 + ${(FIELD.size / 2).toFixed(1)} : (at.y - ${FIELD.z0.toFixed(1)}) * 0.5) / ${FIELD.size.toFixed(1)};
+            float rim = min(min(at.x - ${FIELD.x0.toFixed(1)}, ${(FIELD.x0 + FIELD.size).toFixed(1)} - at.x), min(at.y - ${HILL_FIELD.z0.toFixed(1)}, ${(FIELD.z0 + FIELD.size).toFixed(1)} - at.y));
             vec4 cover = texture2D(coverMap, field);
             vec3 wide = texture2D(patches, at / 23.0).rgb;
             float seed = root.z; float seed2 = fract(seed * 57.31);
-            float away = length(vec3(at - eye.xz, eye.y * ${RISE.toFixed(1)}));
+            float away = length(vec3(at - eye.xz, raised));
             float reach = ${i === 0 ? '1.0' : `smoothstep(${(spec.from - 1.5).toFixed(1)}, ${(spec.from + 1).toFixed(1)}, away + seed2 * 1.2)`} * (1.0 - smoothstep(${(spec.to - (i === 2 ? 14 : 1.5)).toFixed(1)}, ${(spec.to + 1).toFixed(1)}, away + seed2 * ${i === 2 ? '6.0' : '1.2'}));
-            float grown = step(seed2, cover.r * (0.55 + 0.6 * wide.b)) * step(max(abs(field.x - 0.5), abs(field.y - 0.5)), 0.495) * reach;
+            float grown = step(seed2, cover.r * (0.55 + 0.6 * wide.b)) * step(0.5, rim) * reach;
             float tall = (0.05 + 0.30 * cover.g * cover.g + 0.05 * wide.b) * (0.55 + 0.75 * seed) * (seed > 0.975 ? 1.7 : 1.0) * grown;
             // Snow bows the grass down and swallows all but the longest.
             tall *= 1.0 - 0.25 * snow;
@@ -180,7 +185,7 @@ export class Grass {
   update(eye: THREE.Vector3, wedge: Wedge, turned: boolean, gaps: Gap[] | null): void {
     if (!turned && this.last.distanceToSquared(eye) < 0.25) return;
     this.last.copy(eye);
-    const [cx, cz] = GROUNDS.play.center;
+    const up = this.raised.value = Math.max(0, eye.y - (eye.z < HILL_FROM ? groundHeight(eye.x, eye.z) : 0)) * RISE;
     for (const { spec, mesh, cells } of this.levels) {
       let n = 0;
       const half = Math.ceil(spec.to / spec.size) + 1;
@@ -189,9 +194,8 @@ export class Grass {
         const x = (ox + i) * spec.size; const z = (oz + j) * spec.size;
         const mx = x + spec.size / 2; const mz = z + spec.size / 2;
         const d = Math.hypot(mx - eye.x, mz - eye.z); const r = spec.size * 0.71;
-        const up = eye.y * RISE;
         if (Math.hypot(Math.max(0, d - r), up) > spec.to + 1 || Math.hypot(d + r, up) < spec.from - 2.7) continue;
-        if (Math.max(Math.abs(mx - cx), Math.abs(mz - cz)) > FIELD.size / 2 + r || !wedgeSees(wedge, mx, mz, r + 0.7) || !this.grows(x, z, spec.size)) continue;
+        if (!inFields(mx, mz, r) || !wedgeSees(wedge, mx, mz, r + 0.7) || !this.grows(x, z, spec.size)) continue;
         if (gaps ? !gapsSee(gaps, eye.x, eye.z, mx, mz, r + 0.7) : wedge.half < Math.PI && behindHouse(eye, mx, mz, r + 0.7)) continue;
         if (n >= cells.count) break;
         cells.setXY(n++, x, z);

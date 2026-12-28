@@ -83,5 +83,16 @@
   "feather":      { "vertexColor": true, "rough": 0.6 },
   "boat-paint":   { "tex": "oak", "color": [0.30, 0.40, 0.38], "rough": 0.75 },
   "eye":          { "vertexColor": true, "rough": 0.12 },
-  "glass":        { "color": [1, 1, 1], "rough": 0.02, "glass": true }
+  "glass":        { "color": [1, 1, 1], "rough": 0.02, "glass": true },
+  "tile-grey": {"tex": "stone-tile", "color": [0.235, 0.255, 0.275], "rough": 0.8},
+  "temple-wood": {"tex": "oak", "color": [0.33, 0.2, 0.13], "rough": 0.85},
+  "temple-post": {"tex": "oak", "color": [0.43, 0.165, 0.1], "rough": 0.8},
+  "ochre": {"tex": "plaster", "color": [0.86, 0.58, 0.27]},
+  "lime": {"tex": "plaster", "color": [0.93, 0.9, 0.82]},
+  "paper-glow": {"color": [0.92, 0.84, 0.66], "rough": 0.9},
+  "bronze": {"color": [0.13, 0.125, 0.085], "rough": 0.45, "metal": 0.75},
+  "bamboo-pole": {"color": [0.42, 0.33, 0.16], "rough": 0.5},
+  "kerb": {"tex": "stone-tile", "color": [0.6, 0.61, 0.54]},
+  "old-stone": {"tex": "stone-tile", "color": [0.5, 0.53, 0.45]},
+  "joint": {"color": [0.075, 0.072, 0.055], "rough": 0.95}
 }

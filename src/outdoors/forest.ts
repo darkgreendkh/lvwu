@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
-import { blossoming, speciesAt, treeSpots, type Species } from '../layout/trees';
+import { rectAway } from '../layout/hill';
+import { blossoming, clearOfTemple, speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
 import { SEASON, THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
 import { TWIG_GLSL } from '../weather/snow';
@@ -41,7 +42,7 @@ function woods(): Tree[] {
     const n = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1; const m = Math.abs(Math.sin(i * 269.5 + j * 183.3) * 43758.5453) % 1;
     const x = cx + (i + n * 0.95) * step; const z = cz + (j + m * 0.95) * step;
     const r = Math.hypot(x - cx, z - cz);
-    if (r < 118 || r > 285) continue;
+    if (r < 118 || r > 285 || !clearOfTemple(x, z)) continue;
     // Conifers take over in stands and toward the tops; the odd giant breaks the skyline.
     const stand = 0.5 + 0.5 * Math.sin(x * 0.041 + 2) * Math.cos(z * 0.037 + 1);
     const { species, variant } = speciesAt(x, z, (m * 5.3) % 1 < 0.2 + 0.45 * stand + 0.25 * ((r - 118) / 167));
@@ -83,7 +84,9 @@ export class Forest {
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>, surfaces: Surfaces, private readonly u: OutdoorUniforms) {
     const reach = GROUNDS.play.radius + MID + 2;
-    this.near = SPECIES.flatMap((_, s) => [0, 1, 2].map((v) => this.trees.filter((t) => t.kind === s * 3 + v && Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach)));
+    // Round the lake, and round the ways and clearings on the hill.
+    const close = (t: Tree): boolean => Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach || rectAway(t.x, t.z, -10, -56, 27, 43) < MID + 2;
+    this.near = SPECIES.flatMap((_, s) => [0, 1, 2].map((v) => this.trees.filter((t) => t.kind === s * 3 + v && close(t))));
     this.places = this.near.map((trees) => placesOf(trees, (_x, _z, i) => trees[i].y - 0.1));
     const make = (kind: number, lod: number, mats: Record<'bark' | 'leaf', THREE.Material>): THREE.InstancedMesh[] => (['bark', 'leaf'] as const).map((part) => {
       const source = plants.getObjectByName(`${SPECIES[Math.floor(kind / 3)]}-${kind % 3}-${lod}-${part}`) as THREE.Mesh;

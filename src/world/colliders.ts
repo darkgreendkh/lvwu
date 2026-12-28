@@ -1,5 +1,6 @@
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
+import { FENCES, HILL, TRAILS, hillRamps, hillSolids } from '../layout/hill';
 import { furnitureSolids } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import { solidRocks } from '../layout/undergrowth';
@@ -63,6 +64,27 @@ function addShoreGuards(physics: PhysicsWorld): void {
   wall(JETTY.x0, JETTY.z1, JETTY.x1, JETTY.z1, JETTY.y);
 }
 
+/** The hill has a ground of its own, as fine as the lake's, on the same lattice where the two overlap. */
+const HILL_CENTRE = HILL.field.z0 + GROUND_SIZE / 2;
+/** Nobody goes farther than this into the woods up there. */
+function addHill(physics: PhysicsWorld): void {
+  const heights = new Float32Array(GROUND_SAMPLES * GROUND_SAMPLES); const at = (i: number): number => -GROUND_SIZE / 2 + (i * GROUND_SIZE) / (GROUND_SAMPLES - 1);
+  for (let i = 0; i < GROUND_SAMPLES; i++) for (let j = 0; j < GROUND_SAMPLES; j++) {
+    const x = at(i); const z = HILL_CENTRE + at(j); const bank = TRAILS.main.at(x, z);
+    // Up the bank one walks on the middle of its broad steps, not on the slope beneath them.
+    heights[i * GROUND_SAMPLES + j] = groundHeight(x, z) + (bank.d < 0.9 && bank.y > 1.4 && bank.y < HILL.bank ? 0.07 : 0);
+  }
+  physics.addHeightfield(heights, GROUND_SAMPLES, GROUND_SIZE, 0, HILL_CENTRE);
+  for (const s of hillSolids()) addSolid(physics, s);
+  for (const r of hillRamps()) addRamp(physics, r);
+  for (const line of FENCES) for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1]; const [bx, bz] = line[i]; const long = Math.hypot(bx - ax, bz - az); const y = [groundHeight(ax, az), groundHeight(bx, bz), groundHeight((ax + bx) / 2, (az + bz) / 2)]; const low = Math.min(...y) - 2; const high = Math.max(...y) + 5;
+    physics.addBox({ x: (ax + bx) / 2, y: (low + high) / 2, z: (az + bz) / 2 }, { x: long / 2 + 0.1, y: (high - low) / 2, z: 0.1 }, Math.atan2(-(bz - az), bx - ax), 0, { guard: true });
+  }
+  // Nobody climbs over the temple's walls, nor over its rail.
+  for (const s of hillSolids()) if (/^(yard|rail|temple-gate-wall)/.test(s.id)) physics.addBox({ x: s.center[0], y: s.center[1] + 3, z: s.center[2] }, { x: s.size[0] / 2, y: 4, z: 0.12 + (s.size[2] > 1 ? s.size[2] / 2 : 0) }, s.rotY, 0, { guard: true });
+}
+
 export function buildColliders(physics: PhysicsWorld, house: House): void {
   const [cx, cz] = GROUNDS.play.center;
   const heights = new Float32Array(GROUND_SAMPLES * GROUND_SAMPLES);
@@ -75,9 +97,11 @@ export function buildColliders(physics: PhysicsWorld, house: House): void {
   for (const r of house.ramps) addRamp(physics, r);
   addShoreGuards(physics);
   for (const t of treeSpots()) {
-    if (Math.hypot(t.x - cx, t.z - cz) > GROUNDS.play.radius + 1) continue;
+    if (Math.hypot(t.x - cx, t.z - cz) > GROUNDS.play.radius + 1 && !(t.z < -14 && t.z > -100 && t.x > -40 && t.x < 22)) continue;
     physics.addCylinder({ x: t.x, y: groundHeight(t.x, t.z) + 1.5, z: t.z }, t.height * 0.025, 2);
   }
   for (const r of solidRocks()) physics.addCylinder({ x: r.x, y: r.y + r.r * 0.3, z: r.z }, r.r, r.r);
-  physics.addBoundaryWall(GROUNDS.play.radius, 20, 64, { guard: true }, cx, cz);
+  // Open to the north, between the ends of the hill's fences.
+  physics.addBoundaryWall(GROUNDS.play.radius, 20, 64, { guard: true, open: (x, z) => z < -11 && x > FENCES[0][0][0] && x < FENCES[1][0][0] }, cx, cz);
+  addHill(physics);
 }

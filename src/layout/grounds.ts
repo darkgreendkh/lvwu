@@ -1,4 +1,5 @@
 import data from '../../layout/grounds.json';
+import { HILL_FROM, hillCover, hillHeight, setHillGround } from './hill';
 import type { SeatPlace, Solid, Vec3 } from './types';
 
 export const GROUNDS = data;
@@ -177,7 +178,7 @@ export function pathMask(x: number, z: number): number {
   const dz = to[1] - from[1];
   const t = Math.min(1, Math.max(0, ((x - from[0]) * dx + (z - from[1]) * dz) / (dx * dx + dz * dz)));
   const d = Math.hypot(x - from[0] - dx * t, z - from[1] - dz * t);
-  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z));
+  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z), z < HILL_FROM ? hillCover(x, z).path : 0);
 }
 
 function roll(x: number, z: number): number {
@@ -193,8 +194,11 @@ function lakeBed(x: number, z: number, d: number): number {
   return WATER_Y + 0.15 - 0.7 * smoothstep(0, edge, -d) - 1.8 * (1 - 0.6 * patch(data.lake.shallows, x, z)) * smoothstep(0.75 * edge + 1.3 * shelf * (1 - rock), 7.4 + 2.4 * shelf + sand - 3.5 * rock, -d);
 }
 
-/** Bare ground, without decks: flat round the house, down to the lake, up into the woods, then hills. */
-export function groundHeight(x: number, z: number): number {
+/** Bare ground, without decks: flat round the house, down to the lake, up into the woods, then hills; behind the gate the way up to the temple is cut into them. */
+export const groundHeight = (x: number, z: number): number => hillHeight(x, z, wildHeight(x, z));
+setHillGround(groundHeight);
+
+function wildHeight(x: number, z: number): number {
   const d = shoreDistance(x, z);
   if (d < 0) return lakeBed(x, z, d);
   const wild = smoothstep(2, 14, houseDistance(x, z));

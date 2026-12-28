@@ -806,13 +806,12 @@ def low_plants():
     return out
 
 
-def build(lod=1, radius=75):
+def build(lod=1, radius=75, field='ground'):
     """The woods round the house, as in the game, for renders and light baking."""
     src = models(lod)
     root = bpy.data.collections.new('woods'); bpy.context.scene.collection.children.link(root)
     out = []
-    cx, cz = LAYOUT['ground']['center']
-    g = LAYOUT['ground']; h = np.array(g['heights']).reshape(g['samples'], -1)
+    g = LAYOUT[field]; cx, cz = g['center']; h = np.array(g['heights']).reshape(g['samples'], -1)
     def ground(x, z):
         i, j = ((v - c + g['size'] / 2) / g['size'] * (g['samples'] - 1) for v, c in ((x, cx), (z, cz)))
         return float(h[min(200, max(0, round(j))), min(200, max(0, round(i)))])

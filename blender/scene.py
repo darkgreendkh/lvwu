@@ -36,9 +36,9 @@ def firelight(color=(1.0, 0.40, 0.115)):
         o = bpy.data.objects.new(f'Lamp-flame{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(-5.33, y, z)
 
 
-def terrain():
-    """Bare ground and water: what bounces light into the rooms."""
-    g = LAYOUT['ground']
+def terrain(g=None):
+    """Bare ground and water: what bounces light into the rooms. With the hill's square: the slope behind the gate and its two pools."""
+    hill = g is not None; g = g or LAYOUT['ground']
     n, size, (cx, cz) = g['samples'], g['size'], g['center']
     h = np.array(g['heights']).reshape(n, n)
     bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
@@ -49,6 +49,10 @@ def terrain():
             f = bm.faces.new((v[j][i], v[j + 1][i], v[j + 1][i + 1], v[j][i + 1]))
             for lp in f.loops: lp[layer].uv = (lp.vert.co.x, lp.vert.co.z)
     ground = finish(bm, 'ground', 'ground', uv=True)
+    if hill:
+        h_ = json.load(open(path('layout/hill.json'), encoding='utf8')); pools = []
+        for k in ('pond', 'spring'): bpy.ops.mesh.primitive_circle_add(vertices=48, radius=1, fill_type='NGON', location=V(h_[k]['at'][0], h_[k]['y'], h_[k]['at'][1])); o = bpy.context.object; o.scale = (*[v * 1.06 for v in h_[k]['r']], 1); o.data.materials.append(material('water')); pools.append(o)
+        return [ground, *pools]
     bm = bmesh.new(); bm.loops.layers.uv.new('UVMap')
     f = bm.faces.new([bm.verts.new((x, LAYOUT['waterY'], z)) for x, z in LAYOUT['shoreline']]); f.normal_update()
     if f.normal.y < 0: f.normal_flip()
@@ -84,6 +88,8 @@ def assemble(what):
         import glasshouse
         for k, obs in glasshouse.build(weather()['plants']).items(): out[k] = out.get(k, []) + obs
     if 'ground' in what: out['ground'] = terrain()
+    if 'hill' in what:          # behind the gate, lit by itself: too far from the house to matter to it
+        import grove, hill, plants, temple; out['hill'] = terrain(LAYOUT['hill']); out['tea'], out['temple'] = hill.build(), temple.build(); out['plants'] = grove.build(); plants.SEASON['now'] = weather()['plants']; out['plants'] += plants.build(field='hill')
     if 'creeper' in what:
         import border, creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants']) + border.build(weather()['plants'])
     if 'plants' in what:
@@ -94,7 +100,7 @@ def assemble(what):
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
     for k, obs in out.items():
-        if k not in ('ground', 'plants', 'creeper'): obs += split_cards(obs)
+        if k not in ('ground', 'hill', 'plants', 'creeper'): obs += split_cards(obs)
     light()
     return out
 

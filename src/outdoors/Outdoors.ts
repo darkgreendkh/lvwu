@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Surfaces } from '../render/surfaces';
 import { GROUND_COVER, type SceneSpec } from '../scenes';
+import { Bamboo } from './Bamboo';
 import { Forest } from './forest';
 import { Grass } from './grass';
 import { buildWater, type Struck } from './lake';
@@ -33,6 +34,7 @@ const CUT: Record<SceneSpec['plants'], number> = { spring: 0.75, summer: 1, autu
 export class Outdoors {
   readonly group = new THREE.Group();
   readonly forest: Forest;
+  readonly bamboo: Bamboo;
   readonly grass: Grass;
   readonly undergrowth: Undergrowth;
   readonly litter: Litter;
@@ -48,6 +50,7 @@ export class Outdoors {
     const noise = noiseTexture(512, 5, 4242);
     WEATHER.patches.value = noise;
     this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms);
+    this.bamboo = new Bamboo(this.uniforms);
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
     this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
@@ -57,7 +60,7 @@ export class Outdoors {
     // Where flowers and ferns grow, as far from the glasshouse as a firefly strays.
     const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5 && porchDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
     this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
-    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
+    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.bamboo.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -70,7 +73,7 @@ export class Outdoors {
     const turned = Math.acos(Math.min(1, wedge.dx * this.dx + wedge.dz * this.dz)) > 0.06 || Math.abs(wedge.half - this.half) > 0.04;
     if (turned) { this.dx = wedge.dx; this.dz = wedge.dz; this.half = wedge.half; }
     this.forest.update(dt, eye, wedge, turned);
-    const sorted = this.undergrowth.update(eye, wedge, turned);
+    const sorted = [this.undergrowth.update(eye, wedge, turned), this.bamboo.update(eye, wedge, turned)].some(Boolean);
     this.grass.update(eye, wedge, turned || gaps !== this.gaps, gaps);
     this.gaps = gaps;
     return sorted;
@@ -80,7 +83,7 @@ export class Outdoors {
   strike(x: number, z: number, force: number): void { (this.water.userData.struck as Struck).add(x, z, this.uniforms.time.value, force); }
 
   /** Whether the shadow picture is about to be drawn anew: the plants that are there only to throw shadows are left out of every other frame. */
-  shade(on: boolean): void { this.forest.shading = this.undergrowth.shading = this.water.userData.busy = on; }
+  shade(on: boolean): void { this.forest.shading = this.bamboo.shading = this.undergrowth.shading = this.water.userData.busy = on; }
 
   /** Another season: new pictures on the same plants, other things on the ground. */
   wear(tex: PlantPictures, plants: SceneSpec['plants']): void {

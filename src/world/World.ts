@@ -36,7 +36,7 @@ import { Panes } from '../weather/Panes';
 import { GlassRoof } from '../weather/GlassRoof';
 import { Swing } from './Swing';
 import { Rain } from '../weather/Rain';
-import { isOpen, mapShelter } from '../weather/shelter';
+import { isOpen, mapShelter, mapUphill } from '../weather/shelter';
 import { AWNING, overBoards, underCloth } from '../weather/awning';
 import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
@@ -45,7 +45,7 @@ import { Household } from './Household';
 import { Border } from './Border';
 import { Creeper } from './Creeper';
 import { Wisteria } from './Wisteria';
-import { GlowMixer, type GlowSource } from '../render/glow';
+import { GLOW_PARTS, GlowMixer, type GlowPart, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
 import type { LampsRound } from './LampsRound';
 import { hideNorth, northOf, type Northern } from './north';
@@ -249,8 +249,8 @@ export class World {
     if (!assets || !reflections) return;
     const { models } = assets;
     const wear = (): void => {
-      const { spec, light } = this.current!; const full = spec.night ? Math.PI / KEEP : Math.PI;
-      for (const g of LATER) for (const m of assets.lit[g]) { m.lightMap = light[g]; m.lightMapIntensity = full; }
+      const { spec } = this.current!; const full = spec.night ? Math.PI / KEEP : Math.PI;
+      for (const g of LATER) { const map = this.lightFor(g, this.current!); for (const m of assets.lit[g]) { m.lightMap = map; m.lightMapIntensity = full; } }
       for (const m of rest.materials) { const room = m.userData.room as RoomId | null | undefined; if (room) m.envMap = reflections.rooms[room] ?? assets.blank; }
       household.enter(this.current!.spec, this.sunlight, reflections);
       for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) for (const m of list) m.envMap ??= reflections.rooms[room] ?? assets.blank;
@@ -302,7 +302,8 @@ export class World {
       this.storeys.first.push(mirror);
     }
     this.setQuality(this.quality);
-    this.survey([models.room, models.suite, ...this.items.values()]);
+    this.scene.updateMatrixWorld(true); mapUphill(renderer, this.scene, [models.tea, models.temple]);
+    this.survey([models.room, models.suite, models.tea, models.temple, ...this.items.values()]); this.circuits.stale = true;
     this.household = household; this.storeys.ground.push(household.fridge.group);
     household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
     for (const id of DOOR_IDS) this.door(id).heed = () => household.cat.spot.awake && household.cat.mind.between(id);
@@ -379,7 +380,7 @@ export class World {
     // Out of doors at night, moonlight and lamps are added up beforehand (src/render/glow.ts).
     if (!glow) mixer.release();
     for (const [g, materials] of Object.entries(assets.lit) as [Group, THREE.MeshStandardMaterial[]][]) {
-      const map = glow && (g === 'outside' || g === 'terrace' || g === 'glasshouse') ? mixer.target(g, next.light[g]) : next.light[g];
+      const map = this.lightFor(g, next);
       for (const m of materials) { m.lightMap = map; m.lightMapIntensity = night ? Math.PI / KEEP : Math.PI; }
     }
     this.dimmed = '';
@@ -431,6 +432,9 @@ export class World {
     this.update(0, feet);
   }
 
+  /** The baked light of one part, or the picture where moonlight and lamps are added up. */
+  private lightFor(g: Group, scene: SceneAssets): THREE.Texture { const own = scene.light[g]; return own && scene.glow && (GLOW_PARTS as readonly string[]).includes(g) ? this.mixer!.target(g as GlowPart, own) : own; }
+
   /** three turns the sky into reflections in the middle of the first draw that needs them, and loses count of that draw's textures: so let that be a draw of no account. */
   private prepareReflections(sky: THREE.Texture, renderer: THREE.WebGLRenderer): void {
     const scene = new THREE.Scene(); const shape = new THREE.PlaneGeometry(1, 1); const target = new THREE.WebGLRenderTarget(4, 4);
@@ -454,7 +458,7 @@ export class World {
     if (!current.glow) return;
     const there = night ? OUT_THERE : OUT_THERE * AT_DUSK;
     const power = (id: string): number => level(id) * LAMP_TUNING[id].power * there;
-    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, glasshouse: current.light.glasshouse, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
+    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, glasshouse: current.light.glasshouse, tea: current.light.tea, temple: current.light.temple, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
       // Two pairs share a picture.
       (id === 'fire' ? fire * there : id === 'stairs' ? (power('stairs') + power('corridor')) / 2 : id === 'bath' ? Math.max(power('bath'), power('vanity') / 2) : power(id)), night ? KEEP : 1);
   }

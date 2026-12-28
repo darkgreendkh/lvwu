@@ -207,6 +207,6 @@ if __name__ == '__main__':
     bpy.context.view_layer.objects.active = obs[0]
     file = path('public/assets/house/extras.glb')
     bpy.ops.export_scene.gltf(filepath=file, use_selection=True, export_format='GLB', export_materials='EXPORT', export_image_format='NONE', export_normals=True, export_tangents=False, export_vertex_color='ACTIVE', export_attributes=True, export_active_vertex_color_when_no_material=False, export_animations=False, export_yup=True)
-    size = slim(file)
+    cat.write_locks(); size = slim(file)
     stamps = path('public/assets/house/manifest.json'); made = json.load(open(stamps)); made['extras'] = int(time.time()); json.dump(made, open(stamps, 'w'))
     print('extras', size, 'bytes', {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in obs})

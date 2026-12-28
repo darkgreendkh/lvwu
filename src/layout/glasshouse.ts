@@ -40,7 +40,7 @@ const box = (id: string, kind: Solid['kind'], min: Vec3, max: Vec3): Solid => ({
   size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
 });
 
-/** Floor, posts, steps and stones. Beams and glass are out of reach: src/person/Follow.ts minds them. */
+/** Floor, posts, steps and stones. Beams and glass are out of reach. */
 export function glasshouseSolids(): Solid[] {
   const out = [box('glasshouse-floor', 'glasshouse', [x0, floor - 0.4, z0], [x1, floor, z1])]; const half = POST / 2;
   POSTS.forEach(({ x, z }, i) => out.push(box(`glasshouse-post-${i}`, 'glasshouse', [x - half, floor, z - half], [x + half, beamAt(x) - 0.03, z + half])));

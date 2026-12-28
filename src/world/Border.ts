@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { REACH, border, type BedPlant } from '../layout/border';
+import { TEMPLE } from '../layout/hill';
 import { OUTER } from '../layout/house';
 import { PORCH } from '../layout/porch';
 import { random } from '../layout/trees';
@@ -130,9 +131,9 @@ function cabbage(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, plants
 
 /** Something evergreen, clipped round, in a tub. */
 function bush(g: Leaves, { x, y, z, size }: BedPlant, i: number, plants: Plants, fine: boolean): void {
-  const r = random(1700 + i); const n = Math.round((fine ? 900 : 420) * size); const c0 = plants === 'winter' ? [0.045, 0.072, 0.028] : [0.050, 0.098, 0.028];
+  const r = random(1700 + i); const n = Math.round((fine ? 2600 : 1000) * size); const c0 = plants === 'winter' ? [0.045, 0.072, 0.028] : [0.050, 0.098, 0.028];
   g.stick(V(x, y - 0.05, z), V(x, y + 0.55 * size, z), 0.03, 0.02, WOOD);
-  for (let k = 0; k < n; k++) { const up = 1 - 1.75 * r(); const a = r() * 6.2832; const s = Math.sqrt(Math.max(0, 1 - up * up)); const o = V(s * Math.cos(a), up, s * Math.sin(a)); const d = 0.55 * size * (0.80 + 0.22 * r()); const k1 = (0.65 + 0.35 * (up + 1) / 2) * (0.8 + 0.4 * r()); const out = o.clone().add(V(r() - 0.5, r() - 0.3, r() - 0.5)).normalize(); const long = (fine ? 0.055 : 0.08) * size ** 0.4; g.leaf(V(x + o.x * d, y + 0.62 * size + o.y * d, z + o.z * d), out, o, long, long * 0.5, [1], [c0[0] * k1, c0[1] * k1, c0[2] * k1]); }
+  for (let k = 0; k < n; k++) { const up = 1 - 1.75 * r(); const a = r() * 6.2832; const s = Math.sqrt(Math.max(0, 1 - up * up)); const o = V(s * Math.cos(a), up, s * Math.sin(a)); const d = 0.55 * size * (0.70 + 0.32 * r()); const k1 = (0.65 + 0.35 * (up + 1) / 2) * (0.8 + 0.4 * r()); const out = o.clone().add(V(r() - 0.5, r() - 0.3, r() - 0.5)).normalize(); const long = (fine ? 0.075 : 0.12) * size ** 0.4; g.leaf(V(x + o.x * d, y + 0.62 * size + o.y * d, z + o.z * d), out, o, long, long * 0.5, [1], [c0[0] * k1, c0[1] * k1, c0[2] * k1]); }
 }
 
 /** All of them in one piece: a single thing to draw. `fine`: for near by. */
@@ -149,6 +150,8 @@ function leafMaterial(u: OutdoorUniforms): THREE.MeshStandardMaterial {
     bindGround(s, u); s.uniforms.nearLamps = NEAR_LAMPS;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
     s.fragmentShader = softGloss(groundLit(s.fragmentShader, 'vAt'))
+      // In the temple they stand on flags, with the ground dark beneath: there the open sky lights them.
+      .replace('bakedSky(vAt)', `mix(bakedSky(vAt), getIBLIrradiance(geometryNormal) * 1.1, smoothstep(${(TEMPLE.y - 0.4).toFixed(2)}, ${(TEMPLE.y - 0.1).toFixed(2)}, vAt.y))`)
       .replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${GROUND_LIGHT_GLSL}`)
       .replace('#include <envmap_common_pars_fragment>', `#include <envmap_common_pars_fragment>\n${NEAR_LAMPS_GLSL}`)
       // One light for both sides: a leaf seen from behind is lit through.

@@ -9,6 +9,8 @@ type Spot = readonly [x: number, z: number];
 const { rect: [x0, z0, x1, z1], floor, posts, roof, swing, table, firewood, way, gate, walls, stones } = data.porch;
 const [rx0, rz0, rx1, rz1] = roof.rect;
 export const PORCH = { x0, z0, x1, z1, floor, /** Boards under metal, and glass before the door, from `split` on east. */ roof: { x0: rx0, z0: rz0, x1: rx1, z1: rz1, split: roof.glassFrom } };
+/** The posts along its front, from west to east, and how thick they are. */
+export const PORCH_POSTS = posts;
 /** The upper side of its roof: one slope, down from the house to the north. */
 export const porchRoofAt = (z: number): number => roof.wall - (roof.wall - roof.eave) * (rz1 - z) / (rz1 - rz0);
 /** Between its floor and its roof, which reaches out over the steps. */

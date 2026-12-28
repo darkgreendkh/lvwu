@@ -85,7 +85,7 @@ def assemble(what):
         for k, obs in glasshouse.build(weather()['plants']).items(): out[k] = out.get(k, []) + obs
     if 'ground' in what: out['ground'] = terrain()
     if 'creeper' in what:
-        import creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants'])
+        import border, creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants']) + border.build(weather()['plants'])
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
     if 'snow' in what:

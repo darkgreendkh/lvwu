@@ -97,8 +97,8 @@ const sideways = (f: string): string => f.replace('lampsNear(vProbeWorld);', 'la
 /** The shoots as half-round ribs on the wall. */
 function ribs(shoots: Shoot[]): THREE.BufferGeometry {
   const at: number[] = []; const normal: number[] = []; const index: number[] = [];
-  for (const { side, points, radius } of shoots) {
-    const { axis, out } = WALLS[side]; const n = new THREE.Vector3(axis === 2 ? out : 0, 0, axis === 0 ? out : 0); const first = at.length / 3;
+  for (const { side, points, radius, off } of shoots) {
+    const { axis, out } = WALLS[side]; const n = off ? new THREE.Vector3(...off) : new THREE.Vector3(axis === 2 ? out : 0, 0, axis === 0 ? out : 0); const first = at.length / 3;
     points.forEach((p, i) => {
       const way = new THREE.Vector3(...points[Math.min(i + 1, points.length - 1)]).sub(new THREE.Vector3(...points[Math.max(i - 1, 0)])); const across = way.cross(n).normalize(); const r = radius * (1 - (0.65 * i) / (points.length - 1));
       const mid = new THREE.Vector3(...p);

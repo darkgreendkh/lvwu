@@ -42,6 +42,7 @@ import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { Halos } from './Halos';
 import { Household } from './Household';
+import { Border } from './Border';
 import { Creeper } from './Creeper';
 import { Wisteria } from './Wisteria';
 import { GlowMixer, type GlowSource } from '../render/glow';
@@ -105,6 +106,7 @@ export class World {
   private mixer: GlowMixer | null = null;
   private creeper: Creeper | null = null;
   private wisteria: Wisteria | null = null;
+  private border: Border | null = null;
   /** The hearth's glow as last painted on the world outside. */
   private fireShown = -1;
   private storeys: Record<'ground' | 'first' | 'roof', THREE.Object3D[]> = { ground: [], first: [], roof: [] };
@@ -211,7 +213,8 @@ export class World {
     this.surroundings.add(this.outdoors.group);
     this.creeper = new Creeper(assets.surfaces);
     this.wisteria = new Wisteria(assets.surfaces);
-    this.scene.add(this.creeper.group, this.wisteria.group);
+    this.border = new Border(this.outdoors.uniforms);
+    this.scene.add(this.creeper.group, this.wisteria.group, this.border.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
     // Windows reach this far into their frames (FRAME in src/layout/house.ts).
     for (const o of models.glass.children) if (o.name !== 'glasshouse-roof' && o.name !== 'porch-glass') this.panes.cover(o, clear, 0.056);
@@ -396,7 +399,7 @@ export class World {
     const moss = assets.models.garden.getObjectByName('moss'); if (moss) moss.visible = !spec.snow;
     // The tender ones go indoors for the winter, and hardy ones take their pots.
     for (const o of assets.models.garden.children) if (o.name !== 'moss') o.visible = (o.name === 'glasshouse-winter') === (spec.plants === 'winter');
-    if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); this.wisteria!.wear(spec.plants); }
+    if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); this.wisteria!.wear(spec.plants); this.border!.wear(spec.plants); }
     outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35);
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? spec.drops ?? 1 : 0;
@@ -637,7 +640,7 @@ export class World {
     const cast = !camera || !farFromHouse(from);
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     this.skip(from, camera);
-    this.creeper?.thin(from, this.quality); this.wisteria?.thin(from, this.quality);
+    this.creeper?.thin(from, this.quality); this.wisteria?.thin(from, this.quality); this.border?.thin(from, this.quality, !!camera);
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(from);
     const resorted = this.outdoors?.update(dt, from, camera, camera ? gapsInSight(from, this.doorShut) : null) ?? false;
     if (this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null)) moving = true;

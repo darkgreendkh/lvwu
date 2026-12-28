@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
-import { blossoming, speciesAt, treeSpots, type Species } from '../layout/trees';
+import { rectAway } from '../layout/hill';
+import { blossoming, clearOfTemple, speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
 import { SEASON, THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
 import { TWIG_GLSL } from '../weather/snow';
@@ -13,8 +14,17 @@ const HEIGHT: Record<Species, number> = { oak: 10, beech: 11, birch: 11, spruce:
 const SPECIES = Object.keys(HEIGHT) as Species[];
 /** Full trees up to here, light ones up to the second distance, flat pictures beyond (metres), and how long a change takes (seconds). */
 const NEAR = 15; const MID = 42; const CHANGE = 0.6;
+/** In the temple the walls hide the trunks and most of the crowns stand over roofs: there both are this much shorter; a little so on the stairs, where all of the slope is in sight. */
+const WALLED = 0.70; const CLIMBING = 0.88;
 /** Trees this near throw live shadows (the shadow box reaches 26 m; long shadows come in from outside it, and the lower the sun the longer they are). */
 export const castsWithin = (sunElevationDeg: number): number => Math.round(16 + 14 / Math.tan(THREE.MathUtils.degToRad(sunElevationDeg)));
+/** Whether the shade of a tree this far east and south falls near by. Close ones always count; farther ones only when they stand between here and the sun. */
+export function shadeReaches(x: number, z: number, casts: number, sun: { x: number; y: number }): boolean {
+  const d = Math.hypot(x, z); if (d >= casts) return false;
+  return d < NEARBY || (x * sun.x + z * sun.y > 0 && Math.abs(x * sun.y - z * sun.x) < NEARBY);
+}
+/** Half the shadow box (26 m) and a crown's width. */
+const NEARBY = 31;
 /** The flat pictures show a square this wide whose bottom edge is 0.15 m below ground (blender/plants.py). */
 const PICTURE = 14.6; const PICTURE_LOW = -0.15;
 /** The empty top of each picture is cut off, or the trunks of the row above would show as specks in the sky. */
@@ -41,7 +51,7 @@ function woods(): Tree[] {
     const n = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1; const m = Math.abs(Math.sin(i * 269.5 + j * 183.3) * 43758.5453) % 1;
     const x = cx + (i + n * 0.95) * step; const z = cz + (j + m * 0.95) * step;
     const r = Math.hypot(x - cx, z - cz);
-    if (r < 118 || r > 285) continue;
+    if (r < 118 || r > 285 || !clearOfTemple(x, z)) continue;
     // Conifers take over in stands and toward the tops; the odd giant breaks the skyline.
     const stand = 0.5 + 0.5 * Math.sin(x * 0.041 + 2) * Math.cos(z * 0.037 + 1);
     const { species, variant } = speciesAt(x, z, (m * 5.3) % 1 < 0.2 + 0.45 * stand + 0.25 * ((r - 118) / 167));
@@ -66,6 +76,8 @@ export class Forest {
   readonly group = new THREE.Group();
   /** How far off a tree still throws a live shadow, metres. */
   casts = castsWithin(35);
+  /** Which way the sun stands on the ground plan: east and south, of length 1. */
+  readonly sun = new THREE.Vector2(0, 1);
   /** Shadows of thinner crowns: without the twigs that `leafy` leaves out. */
   private readonly bareShade = bareShade();
   private readonly trees = woods();
@@ -83,7 +95,9 @@ export class Forest {
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>, surfaces: Surfaces, private readonly u: OutdoorUniforms) {
     const reach = GROUNDS.play.radius + MID + 2;
-    this.near = SPECIES.flatMap((_, s) => [0, 1, 2].map((v) => this.trees.filter((t) => t.kind === s * 3 + v && Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach)));
+    // Round the lake, and round the ways and clearings on the hill.
+    const close = (t: Tree): boolean => Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach || rectAway(t.x, t.z, -10, -56, 27, 43) < MID + 2;
+    this.near = SPECIES.flatMap((_, s) => [0, 1, 2].map((v) => this.trees.filter((t) => t.kind === s * 3 + v && close(t))));
     this.places = this.near.map((trees) => placesOf(trees, (_x, _z, i) => trees[i].y - 0.1));
     const make = (kind: number, lod: number, mats: Record<'bark' | 'leaf', THREE.Material>): THREE.InstancedMesh[] => (['bark', 'leaf'] as const).map((part) => {
       const source = plants.getObjectByName(`${SPECIES[Math.floor(kind / 3)]}-${kind % 3}-${lod}-${part}`) as THREE.Mesh;
@@ -181,12 +195,13 @@ export class Forest {
     const step = dt <= 0 || this.last.distanceTo(eye) > 5 ? 1 : dt / CHANGE;
     const toward = (v: number, on: boolean): number => (on ? Math.min(1, v + step) : Math.max(0, v - step));
     this.changing = false;
+    const reach = eye.z < -76 ? WALLED : eye.z < -50 ? CLIMBING : 1;
     for (const t of this.near.flat()) {
       const d = Math.hypot(t.x - eye.x, t.z - eye.z);
       // Half a metre of slack keeps a tree from flickering between two levels.
-      const full = toward(t.full, d < NEAR + (t.full > 0.5 ? 0.5 : -0.5));
+      const full = toward(t.full, d < NEAR * reach + (t.full > 0.5 ? 0.5 : -0.5));
       // There are no flat pictures of trees in flower: the few there are stay models.
-      const flat = toward(t.flat, !(t.bloom && SEASON.spring.value) && d > MID + (t.flat > 0.5 ? -0.5 : 0.5));
+      const flat = toward(t.flat, !(t.bloom && SEASON.spring.value) && d > MID * reach + (t.flat > 0.5 ? -0.5 : 0.5));
       if (flat !== t.flat) { tile.setW(t.index, 10 + flat); tile.needsUpdate = true; }
       t.full = full; t.flat = flat;
       if ((full > 0 && full < 1) || (flat > 0 && flat < 1)) this.changing = true;
@@ -218,7 +233,7 @@ export class Forest {
       for (const mesh of meshes) mesh.count = n;
     }
     if (recast) for (const { kind, meshes } of this.casters) {
-      const n = fill(kind, meshes, false, (t) => (Math.hypot(t.x - eye.x, t.z - eye.z) < this.casts ? 1 : 0));
+      const n = fill(kind, meshes, false, (t) => (shadeReaches(t.x - eye.x, t.z - eye.z, this.casts, this.sun) ? 1 : 0));
       for (const mesh of meshes) { mesh.count = 0; mesh.userData.shadows = n; }
     }
   }

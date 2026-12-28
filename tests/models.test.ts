@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GLASSHOUSE, POSTS, glassAt, underGlass } from '../src/layout/glasshouse';
 import { OUTER, SWITCHES, expandHouse, rotate } from '../src/layout/house';
+import { PORCH } from '../src/layout/porch';
 import { openModel } from '../src/render/unpack';
 import { SCENES, lamplit } from '../src/scenes';
 
@@ -153,7 +154,9 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
 
   it('have a leaf for every door', () => {
     const names = readModel('doors').nodes.map((n) => n.name);
-    for (const d of expandHouse().doors) expect(names).toContain(d.id);
+    for (const d of expandHouse().doors) if (d.id !== 'gate') expect(names).toContain(d.id);
+    // These move with the light that was baked on them: the gate and the swing.
+    for (const id of ['gate-0', 'gate-1', 'porch-swing']) expect(readModel('outside').nodes.map((n) => n.name)).toContain(id);
   });
 
   it('have every wall switch where the layout puts it', () => {
@@ -193,11 +196,11 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
     expect(existsSync(`${DIR}/fridge.exr`)).toBe(true);
   });
 
-  it('keep the plants of the arbour under its beams, with hardy ones for the winter', () => {
+  it('keep the plants of the arbour under its beams, but for the pot in the porch, with hardy ones for the winter', () => {
     const { nodes, ...g } = readModel('garden'); const { roof } = GLASSHOUSE;
     for (const name of ['glasshouse-plants', 'glasshouse-winter']) {
       const n = nodes.find((o) => o.name === name); expect(n, name).toBeDefined(); const grown = extents({ nodes, ...g }, n!);
-      expect(grown.min[0]).toBeGreaterThan(roof.x0); expect(grown.max[0]).toBeLessThan(-6); expect(grown.min[2]).toBeGreaterThan(roof.z0 - 0.06); expect(grown.max[2]).toBeLessThan(roof.z1); expect(grown.max[1]).toBeLessThan(2.95);
+      expect(grown.min[0]).toBeGreaterThan(roof.x0); expect(grown.max[0]).toBeLessThan(PORCH.x0 + 0.8); expect(grown.min[2]).toBeGreaterThan(OUTER.z0 - 1.05); expect(grown.max[2]).toBeLessThan(roof.z1); expect(grown.max[1]).toBeLessThan(2.95);
     }
     expect(nodes.some((o) => /basket|hanging/.test(o.name))).toBe(false);
   });

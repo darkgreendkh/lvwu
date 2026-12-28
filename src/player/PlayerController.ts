@@ -251,6 +251,8 @@ export class PlayerController {
         this.standUp();
         return;
       }
+      // Some seats swing a little.
+      this.toEye.set(this.seat.position.x, this.seat.position.y + (this.seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET), this.seat.position.z);
       this.transitionT = Math.min(1, this.transitionT + dt / SIT_TRANSITION_TIME);
       const u = smoothstep01(this.transitionT);
       this.camera.position.lerpVectors(this.fromEye, this.toEye, u);
@@ -278,7 +280,7 @@ export class PlayerController {
         this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
         this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       }
-      this.camera.position.copy(this.toEye);
+      this.camera.position.copy(this.toEye.set(this.seat.position.x, this.seat.position.y + (this.seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET), this.seat.position.z));
       this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
       return;
     }

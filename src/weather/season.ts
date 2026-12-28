@@ -1,3 +1,4 @@
+import { HILL } from '../layout/hill';
 import type { SceneSpec } from '../scenes';
 import { WEATHER } from './state';
 
@@ -23,6 +24,8 @@ export function bindSeason(s: { uniforms: Record<string, { value: unknown }> }):
 export const TREE_TONE_GLSL = /* glsl */`
 uniform float spring, autumn;
 vec3 treeTone(vec2 stem) {
+  // The old ginkgo in the temple's court turns all to gold.
+  if (distance(stem, vec2(${HILL.temple.ginkgo[0].toFixed(1)}, ${HILL.temple.ginkgo[1].toFixed(1)})) < 0.5) return mix(vec3(1.05, 1.12, 0.8), vec3(2.1, 1.75, 0.42), autumn);
   float t = 0.5 + 0.5 * sin(stem.x * 5.1 + stem.y * 3.3);
   return mix(vec3(1.0), mix(vec3(0.72, 1.10, 1.0), vec3(1.12, 0.84, 0.9), t), autumn) * mix(vec3(1.0), mix(vec3(1.02, 1.26, 0.85), vec3(1.34, 1.42, 0.95), t), spring);
 }`;

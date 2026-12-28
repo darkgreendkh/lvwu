@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundHeight } from '../layout/grounds';
+import uphill from '../../layout/hill-lamps.json';
 import { LIGHTS, OUTDOOR_LIGHTS, bulbsOf, expandHouse, rotate } from '../layout/house';
 import type { Vec3 } from '../layout/types';
 import { FIRE_COLOR, LAMP_COLOR } from '../render/warmth';
@@ -7,7 +8,7 @@ import { WEATHER } from '../weather/state';
 
 /** How strongly each kind of lamp blooms, and how wide, metres. */
 const BLOOM: Record<string, [strength: number, radius: number]> = {
-  lantern: [1, 0.55], downlight: [0.5, 0.35], candle: [0.35, 0.22], post: [0.6, 0.4], string: [0.45, 0.24], pendant: [0.45, 0.4],
+  lantern: [1, 0.55], downlight: [0.5, 0.35], candle: [0.35, 0.22], post: [0.6, 0.4], string: [0.45, 0.24], pendant: [0.45, 0.4], woven: [0.4, 0.42], eaves: [0.55, 0.34],
   drum: [0.45, 0.6], dome: [0.5, 0.3], opal: [0.75, 0.42], disc: [0.4, 0.3], sconce: [0.6, 0.32], arm: [0.25, 0.2], bulb: [0.4, 0.2],
   'floor-lamp': [0.45, 0.5], 'dining-pendant': [0.4, 0.26], 'bed-lamp': [0.45, 0.34], 'desk-lamp': [0.3, 0.26], fire: [0.7, 1.0],
 };
@@ -25,6 +26,7 @@ function bulbs(): { at: Vec3; id: string; kind: string; /** Which way the wall l
     ...OUTDOOR_LIGHTS.flatMap((g) => g.fixtures.flatMap((f) => bulbsOf(f, groundHeight).map((at) => ({ at, id: g.id as string, kind: f.type as string, face: f.type === 'downlight' ? NORTH : (f as { face?: [number, number] }).face, outside: true })))),
     ...LIGHTS.flatMap((g) => g.fixtures.map((f) => { const [up, out] = LIFT[f.type]; const [fx, fz] = f.face ?? [0, 0]; return { at: [f.at[0] + fx * out, levels[f.level] + f.y + up, f.at[1] + fz * out] as Vec3, id: g.id, kind: f.type as string, face: f.face as [number, number] | undefined }; })),
     ...furniture.filter((f) => f.id in STANDS).flatMap((f) => STANDS[f.id].map(([x, y, z]) => { const [dx, dz] = rotate(x, z, f.rotY); return { at: [f.base[0] + dx, f.base[1] + y, f.base[2] + dz] as Vec3, id: f.id, kind: f.id }; })),
+    ...(['tea', 'temple'] as const).flatMap((id) => (uphill[id] as number[][]).map(([x, y, z, , r]) => ({ at: [x, y, z] as Vec3, id, kind: r < 0.035 ? 'candle' : 'post', outside: true }))),
     { at: [-5.2, 0.86, 0.3], id: 'fire', kind: 'fire' },
   ];
 }

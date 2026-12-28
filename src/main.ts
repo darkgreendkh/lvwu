@@ -115,14 +115,17 @@ async function start(): Promise<void> {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
     d.onMove = (what) => {
       if (d.spec.type === 'slider') { if (what !== 'latch') sound.play('slide', { at }); }
-      else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', { at });
+      // The gate is a light thing.
+      else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', d.id === 'gate' ? { at, gain: 0.5, pitch: 1.2, outdoors: true } : { at });
     };
   }
   player.onSitChange = ({ sitting, seatId }) => {
     if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
-    const cue: Cue = !sitting ? 'cloth' : /sofa|armchair/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
+    const cue: Cue = seatId === 'spring-soak' ? 'oar' : !sitting ? 'cloth' : /sofa|armchair|swing/.test(seatId ?? '') ? 'cushion' : seatId?.includes('chair') ? 'chair' : 'cloth';
     sound.play(cue, { gain: sitting ? 1 : 0.6 });
+    if (sitting && seatId === world.swing.seat.id) world.swing.push();
   };
+  world.swing.onCreak = (gain) => sound.play('rope', { at: world.swing.ropes, gain, outdoors: true, pitch: 0.94 + 0.12 * Math.random() });
   const rugs = [
     ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
     // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
@@ -189,7 +192,7 @@ async function start(): Promise<void> {
   player.attach(physics, { position: new THREE.Vector3(...VIEWS[0].feet), yaw: rad(VIEWS[0].yaw) });
   go(VIEWS[0]);
   addEventListener('keydown', (e) => {
-    const v = /^Digit[1-9]$/.test(e.code) ? VIEWS[Number(e.code.slice(5)) - 1] : undefined;
+    const v = /^Digit[0-9]$/.test(e.code) ? VIEWS[(Number(e.code.slice(5)) + 9) % 10] : undefined;
     if (v && input.active) go(v);
   });
 
@@ -276,7 +279,7 @@ async function start(): Promise<void> {
       if (!player.sitting) steps.update(dt, player.position, player.onGround);
       sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), camera, insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      aimed = interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && !player.sitting && !reading && !photo.on);
+      aimed = interaction.update(camera, physics, world.interactables, input.consumeInteract(), active && (!player.sitting || player.currentSeatId === 'tea-cushion') && !reading && !photo.on);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
@@ -296,7 +299,7 @@ async function start(): Promise<void> {
   async function lookRound(): Promise<void> {
     await compileAll(renderer, world.scene, camera);
     if (still || plan) return;
-    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'glasshouse'];
+    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'gate', 'porch', 'glasshouse', 'bamboo', 'tea', 'spring', 'steps', 'court'];
     for (const id of spots) { still = [...VIEWS, ...STILLS].find((v) => v.id === id)!; first = true; frame(0); }
     still = undefined;
     world.update(0, player.position);
@@ -306,7 +309,7 @@ async function start(): Promise<void> {
     hud.setBusy('屋里的家具还在搬进来…');
     try {
       await world.furnish(await bring(), renderer, camera);
-      const home = world.household!;
+      const home = world.household!; world.hill!.sound = sound;
       home.sound = sound; home.radio.onSwitch = (on) => programme.switch(on);
       home.onPush = (x, z) => player.nudge(x, z);
       home.onRead = () => hud.setHint(doing());

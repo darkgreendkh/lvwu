@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Surfaces } from '../render/surfaces';
 import { GROUND_COVER, type SceneSpec } from '../scenes';
+import { Bamboo } from './Bamboo';
+import { Pools } from './Pools';
 import { Forest } from './forest';
 import { Grass } from './grass';
 import { buildWater } from './lake';
@@ -12,6 +14,7 @@ import { Undergrowth } from './undergrowth';
 import { buildWaterweed } from './waterweed';
 import { NightSky, buildFireflies } from './nightsky';
 import { glasshouseDistance } from '../layout/glasshouse';
+import { porchDistance } from '../layout/porch';
 import { undergrowth } from '../layout/undergrowth';
 import { groundHeight } from '../layout/grounds';
 import { setSeason } from '../weather/season';
@@ -32,6 +35,8 @@ const CUT: Record<SceneSpec['plants'], number> = { spring: 0.75, summer: 1, autu
 export class Outdoors {
   readonly group = new THREE.Group();
   readonly forest: Forest;
+  readonly bamboo: Bamboo;
+  readonly pools: Pools;
   readonly grass: Grass;
   readonly undergrowth: Undergrowth;
   readonly litter: Litter;
@@ -47,16 +52,18 @@ export class Outdoors {
     const noise = noiseTexture(512, 5, 4242);
     WEATHER.patches.value = noise;
     this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms);
+    this.bamboo = new Bamboo(this.uniforms);
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
     this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
     this.weed = buildWaterweed(this.uniforms);
-    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, ...hideInWater()]);
+    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, this.pools.group, ...hideInWater()]);
+    this.pools = new Pools(this.uniforms, noise, toSun, sun);
     this.night = new NightSky(toSun, noise);
     // Where flowers and ferns grow, as far from the glasshouse as a firefly strays.
-    const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
+    const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5 && porchDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
     this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
-    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
+    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.bamboo.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water, this.pools.group);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -69,14 +76,14 @@ export class Outdoors {
     const turned = Math.acos(Math.min(1, wedge.dx * this.dx + wedge.dz * this.dz)) > 0.06 || Math.abs(wedge.half - this.half) > 0.04;
     if (turned) { this.dx = wedge.dx; this.dz = wedge.dz; this.half = wedge.half; }
     this.forest.update(dt, eye, wedge, turned);
-    const sorted = this.undergrowth.update(eye, wedge, turned);
+    const sorted = [this.undergrowth.update(eye, wedge, turned), this.bamboo.update(eye, wedge, turned)].some(Boolean);
     this.grass.update(eye, wedge, turned || gaps !== this.gaps, gaps);
     this.gaps = gaps;
     return sorted;
   }
 
   /** Whether the shadow picture is about to be drawn anew: the plants that are there only to throw shadows are left out of every other frame. */
-  shade(on: boolean): void { this.forest.shading = this.undergrowth.shading = this.water.userData.busy = on; }
+  shade(on: boolean): void { this.forest.shading = this.bamboo.shading = this.undergrowth.shading = this.water.userData.busy = on; }
 
   /** Another season: new pictures on the same plants, other things on the ground. */
   wear(tex: PlantPictures, plants: SceneSpec['plants']): void {

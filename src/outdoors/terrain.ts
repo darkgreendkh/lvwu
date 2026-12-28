@@ -1,28 +1,34 @@
 import * as THREE from 'three';
 import { leafFall } from '../layout/litter';
 import { glasshouseDistance } from '../layout/glasshouse';
+import { HILL_FROM, hillBuilt, hillCover, pondAt, springAt, trailAway } from '../layout/hill';
+import { builtDistance } from '../layout/porch';
 import { GROUNDS, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { SHELTER_GLSL, shelterUniforms } from '../weather/shelter';
 import { LAWN_TONE_GLSL, bindSeason } from '../weather/season';
 import { sparkle } from '../weather/snow';
 import { WEATHER } from '../weather/state';
-import { GROUND_LIGHT_GLSL, bindGround, withFarSun, type OutdoorUniforms } from './shared';
+import { FIELD, GROUND_LIGHT_GLSL, HILL_FIELD, bindGround, withFarSun, type OutdoorUniforms } from './shared';
 
 const [PX, PZ] = GROUNDS.play.center;
 
 /** x: woodland floor, y: gravel path, z: pebbly shore, w: sand and silt, the bed of the lake. The rest is grass. */
 export function groundCover(x: number, z: number): [number, number, number, number] {
   const d = shoreDistance(x, z);
-  const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z));
+  const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z)) * (z < HILL_FROM ? hillCover(x, z).woods : 1);
   // Pebbles lie on the beaches, a few between the headland's rocks, and stop just past the waterline.
   const pebbles = Math.max(beach(x, z), 0.6 * headland(x, z)) * (1 - smoothstep(0.25, 1.5, d)) * smoothstep(-1.5, -0.7, d);
+  // The pond has a bed of silt, the spring one of pebbles.
+  if (z < HILL_FROM) { const pond = 1 - smoothstep(0.95, 1.12, pondAt(x, z)); const spring = 1 - smoothstep(0.98, 1.14, springAt(x, z)); if (pond + spring > 0) return [woods * (1 - pond - spring), 0, spring, pond]; }
   return [woods, pathMask(x, z), pebbles, 1 - smoothstep(-0.4, 0.2, d)];
 }
 
-/** How deep snow lies: less on the trodden path, none right at the house, the glasshouse or in the water. */
+/** Free of snow: the flagstones up to the temple, swept every morning. */
+const swept = (x: number, z: number): number => Math.min(trailAway('main', x, z, 3) - 0.62, trailAway('tea', x, z, 3) - 0.42, trailAway('spring', x, z, 3) - 0.42);
+/** How deep snow lies: less on the trodden path, none on the flagstones, which are swept, nor right at the house, the porch, the glasshouse or in the water. */
 export function snowDepth(x: number, z: number): number {
-  return 0.075 * (1 - 0.8 * pathMask(x, z)) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.2, 1, glasshouseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
+  return 0.075 * (1 - 0.8 * pathMask(x, z)) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.2, 1, glasshouseDistance(x, z)) * smoothstep(0.02, 0.45, builtDistance(x, z)) * (z < HILL_FROM ? smoothstep(0.02, 0.45, Math.min(hillBuilt(x, z), swept(x, z))) : 1) * smoothstep(0.0, 0.9, shoreDistance(x, z));
 }
 
 function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -89,6 +95,8 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         vec3 leaf = mix(texture2D(woodsC, at / 3.0).rgb, texture2D(woodsC, turned / 4.7).rgb, 0.5) * (1.1 + 0.6 * big.b);
         // Moss and low plants among the leaves.
         leaf = mix(leaf * 0.8, lawn * 0.8, 0.35 + 0.15 * spring + 0.5 * smoothstep(0.3, 0.7, texture2D(patches, turned / 7.3).b));
+        // On the hill one looks down on it from afar, over low green that is not drawn there.
+        leaf = mix(leaf, lawn * 0.55, 0.65 * smoothstep(16.0, 40.0, length(vViewPosition)) * smoothstep(-18.0, -26.0, at.y) * (1.0 - snow) * (1.0 - 0.6 * autumn));
         vec3 path = texture2D(stonesC, at / 0.9).rgb * vec3(1.25, 1.18, 1.05);
         vec3 beach = texture2D(stonesC, turned / 1.7).rgb;
         float damp = 1.0 - smoothstep(${(GROUNDS.lake.waterY + 0.02).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y);
@@ -157,14 +165,16 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
   };
   const group = new THREE.Group();
   const near = new THREE.Mesh(drape(new THREE.PlaneGeometry(100, 100, 300, 300).rotateX(-Math.PI / 2).translate(PX, 0, PZ)), m);
+  // Up the hill as finely as round the lake: the two meet corner to corner.
+  const long = 262 / 3; const hill = new THREE.Mesh(drape(new THREE.PlaneGeometry(100, long, 300, 262).rotateX(-Math.PI / 2).translate(PX, 0, FIELD.z0 - long / 2)), m); hill.name = 'hill-ground';
   const ring = new THREE.RingGeometry(47, 330, 160, 70).rotateX(-Math.PI / 2).translate(PX, 0, PZ);
   const p = ring.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) if (Math.max(Math.abs(p.getX(i) - PX), Math.abs(p.getZ(i) - PZ)) < 49.5) p.setY(i, -0.6);
+  for (let i = 0; i < p.count; i++) if (Math.max(Math.abs(p.getX(i) - PX), Math.abs(p.getZ(i) - PZ)) < 49.5 || Math.abs(p.getX(i) - PX) < 49.5 && p.getZ(i) < PZ && p.getZ(i) > HILL_FIELD.z0 + 0.8) p.setY(i, -0.6);
   const far = new THREE.Mesh(drape(ring), m);
-  near.receiveShadow = true;
+  near.receiveShadow = hill.receiveShadow = true;
   // Both share one program; the flag keeps the shadow code in it.
   far.receiveShadow = true;
-  group.add(near, far);
+  group.add(near, hill, far);
   return group;
 }
 

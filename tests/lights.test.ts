@@ -99,7 +99,8 @@ describe('lamps out of doors', () => {
 
   it('are added to the light outside in the order Blender baked them', () => {
     const src = readFileSync('blender/fixtures.py', 'utf8') as string;
-    const passes = src.slice(src.indexOf('GLOW_PASSES = '), src.indexOf(')]', src.indexOf('GLOW_PASSES = ')));
+    // Those of the hill are baked apart, into the same last picture.
+    const passes = ['HILL_PASSES = ', 'GLOW_PASSES = '].map((n) => src.slice(src.indexOf(n), src.indexOf(')]', src.indexOf(n)))).join('; ');
     GLOW.forEach((ids, i) => ids.forEach((id, k) => expect(passes, id).toMatch(new RegExp(`'-${GLOW_PICTURES[i]}', \\{[^}]*'${id}': RGB\\[${k}\\]`))));
     for (const id of GLOW.flat()) if (id !== 'fire') expect(LAMP_TUNING[id], id).toBeDefined();
   });

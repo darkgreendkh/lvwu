@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { inGlasshouse } from '../src/layout/glasshouse';
-import { expandHouse } from '../src/layout/house';
+import { OUTER, expandHouse } from '../src/layout/house';
 import { VIEWS } from '../src/views';
 import { ROOMS, behindHouse, exposureAt, facingShade, gapsInSight, gapsSee, insideness, roomAt, storeysInSight } from '../src/world/rooms';
 
@@ -14,8 +14,8 @@ describe('rooms', () => {
     expect(ids).toEqual({ living: 'hall', kitchen: 'hall', bedroom: 'bed', study: 'study', bath: 'bath' });
     expect(roomAt(2, 3.3, 0)).toBe('landing');
     for (const f of expandHouse().furniture) {
-      // The terrace and the deck are outdoors, and the arbour is a place of its own.
-      if (f.level === 'f3' || f.base[2] > 4 || inGlasshouse({ x: f.base[0], y: f.base[1], z: f.base[2] })) continue;
+      // The terrace, the deck and the porch are outdoors, and the arbour is a place of its own.
+      if (f.level === 'f3' || f.base[2] > 4 || f.base[2] < OUTER.z0 || inGlasshouse({ x: f.base[0], y: f.base[1], z: f.base[2] })) continue;
       const r = ROOMS[roomAt(f.base[0], f.base[1], f.base[2])];
       expect(f.base[0] >= r.min.x && f.base[0] <= r.max.x && f.base[2] >= r.min.z && f.base[2] <= r.max.z, f.id).toBe(true);
     }
@@ -40,6 +40,8 @@ describe('rooms', () => {
     expect(storeysInSight(spot('living'), shut)).toMatchObject({ ground: true, first: false });
     expect(storeysInSight(spot('bedroom'), shut)).toMatchObject({ ground: false, first: true });
     expect(storeysInSight(spot('terrace'), shut)).toMatchObject({ first: false, roof: true });
+    // From the hill behind the gate nothing in the rooms can be made out.
+    expect(storeysInSight(at(-6, 18, -80), shut)).toEqual({ ground: false, first: false, roof: false });
     // Down the stairwell shows the lower flight, also through an open door.
     expect(storeysInSight(at(6.3, 3.3, 0.1), shut)).toMatchObject({ ground: true, first: true });
     expect(storeysInSight(spot('bedroom'), () => false)).toMatchObject({ ground: true, first: true });
@@ -86,5 +88,7 @@ describe('rooms', () => {
     expect(facingShade(at(-1.1, 0, -7.6), 1)).toBeGreaterThan(0.9);
     expect(facingShade(at(-1.1, 0, -7.6), -1)).toBe(0);
     expect(facingShade(at(0, 0, 12), 1)).toBe(0);
+    // Past the corner of the house, along its sunlit side, they need not.
+    expect(facingShade(at(-6.3, 0, -6.35), 0.98, -0.12)).toBeLessThan(0.5 * facingShade(at(-4.95, 0, -11.7), 0.86, 0.5) + 0.35);
   });
 });

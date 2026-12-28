@@ -148,4 +148,6 @@ PASSES = {g: [('', {'living': RGB[0], 'kitchen': RGB[1], 'stairs': RGB[2]}), ('-
 PASSES |= {g: [('', {'corridor': RGB[0], 'bath': RGB[0], 'bedroom': RGB[0], 'study': RGB[0], 'vanity': RGB[1], 'bed-lamp': RGB[1], 'desk-lamp': RGB[1], 'stairs': RGB[2]})] for g in ('upper', 'suite')}
 # What the lamps throw on everything out of doors, through the windows and from the lamps out there: six pictures, in the order of GLOW in src/render/glow.ts.
 GLOW_PASSES = [('-a', {'living': RGB[0], 'dining-pendant': RGB[1], 'kitchen': RGB[2]}), ('-b', {'bedroom': RGB[0], 'study': RGB[1], 'stairs': RGB[2], 'corridor': RGB[2]}),
-               ('-c', {'porch': RGB[0], 'garden': RGB[1], 'roof': RGB[2]}), ('-d', {'entry': RGB[0], 'bath': RGB[1], 'fire': RGB[2]}), ('-e', {'floor-lamp': RGB[0], 'bed-lamp': RGB[1], 'desk-lamp': RGB[2]}), ('-f', {'glasshouse': RGB[0]})]
+               ('-c', {'porch': RGB[0], 'garden': RGB[1], 'roof': RGB[2]}), ('-d', {'entry': RGB[0], 'bath': RGB[1], 'fire': RGB[2]}), ('-e', {'floor-lamp': RGB[0], 'bed-lamp': RGB[1], 'desk-lamp': RGB[2]}), ('-f', {'glasshouse': RGB[0], 'tea': RGB[1]})]
+# The hill behind the gate has two circuits of its own, in the last picture; no other lamp reaches it. On the house's side only the lanterns next to the gate count.
+HILL_PASSES = [('-f', {'tea': RGB[1], 'temple': RGB[2]})]

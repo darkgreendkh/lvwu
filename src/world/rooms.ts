@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import house from '../../layout/house.json';
 import { inGlasshouse } from '../layout/glasshouse';
 import { HUT, INNER, OUTER, type Rect } from '../layout/house';
+import { GATE, PORCH } from '../layout/porch';
 
 export type RoomId = 'hall' | 'bed' | 'bath' | 'study' | 'landing';
 
@@ -54,12 +55,21 @@ export function insideness(p: THREE.Vector3): number {
   return THREE.MathUtils.smoothstep(d, -0.4, 1.2);
 }
 
-/** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`. */
-export function facingShade(p: THREE.Vector3, south: number): number {
+/** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`; `east`: how far the eyes look east, -1..1. */
+export function facingShade(p: THREE.Vector3, south: number, east = 0): number {
   const north = OUTER.z0 - p.z;
   if (p.y > 2 || north < -1) return 0;
   const { smoothstep } = THREE.MathUtils;
-  return (1 - 0.6 * smoothstep(north, 2.5, 7) - 0.4 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * smoothstep(south, -0.1, 0.7);
+  // Where one's look meets that wall, or passes it by.
+  const aim = p.x + THREE.MathUtils.clamp(east / Math.max(0.2, south), -2, 2) * Math.max(0, north); const by = Math.max(OUTER.x0 - aim, aim - OUTER.x1);
+  return (1 - 0.6 * smoothstep(north, 2.5, 7) - 0.4 * smoothstep(north, 9, 20)) * (1 - smoothstep(Math.max(OUTER.x0 - p.x, p.x - OUTER.x1), -0.5, 5)) * (1 - 0.75 * smoothstep(by, -0.6, 1.2)) * smoothstep(south, -0.1, 0.7);
+}
+
+/** How far one stands in the shade of the porch's roof, or looks north from before it into the shade of the woods; twice that where one looks along or at the wall beneath it. `south` as in `exposureAt`. */
+export function inPorchShade(p: THREE.Vector3, south: number): number {
+  if (p.y > 2.4) return 0;
+  const { smoothstep } = THREE.MathUtils; const beyond = (r: { x0: number; z0: number; x1: number; z1: number }): number => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.z0 - p.z, 0, p.z - r.z1));
+  return Math.max((1 - smoothstep(beyond(PORCH), 0, 1)) * (2 - smoothstep(-south, -0.2, 0.7)), 0.7 * (1 - smoothstep(beyond({ x0: GATE.x - 1, z0: GATE.z + 0.5, x1: PORCH.x1, z1: PORCH.z0 }), 0, 3)) * smoothstep(-south, 0, 0.6));
 }
 
 /** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */
@@ -74,8 +84,10 @@ export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Parti
   return wide * (night ? lerp(own, lerp(...LAMPS_AT_NIGHT[id], toward), lit) : lerp(own, Math.min(1, own), 0.8 * lit));
 }
 
-/** Storeys whose furniture can be in sight. From outdoors all of them; indoors a storey hides the others. */
+/** Storeys whose furniture can be in sight. From outdoors all of them, unless far up the hill; indoors a storey hides the others. */
 export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean): { ground: boolean; first: boolean; roof: boolean } {
+  // From up the hill the windows are a few pixels wide.
+  if (p.z < -45) return { ground: false, first: false, roof: false };
   if (insideness(p) < 0.95 && p.y < 5.9) return { ground: true, first: true, roof: true };
   // On the stairs both ends stay drawn.
   // The lower flight belongs to the ground floor: whoever can look down the stairwell needs that drawn.
@@ -155,8 +167,12 @@ export function gapsSee(gaps: Gap[], ex: number, ez: number, x: number, z: numbe
   });
 }
 
-/** Whether, for somebody standing outside on the ground, the house hides a low round thing of radius r at (x, z): the line to it meets a wall away from any window. */
-export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number): boolean {
+/** The way out to the porch: with its door shut nothing shows through it. */
+const isFront = (g: Gap): boolean => g[1] === g[3] && g[1] < OUTER.z0 + 0.5 && g[0] < -1.1 && g[2] > -1.1;
+
+/** Whether, for somebody standing outside on the ground, the house hides a low round thing of radius r at (x, z): the line to it meets a wall away from any window,
+ *  either on its way in or, right across the house, on its way out. `shut`: the front door is. */
+export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number, shut = false): boolean {
   if (eye.y > 2) return false;
   const e = [eye.x, eye.z]; const p = [x, z]; const lo = [OUTER.x0, OUTER.z0]; const hi = [OUTER.x1, OUTER.z1];
   return [0, 1].some((a) => {
@@ -167,6 +183,10 @@ export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number)
     // As in gapsSee: half a metre to spare.
     const at = e[b] + (p[b] - e[b]) * t; const spare = 0.5 + r * t;
     if (at < lo[b] + spare || at > hi[b] - spare) return false;
-    return !gapsSee(GAPS.hall.filter((g) => Math.abs(g[a] - g[a + 2]) < 0.01 && Math.abs(g[a] - wall) < 0.5), eye.x, eye.z, x, z, r);
+    const solid = (w: number): boolean => !gapsSee(GAPS.hall.filter((g) => Math.abs(g[a] - g[a + 2]) < 0.01 && Math.abs(g[a] - w) < 0.5 && !(shut && isFront(g))), eye.x, eye.z, x, z, r);
+    if (solid(wall)) return true;
+    const back = side > 0 ? lo[a] : hi[a]; if (side * (back - p[a]) < 0) return false;
+    const u = (back - e[a]) / (p[a] - e[a]); const out = e[b] + (p[b] - e[b]) * u; const free = 0.5 + r * u;
+    return out > lo[b] + free && out < hi[b] - free && solid(back);
   });
 }

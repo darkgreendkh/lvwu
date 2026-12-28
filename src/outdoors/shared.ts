@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GROUNDS } from '../layout/grounds';
+import { HILL } from '../layout/hill';
 import type { Surfaces } from '../render/surfaces';
 import { THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
 import { SETTLE_GLSL, SNOW_COLOR, TWIG_GLSL } from '../weather/snow';
@@ -7,6 +8,10 @@ import { WEATHER } from '../weather/state';
 
 /** The square covered by the baked ground light: same as the physics ground. */
 export const FIELD = { size: 100, x0: GROUNDS.play.center[0] - 50, z0: GROUNDS.play.center[1] - 50 };
+/** The square on the hill behind the gate has a picture of its own. The two overlap by some twelve metres and change over in the middle of that. */
+export const HILL_FIELD = { x0: FIELD.x0, z0: HILL.field.z0, change: (FIELD.z0 + HILL.field.z0 + FIELD.size) / 2 };
+/** Whether a round patch of ground lies in either square. */
+export const inFields = (x: number, z: number, r = 0): boolean => x > FIELD.x0 - r && x < FIELD.x0 + FIELD.size + r && z > HILL_FIELD.z0 - r && z < FIELD.z0 + FIELD.size + r;
 
 /** Values every plant and ground shader reads. */
 export interface OutdoorUniforms {
@@ -25,14 +30,25 @@ uniform sampler2D groundLight;
 uniform sampler2D groundSun;
 uniform vec3 shadowCentre;
 uniform float wet;
-vec2 fieldUv(vec3 p) { return (p.xz - vec2(${FIELD.x0.toFixed(1)}, ${FIELD.z0.toFixed(1)})) / ${FIELD.size.toFixed(1)}; }
-vec3 bakedSky(vec3 p) { return texture2D(groundLight, fieldUv(p)).rgb * PI; }
-float inField(vec3 p) { vec2 d = abs(fieldUv(p) - 0.5); return 1.0 - smoothstep(0.44, 0.49, max(d.x, d.y)); }
+// One picture above the other (src/render/atlas.ts): the lake's side, then the hill's.
+vec2 lakeSpot(vec3 p) { vec2 q = clamp((p.xz - vec2(${FIELD.x0.toFixed(1)}, ${FIELD.z0.toFixed(1)})) / ${FIELD.size.toFixed(1)}, 0.001, 0.999); return vec2(q.x, q.y * 0.5); }
+vec2 hillSpot(vec3 p) { vec2 q = clamp((p.xz - vec2(${HILL_FIELD.x0.toFixed(1)}, ${HILL_FIELD.z0.toFixed(1)})) / ${FIELD.size.toFixed(1)}, 0.001, 0.999); return vec2(q.x, 0.5 + q.y * 0.5); }
+float upHill(vec3 p) { return 1.0 - smoothstep(${(HILL_FIELD.change - 1).toFixed(2)}, ${(HILL_FIELD.change + 1).toFixed(2)}, p.z); }
+vec3 bakedSky(vec3 p) {
+  float up = upHill(p); vec3 c = vec3(0.0);
+  if (up < 1.0) c += (1.0 - up) * texture2D(groundLight, lakeSpot(p)).rgb;
+  if (up > 0.0) c += up * texture2D(groundLight, hillSpot(p)).rgb;
+  return c * PI;
+}
+float inField(vec3 p) { float x = abs(p.x - ${(FIELD.x0 + FIELD.size / 2).toFixed(1)}) / ${FIELD.size.toFixed(1)}; float z = 0.5 - min(p.z - ${HILL_FIELD.z0.toFixed(1)}, ${(FIELD.z0 + FIELD.size).toFixed(1)} - p.z) / ${FIELD.size.toFixed(1)}; return 1.0 - smoothstep(0.44, 0.49, max(x, z)); }
 /** Sun arriving at p: live shadows near the player, the baked mask farther off, broken woodland light beyond that. */
 float farSun(vec3 p, float live, float blur) {
   float edge = smoothstep(16.0, 22.0, length(p.xz - shadowCentre.xz));
-  float mask = mix(0.30, texture2D(groundSun, fieldUv(p), blur).r, inField(p));
-  return mix(live, mask, edge);
+  // Its size on the screen is reckoned here: from one half of the picture to the other it would jump.
+  vec2 wide = vec2(1.0, 0.5) * exp2(blur) / ${FIELD.size.toFixed(1)}; vec2 dx = dFdx(p.xz) * wide; vec2 dy = dFdy(p.xz) * wide; float up = upHill(p); float mask = 0.0;
+  if (up < 1.0) mask += (1.0 - up) * textureGrad(groundSun, lakeSpot(p), dx, dy).r;
+  if (up > 0.0) mask += up * textureGrad(groundSun, hillSpot(p), dx, dy).r;
+  return mix(live, mix(0.30, mask, inField(p)), edge);
 }
 `;
 

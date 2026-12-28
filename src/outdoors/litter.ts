@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { afloat, belowCreeper, fallenLeaves, fallenPetals, leavesOnBoards, letsGo, type Fallen } from '../layout/litter';
+import { afloat, belowCreeper, fallenLeaves, fallenPetals, ginkgoFall, leavesOnBoards, letsGo, type Fallen } from '../layout/litter';
+import { HILL } from '../layout/hill';
 import type { Surfaces } from '../render/surfaces';
 import type { SceneSpec } from '../scenes';
 import { isOpen } from '../weather/shelter';
@@ -13,6 +14,8 @@ type Pictures = Record<'cardsColor' | 'cardsNormal', THREE.Texture>;
 const SIZE = 0.1;
 /** Where that tile lies in the sheet, from the top left: the last one. */
 const TILE = 0.75;
+/** Leaves of the ginkgo by the temple: as bright as they are, but gold. */
+const GOLD = (c: string): string => `vec3(1.10, 0.74, 0.08) * (0.45 + 2.6 * dot(${c}, vec3(0.3, 0.55, 0.15)))`;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** One quarter of the tile lying on the ground; leaves curl up a little along their middle. */
@@ -34,6 +37,8 @@ export class Litter {
   readonly group = new THREE.Group();
   /** Leaves and petals on their way down; left out of mirrors. */
   readonly falling = new THREE.Group();
+  /** Under the ginkgo in the temple: only worth drawing up there. */
+  readonly gold = new THREE.Group();
   private readonly made = new Map<string, { lying: THREE.Group; falling: THREE.Mesh }>();
   private readonly light = { haze: WEATHER.haze, mist: WEATHER.mist, nearLamps: NEAR_LAMPS };
 
@@ -54,6 +59,7 @@ export class Litter {
       const boards = [...afloat(petals), ...(own ? [...leavesOnBoards((p) => isOpen(WEATHER.shelterMap.value, p)), ...own.boards] : [])];
       // On the ground they stand in its baked light; boards and water lie open to the sky.
       lying.add(...this.lay(ground, petals, true), ...this.lay(boards, petals, false));
+      if (!petals) { this.gold.add(...this.lay(ginkgoFall(), false, false, true)); lying.add(this.gold); }
       now = { lying, falling: this.drop(petals) };
       this.group.add(lying);
       this.falling.add(now.falling);
@@ -63,8 +69,10 @@ export class Litter {
     ((now.falling.material as THREE.ShaderMaterial).uniforms.map as THREE.IUniform).value = tex.cardsColor;
   }
 
-  private lay(spots: Fallen[], petals: boolean, low: boolean): THREE.InstancedMesh[] {
+  private lay(spots: Fallen[], petals: boolean, low: boolean, gold = false): THREE.InstancedMesh[] {
     const m = leafy(this.u, { to: petals ? 30 : 42, fade: 14, part: 'leaf', low, plain: true, loose: true }, this.tex, this.surfaces);
+    // Of a ginkgo they are all gold.
+    if (gold) { const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m); m.onBeforeCompile = (s, r) => { onBeforeCompile.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `diffuseColor.rgb = ${GOLD('diffuseColor.rgb')};\n#include <normal_fragment_begin>`); }; m.customProgramCacheKey = () => `${key}-gold`; }
     const q = new THREE.Quaternion(); const lean = new THREE.Quaternion(); const matrix = new THREE.Matrix4(); const axis = new THREE.Vector3();
     return [0, 1, 2, 3].flatMap((kind) => {
       const mine = spots.filter((s) => s.kind === kind);
@@ -92,10 +100,11 @@ export class Litter {
       side: THREE.DoubleSide,
       uniforms: { ...this.light, clock: WEATHER.clock, map: { value: this.tex.cardsColor }, toSun: { value: this.toSun }, sun: { value: this.sun } },
       vertexShader: /* glsl */`
-        attribute vec4 way; uniform float clock; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps;
+        attribute vec4 way; uniform float clock; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps; varying float vGold;
         ${NEAR_LAMPS_GLSL}
         void main() {
           float a = fract(sin(way.x * 91.3 + way.z * 47.7) * 4375.5); float b = fract(a * 57.31); float c = fract(a * 173.7);
+          vGold = step(distance(way.xz, vec2(${HILL.temple.ginkgo[0].toFixed(2)}, ${HILL.temple.ginkgo[1].toFixed(2)})), 4.0);
           float speed = ${petals ? '0.42 + 0.25 * b' : '0.62 + 0.45 * b'};
           float falls = (way.y - way.w) / speed;
           // Mostly it still hangs in the tree.
@@ -121,10 +130,11 @@ export class Litter {
           gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform sampler2D map; uniform vec3 haze, sun, toSun; uniform float mist; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps;
+        uniform sampler2D map; uniform vec3 haze, sun, toSun; uniform float mist; varying vec2 vAt; varying vec3 vNormalW; varying float vFar; varying vec3 vLamps; varying float vGold;
         void main() {
           vec4 c = texture2D(map, vAt);
           if (c.a < 0.4) discard;
+          if (vGold > 0.5) c.rgb = ${GOLD('c.rgb')};
           // Lit from either side, half of the time in the shade of its tree.
           vec3 light = haze * 1.15 + sun * 0.318 * (0.12 + 0.5 * abs(dot(normalize(vNormalW), toSun))) + vLamps;
           gl_FragColor = vec4(mix(haze, c.rgb * light, exp(-mist * vFar)), 1.0);

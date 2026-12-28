@@ -25,7 +25,7 @@ export function sprayLook(l: Spray, plants: Plants): { rgb: number[]; size: numb
 }
 
 /** Collects coloured blades into one mesh. */
-class Blades {
+export class Blades {
   private readonly at: number[] = []; private readonly rgb: number[] = []; private readonly index: number[] = [];
   /** A pointed leaf from `p` along `out`, `side` across it, folded along its middle; coarse: two flat triangles. */
   leaf(p: THREE.Vector3, out: THREE.Vector3, side: THREE.Vector3, long: number, wide: number, c: number[], fine: boolean, fold = 0.12, widest = 0.38): void {

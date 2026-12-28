@@ -225,7 +225,7 @@ class Green:
             at = Vector((x + o.x * 0.19 * r * size, y + (0.10 + 0.20 * r * max(0, o.y) + 0.05) * size, z + o.z * 0.18 * r * size))
             self.leaf(at, (o + Vector((q.uniform(-.7, .7), q.uniform(-.2, .8), q.uniform(-.7, .7)))).normalized(), q.uniform(0.024, 0.042), self.tint([v * (0.55 + 0.5 * r) for v in (.10, .17, .055)], 0.25), 0.62)
 
-    def paddles(self, x, y, z, n, tall, wide, rgb=((.075, .15, .035), (.05, .115, .03), (.10, .19, .045)), room=9):
+    def paddles(self, x, y, z, n, tall, wide, rgb=((.075, .15, .035), (.05, .115, .03), (.10, .19, .045)), room=9, ripple=0.10):
         """Big leaves on stalks: each a midrib and two halves that rise from it, its edge rippled. `room`: how far they may reach."""
         q = self.q
         for i in range(n):
@@ -237,7 +237,7 @@ class Green:
             for j in range(m + 1):
                 t = j / m; mid = stalk[-1] + o * (leaf * (0.35 + lean) * k * t) + Vector((0, leaf * (0.75 * t - (0.45 + lean) * t * t), 0)); w = wide * math.sin(math.pi * min(1, 0.05 + 0.95 * t)) ** 0.55 / 2
                 for u in (-1, -0.55, 0, 0.55, 1):
-                    r = 0.10 * wide * u * u * math.sin(t * 21 + ph + (u > 0) * 1.7); self.v.append(mid + side * (u * w) + Vector((0, abs(u) * w * 0.42 + r, 0))); self.c.append([v * (1.45 if u == 0 else 1.0) * (0.85 + 0.35 * t) for v in c])
+                    r = ripple * wide * u * u * math.sin(t * 21 + ph + (u > 0) * 1.7); self.v.append(mid + side * (u * w) + Vector((0, abs(u) * w * 0.42 + r, 0))); self.c.append([v * (1.45 if u == 0 else 1.0) * (0.85 + 0.35 * t) for v in c])
             for j in range(m):
                 for e in range(4): b = n0 + 5 * j + e; self.f.append((b, b + 1, b + 6, b + 5))
 

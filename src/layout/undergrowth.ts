@@ -1,5 +1,8 @@
 import { glasshouseDistance, stoneDistance } from './glasshouse';
 import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
+import data from '../../layout/house.json';
+import { builtDistance } from './porch';
+import { HILL, HILL_FROM, POND, SPRING, TRAILS, hillBuilt, inGrove, onTemple, onWay, trailAway, underfoot } from './hill';
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
@@ -22,12 +25,13 @@ function layOut(): PlantSpot[] {
   const onPath = (x: number, z: number, r: number): boolean => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => pathMask(x + a, z + b) > 0);
   const byJetty = (x: number, z: number): boolean => x > JETTY.x0 - 1.2 && x < JETTY.x1 + 1.2 && z > JETTY.z0 - 1.5 && z < JETTY.z1 + 1;
   const put = (kind: PlantKind, x: number, z: number, scale: number, r: number, spring?: true): void => {
-    if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || byJetty(x, z) || onPath(x, z, r)) return;
+    if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || builtDistance(x, z) < 0.1 + r || z < HILL_FROM && (hillBuilt(x, z) < 0.1 + r || underfoot(x, z, 0.35 + r) || inGrove(x, z)) || byJetty(x, z) || onPath(x, z, r)) return;
     out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, ...(spring && { spring }) });
   };
 
-  // Ferns on both sides of the front door, on the shady side of the house.
-  for (const [x, z, scale] of [[-2.45, -5.5, 0.75], [-2.60, -6.0, 0.9], [-2.40, -6.5, 0.65], [0.25, -5.6, 0.85], [0.40, -6.1, 0.7], [0.20, -6.6, 0.8]]) out.push({ kind: 'fern', x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true });
+  // Ferns along the flagstones and about the gate, and the stones its walls run out against.
+  const { ferns, rocks } = data.porch as unknown as Record<'ferns' | 'rocks', [number, number, number][]>; const set = (kind: PlantKind, [x, z, scale]: [number, number, number]): void => { out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true }); };
+  for (const f of ferns) set('fern', f); rocks.forEach((r, i) => set(`rock-${i % 3}` as PlantKind, r));
 
   // A loose grid with jitter covers the woods evenly without clumps on top of each other.
   const step = 2.1;
@@ -53,6 +57,9 @@ function layOut(): PlantSpot[] {
       else if (pick < 0.57) put('log', x, z, size, 1.8);
     }
   }
+  onHill(put);
+  // Stones round the pond and the spring, half in the water.
+  for (const [i, x, z, s] of rimStones()) out.push({ kind: `rock-${i % 3}` as PlantKind, x, z, scale: s, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true });
   for (let i = 0; i < 520; i++) {
     const along = chance(i, 1, 5); const a = along * Math.PI * 2;
     const [sx, sz] = shorePoint(along, 0);
@@ -91,6 +98,29 @@ function layOut(): PlantSpot[] {
   return out;
 }
 
+/** Open toward the veranda at the pond, and at the spring where one gets in from the platform; there bigger ones stand at the back. */
+function rimStones(): [i: number, x: number, z: number, scale: number][] {
+  const out: [number, number, number, number][] = [];
+  for (let i = 0; i < 36; i++) { const a = (i + 0.7 * chance(i, 1, 31)) / 36 * Math.PI * 2; if (Math.sin(a) < -0.86) continue; const p = 1.05 + 0.10 * chance(i, 2, 31); out.push([i, POND.at[0] + POND.r[0] * p * Math.cos(a), POND.at[1] + POND.r[1] * p * Math.sin(a), 0.42 + 0.75 * chance(i, 3, 31) ** 2]); }
+  for (let i = 0; i < 34; i++) { const a = (i + 0.6 * chance(i, 4, 31)) / 34 * Math.PI * 2; if (Math.cos(a) > 0.92) continue; const p = 1.04 + 0.08 * chance(i, 5, 31); out.push([i + 1, SPRING.at[0] + SPRING.r[0] * p * Math.cos(a), SPRING.at[1] + SPRING.r[1] * p * Math.sin(a), Math.sin(a) < -0.45 ? 0.45 + 0.14 * chance(i, 6, 31) : 0.55 + 0.75 * chance(i, 6, 31) ** 1.5]); }
+  for (let i = 0; i < 14; i++) { const a = Math.PI * (0.46 + 0.62 * (i + chance(i, 7, 31)) / 14); const p = 1.28 + 0.3 * chance(i, 8, 31); out.push([i, SPRING.at[0] + SPRING.r[0] * p * Math.cos(a), SPRING.at[1] + SPRING.r[1] * p * Math.sin(a), 0.9 + 1.0 * chance(i, 9, 31)]); }
+  return out;
+}
+
+/** The woods behind the gate: ferns along the paths, bushes farther off, thick at the edge, where one gets no farther. */
+function onHill(put: (kind: PlantKind, x: number, z: number, scale: number, r: number) => void): void {
+  for (let i = 0; i < 3400; i++) {
+    const x = -44 + 70 * chance(i, 1, 21); const z = -106 + 88 * chance(i, 2, 21);
+    // The lake's side has laid out its own as far as this.
+    if (Math.hypot(x - PX, z - PZ) < 60 && z > -34 || onTemple(x, z, 1)) continue;
+    const e = Math.min(...(Object.keys(TRAILS) as (keyof typeof TRAILS)[]).map((n) => trailAway(n, x, z, 14))); const k = chance(i, 3, 21); const size = 0.65 + 0.5 * chance(i, 4, 21);
+    if (e > 8 && k < 0.5) continue;
+    const pick = chance(i, 5, 21); const fern = pick < (e < 5 ? 0.72 : 0.42);
+    if (fern) put('fern', x, z, size, 0.3); else if (chance(i, 6, 21) < 0.55) put('shrub-a', x, z, size, 0.7); else if (chance(i, 6, 21) < 0.88) put('shrub-b', x, z, size, 0.7); else put(`rock-${i % 3}` as PlantKind, x, z, size * 1.05, 0.5);
+  }
+  for (const [kind, x, z, scale] of HILL.plants as unknown as [PlantKind, number, number, number][]) if (!onWay(x, z, 0.1)) put(kind, x, z, scale, -0.5);
+}
+
 export interface WeedSpot { x: number; z: number; /** Height in metres. */ tall: number; yaw: number }
 
 /** Tufts of waterweed on the bottom, in loose beds, never up to the surface. Most stand in the shallow arm. */
@@ -109,6 +139,6 @@ export function waterweed(): WeedSpot[] {
 
 /** The rocks that need a collision shape: centre on the ground and radius. */
 export function solidRocks(): { x: number; y: number; z: number; r: number }[] {
-  return undergrowth().filter((p) => p.kind.startsWith('rock') && p.scale * ROCK_RADIUS >= SOLID_ROCK && Math.hypot(p.x - PX, p.z - PZ) < GROUNDS.play.radius + 1)
+  return undergrowth().filter((p) => p.kind.startsWith('rock') && p.scale * ROCK_RADIUS >= SOLID_ROCK && (Math.hypot(p.x - PX, p.z - PZ) < GROUNDS.play.radius + 1 || p.z < -14 && p.z > -76 && p.x > -40 && p.x < 22))
     .map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z, r: p.scale * ROCK_RADIUS * 0.9 }));
 }

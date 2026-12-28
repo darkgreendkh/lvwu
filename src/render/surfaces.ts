@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
 import { WEATHER } from '../weather/state';
-import { sparkle } from '../weather/snow';
+import { TEMPLE } from '../layout/hill';
+import { SETTLE_GLSL, SNOW_COLOR, sparkle } from '../weather/snow';
 import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
 import { GLASS_LAMP } from '../world/Circuit';
 import { MOON_INDOORS, SHADOW_CENTRE, withDarkRooms } from './shadows';
-import { FRIDGE_COLOR, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
+import { FRIDGE_COLOR, GATE_LAMP, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
@@ -22,6 +23,8 @@ interface TextureDef { size: number | number[]; res?: number }
 /** Baked light for one group of meshes, and the reflections of the room it stands in. */
 export interface BakedLight {
   map: THREE.Texture;
+  /** Built on the hill behind the gate: snow lies on it by reckoning, and eyes get used to the shade under its roofs. */
+  uphill?: boolean;
   probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
   /** The hearth's glow in the same layout, in the hall only; beside lamps its alpha holds the light from the glasshouse. */
   fire?: THREE.Texture;
@@ -131,6 +134,8 @@ export class Surfaces {
     m.envMapIntensity = d.sky ?? 1;
     m.vertexColors = d.vertexColor ?? false;
     if (d.glow) { m.emissive.setRGB(...(d.glow as [number, number, number])); m.emissiveIntensity = GLOW; }
+    // Paper doors, after dark: the lamps behind them shine through.
+    if (name.startsWith('paper-glow@')) { m.emissive.setRGB(0.21, 0.088, 0.022); m.emissiveIntensity = 0; }
     if (d.lamp) { m.emissive.setRGB(...(d.lamp as [number, number, number])); m.emissiveIntensity = 0; }
     if (d.glass) {
       m.transparent = true; m.opacity = 0.07; m.depthWrite = false; m.roughness = 0.03; m.premultipliedAlpha = true;
@@ -181,7 +186,7 @@ const TINT_MAX = 1.5;
  *  Null for those that shine, let light through or have rules of their own. */
 export function familyOf(name: string): string | null {
   const d = DEFS[name];
-  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur'].includes(name)) return null;
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow'].includes(name)) return null;
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
@@ -249,7 +254,7 @@ export function housed(m: THREE.MeshStandardMaterial): void { patch(m, undefined
 function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
-  const outdoors = baked && !probe;
+  const outdoors = baked && !probe; const uphill = !!light?.uphill;
   const overhead = m.name === 'awning';
   m.onBeforeCompile = (s) => {
     if (sparkles) underCloth(s);
@@ -258,7 +263,7 @@ function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, tra
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;\nuniform float moonIndoors;')
-      .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld'));
+      .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld', !translucent));
     if (baked) {
       f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
         .replace('irradiance += lightMapIrradiance;', `
@@ -269,6 +274,22 @@ ${probe ? `
           lightMapIrradiance = mix(vec3(grey), lightMapIrradiance, mix(0.8, 0.3, blue));
           // Eyes also get used to each corner of the room by itself: daylight there is evened out a little.
           if (eyesAt > 0.0) lightMapIrradiance *= pow(clamp(eyesAt / max(grey, 1e-6), 0.2, 12.0), ${LOCAL.toFixed(2)});` : ''}
+${outdoors ? `
+${uphill ? `
+          vec3 toGate = vec3(${GATE_LAMP.at.map((v) => v.toFixed(2)).join(', ')}) - vProbeWorld; float gateFar = dot(toGate, toGate);
+          if (gateLamp > 0.0 && gateFar < 144.0) lightMapIrradiance += vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * gateLamp * (1.0 - gateFar / 144.0) / (1.0 + gateFar) * (0.22 + 0.95 * max(0.0, dot(inverseTransformDirection(nonPerturbedNormal, viewMatrix), toGate) / sqrt(gateFar + 1e-6)));
+          // Under the roofs up there it is dark by day; eyes make up for much of it.
+          float roofed = 1.0 - 0.75 * openSky(vProbeWorld + 0.25 * inverseTransformDirection(nonPerturbedNormal, viewMatrix));
+          float dusky = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
+          lightMapIrradiance = mix(lightMapIrradiance, vec3(dusky), 0.35 * roofed);
+          if (eyesAt > 0.0) lightMapIrradiance *= mix(1.0, pow(clamp(1.3 * eyesAt / max(dusky, 1e-6), 1.0, 90.0), 0.55), roofed);` : ''}
+          // In the porch it is as in a room: eyes get used to the yellow of the lawn and of the boards, and to the darkest corner.
+          float porch = deepInPorch(vProbeWorld);
+          if (porch > 0.0) {
+            float dull = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
+            lightMapIrradiance = mix(lightMapIrradiance, vec3(dull), 0.55 * porch);
+            if (eyesAt > 0.0) lightMapIrradiance *= mix(1.0, pow(clamp(eyesAt / max(dull, 1e-6), 1.0, 12.0), 0.42), porch);
+          }` : ''}
 ${fire ? `
           // Right by the flames it would burn out: ease off there.
           vec4 hearth = texture2D(fireMap, vLightMapUv);
@@ -285,7 +306,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '')
         .replace('radiance += iblRadiance;', `
           float around = dot(lightMapTexel.rgb, vec3(0.3, 0.6, 0.1))${lamps ? ' + lampGlow.g * 0.318' : ''};
-          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around));`));
+          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around))${outdoors ? ' * skyUnderPorch(vProbeWorld, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix))' : ''};`));
     }
     if (fire) {
       s.uniforms.fireMap = { value: fire };
@@ -379,7 +400,20 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
-    if (outdoors) { bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
+    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
+    if (uphill) {
+      s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', '#include <common>\nuniform float gateLamp;');
+      // Snow on roofs, walls, steps and stones; the monk keeps the way up and across the court swept.
+      f = f.replace('void main() {', `${SETTLE_GLSL}\nvoid main() {`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (snow > 0.5) {
+          vec3 lying = inverseTransformDirection(nonPerturbedNormal, viewMatrix); float lumps = 0.65 * texture2D(patches, vProbeWorld.xz / 2.3).b + 0.35 * texture2D(patches, vProbeWorld.zx / 0.61).b;
+          float low = 1.0 - step(${(TEMPLE.y + 1.6).toFixed(2)}, vProbeWorld.y) * step(vProbeWorld.z, ${(TEMPLE.front - 0.5).toFixed(2)});
+          float swept = low * (1.0 - smoothstep(0.75, 1.35, abs(vProbeWorld.x - ${TEMPLE.x.toFixed(2)}) + 0.9 * (lumps - 0.5)));
+          float trodden = step(${(TEMPLE.front + 0.5).toFixed(2)}, vProbeWorld.z) * step(vProbeWorld.z, -13.0) * 0.55;
+          float white = settle(lying.y - 0.9 * swept - trodden * smoothstep(0.9, 1.0, lying.y) * 0.75, lumps) * openSky(vProbeWorld + vec3(0.0, 0.10, 0.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, white * 0.96); roughnessFactor = mix(roughnessFactor, 0.85, white); metalnessFactor *= 1.0 - white; normal = normalize(mix(normal, nonPerturbedNormal, 0.75 * white));
+        }`);
+    }
     // After the rain's own changes, so that these come first in the shader.
     if (family) {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 gloss;\nvarying vec4 vTint;\nvarying vec3 vGloss;')
@@ -392,5 +426,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${uphill}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}`;
 }

@@ -126,7 +126,7 @@ def tea_table(w, h, d):
         lathe([(0, 0.003), (0.035, 0.0), (0.072, 0.012), (0.070, 0.015), (0.03, 0.006), (0, 0.006)], (0.03, h, -0.02), 'ceramic', segs=32)] + mug((0.03, h + 0.006, -0.02), turn=215)
 
 
-MAKE = {'glasshouse-orange': orange_tub, 'glasshouse-leaf-nw': tub(0.27, 0.42), 'glasshouse-leaf-ne': tub(0.24, 0.38), 'glasshouse-leaf-sw': tub(0.20, 0.32), 'glasshouse-leaf-n': tub(0.16, 0.26),
+MAKE = {'glasshouse-orange': orange_tub, 'glasshouse-leaf-nw': tub(0.27, 0.42), 'porch-leaf': tub(0.24, 0.38), 'glasshouse-leaf-sw': tub(0.20, 0.32), 'glasshouse-leaf-n': tub(0.16, 0.26),
         'glasshouse-shrub': tub(0.18, 0.30), 'glasshouse-staging': staging, 'glasshouse-table': tea_table, 'glasshouse-armchair': armchair}
 # ---------------------------------------------------------------- what grows in it
 
@@ -156,7 +156,7 @@ def crown(g, x, y, z, r, n, size, flat=0.85, wide=0.5, rgb=LEAF):
 
 def plants():
     """Everything that stands in pots: one mesh of leaves, and the oranges."""
-    g = Green(9); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
+    g = Green(9); q = g.q; at = lambda k: ITEMS[k if k in ITEMS else f'glasshouse-{k}']['base']; f = FLOOR
     lo, hi, north, south = GX0 - 0.10, GX1 - 0.10, (GZ0 - 0.12, 1.70), (3.20, GZ1 + 0.06)
     x, _, z = at('orange'); n = len(g.v); crown(g, x, f + 1.74, z, 0.52, 2700, (0.045, 0.080), wide=0.56); within(g, n, -7.18, hi, *south)
     fruit = []
@@ -165,8 +165,8 @@ def plants():
         t = (i + 0.5) / 45; b = math.acos(0.72 - 1.35 * t); a = i * 2.39996 + q.uniform(-.25, .25); k = 0.52 * q.uniform(0.86, 1.0)
         c = (bend(x + k * math.sin(b) * math.cos(a), -7.18, hi), f + 1.72 + k * 0.85 * math.cos(b) - 0.02, bend(z + k * math.sin(b) * math.sin(a), *south))
         fruit.append(lathe([(0, -0.0195), (0.011, -0.0165), (0.0185, -0.007), (0.0195, 0.003), (0.015, 0.0135), (0.006, 0.0182), (0, 0.0175)], c, 'fruit', segs=12, rot=(q.uniform(-15, 15), 0, q.uniform(-15, 15))))
-    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.20, 0.32, 0.40, (lo, -9.05, *north)), ('leaf-ne', 8, 2.35, 0.28, 0.36, (-7.2, hi, north[0], 1.52)), ('leaf-sw', 9, 1.65, 0.23, 0.30, (lo, -9.68, 3.45, south[1])), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
-        x, _, z = at(k); n = len(g.v); g.paddles(x, f + rim, z, count, tall, wide); within(g, n, *box_)
+    for k, count, tall, wide, rim, box_ in (('leaf-nw', 10, 2.20, 0.32, 0.40, (lo, -9.05, *north)), ('porch-leaf', 10, 1.32, 0.21, 0.36, (-6.10, -5.24, -6.0, -5.07)), ('leaf-sw', 9, 1.65, 0.23, 0.30, (lo, -9.68, 3.45, south[1])), ('leaf-n', 9, 1.35, 0.14, 0.24, (-9.7, -8.65, *north))):
+        x, _, z = at(k); n = len(g.v); g.paddles(x, f + rim, z, count, tall, wide, **(dict(room=0.40, ripple=0.03) if k == 'porch-leaf' else {})); within(g, n, *box_)
     x, _, z = at('shrub'); n = len(g.v); crown(g, x, f + 0.66, z, 0.35, 620, (0.055, 0.10), wide=0.46); within(g, n, lo, -9.75, north[0], 1.78)
     for i in range(7):
         a = i * 2.4; s = Vector((math.cos(a), 0, math.sin(a))); g.strip([Vector((x, f + 0.27, z)), Vector((x, f + 0.45, z)) + s * 0.05, Vector((x, f + 0.68, z)) + s * 0.2], [0.010, 0.008, 0.004], s.cross(Vector((0, 1, 0))), (.10, .075, .045))
@@ -239,11 +239,11 @@ def berries(g, x, y, z, r, clusters):
 
 def winter():
     """What stands in the same pots from the first frost on."""
-    g = Green(21); q = g.q; at = lambda k: ITEMS[f'glasshouse-{k}']['base']; f = FLOOR
+    g = Green(21); q = g.q; at = lambda k: ITEMS[k if k in ITEMS else f'glasshouse-{k}']['base']; f = FLOOR
     # The trunk by the door is part of the arbour's own model and stays: a holly takes it over, its crown where the oranges' was.
     x, _, z = at('orange'); n = len(g.v); crown(g, x, f + 1.72, z, 0.25, 210, (0.085, 0.115), flat=0.95, wide=0.7, rgb=[[v * 0.45 for v in c] for c in HOLLY]); crown(g, x, f + 1.72, z, 0.42, 1400, (0.070, 0.104), flat=0.95, wide=0.56, rgb=HOLLY); within(g, n, -7.18, GX1 - 0.10, 3.20, GZ1 + 0.06); berries(g, x, f + 1.72, z, 0.43, 40)
     x, _, z = at('leaf-nw'); spruce(g, x, f + 0.36, z, 1.38, 0.38)
-    x, _, z = at('leaf-ne'); clipped(g, x, f + 0.62, z, 0.27, 1250)
+    x, _, z = at('porch-leaf'); clipped(g, x, f + 0.62, z, 0.27, 1250)
     x, _, z = at('leaf-sw'); clipped(g, x, f + 0.52, z, 0.225, 950)
     x, _, z = at('leaf-n'); heather(g, x, f + 0.23, z, 0.15, 0.27, 130)
     x, _, z = at('shrub'); clipped(g, x, f + 0.46, z, 0.19, 720)
@@ -256,7 +256,7 @@ def winter():
 
 
 def moss():
-    """Outside, where the sun never comes: cushions along the edges of the porch's steps and on the stone at the foot of the north wall. It has the same file as
+    """Outside, where the sun never comes: cushions at the foot of the porch, of its steps and of the north wall. It has the same file as
     what grows in the glasshouse, being lit the same way. The page leaves it out in winter."""
     g = Green(12); q = g.q; shades = ((.030, .056, .008), (.030, .056, .008), (.020, .040, .007), (.020, .040, .007), (.052, .074, .013)); z0 = OZ0
 
@@ -274,12 +274,14 @@ def moss():
             for _ in range(int(900 * rr)):
                 a, k = q.uniform(0, 6.283), q.uniform(0.3, 1.0); at = Vector((cx + math.cos(a) * rr * k * 0.95, y + top * (1 - k * k) * 0.9, cz + math.sin(a) * rr * k * 0.95)); o = Vector((math.cos(a) * k, 0.8, math.sin(a) * k)).normalized() * q.uniform(0.005, 0.010); side = Vector((o.z, 0, -o.x)).normalized() * 0.0022 if abs(o.x) + abs(o.z) > 1e-4 else Vector((0.002, 0, 0))
                 m = len(g.v); g.v += [at - side, at + side, at + o]; t = g.tint(q.choice(shades)); g.c += [t, t, [v * 1.3 for v in t]]; g.f.append((m, m + 1, m + 2))
-    # Not where one treads.
-    for z, y, n in ((z0 - 1.58, 0.14, 26), (z0 - 1.19, 0.30, 16)):
-        for _ in range(n): cushion(q.choice((q.uniform(-2.09, -1.55), q.uniform(-0.65, -0.11), q.uniform(-2.09, -0.11))), y - 0.004, z + q.uniform(0.01, 0.10), q.uniform(0.02, 0.055), 0.32)
-    for _ in range(90):
-        x = -5.9 + 9.5 * q.random() ** 1.5
-        if -2.2 < x < 0.0: continue
+    from lanterns import ground_at
+    px0, pz0, px1, _ = RAW['porch']['rect']; base = lambda x, z, r: cushion(x, ground_at(x, z) - 0.01, z, r, 0.4)
+    # Where stone meets the grass: along the front of the porch, its two sides, and its steps.
+    for n, a, b in ((26, (px0, pz0), (-2.72, pz0)), (10, (px1, pz0), (px1, z0 - 0.1)), (8, (px0 - 0.45, z0 - 2.2), (px0 - 0.45, z0 - 0.5)), (9, (-2.6, pz0 - 0.47), (-1.75, pz0 - 0.47)), (7, (-0.35, pz0 - 0.47), (0.4, pz0 - 0.47))):
+        d = Vector((b[0] - a[0], b[1] - a[1])).normalized(); out = Vector((d.y, -d.x)) if a[1] == b[1] else Vector((1 if a[0] > 0 else -1, 0))
+        for _ in range(n): t = q.random(); u = 0.02 + 0.08 * q.random() ** 2; base(a[0] + (b[0] - a[0]) * t + out.x * u, a[1] + (b[1] - a[1]) * t + out.y * u, q.uniform(0.025, 0.07))
+    for _ in range(36):
+        x = px1 + 0.1 + 3.2 * q.random() ** 1.5
         # On the ledge of the plinth, and down where it meets the ground.
         if q.random() < 0.45: cushion(x, 0.278, z0 - 0.026, q.uniform(0.012, 0.024), 0.4)
         else: cushion(x, -0.01, z0 - 0.045 - 0.10 * q.random(), q.uniform(0.03, 0.08), 0.4)

@@ -27,6 +27,9 @@ const POOLS = {
   frog: ['wildlife/frog-1', 'wildlife/frog-2', 'wildlife/frog-3'],
   quack: ['made/quack-1', 'made/quack-2', 'made/quack-3'],
   oar: ['made/oar-1', 'made/oar-2', 'made/oar-3'],
+  rope: ['made/rope-1', 'made/rope-2'],
+  bell: ['made/bell'],
+  sweep: ['made/sweep-1', 'made/sweep-2'],
   page: ['made/page-1', 'made/page-2'],
   meow: ['made/meow'],
   knob: ['made/knob'],
@@ -46,7 +49,7 @@ const LOOP_GAIN: Record<keyof typeof LOOPS, number> = { rain: 0.62, rainIndoors:
 const CUE_GAIN: Record<Cue, number> = {
   wood: 0.3, stone: 0.24, gravel: 0.32, grass: 0.26, earth: 0.3, snow: 0.34,
   doorOpen: 0.32, doorClose: 0.5, slide: 0.4, switch: 0.26, chair: 0.22, cloth: 0.2, cushion: 0.3, match: 0.35, woodBird: 0.3, sparrow: 0.2, cricket: 0.1, frog: 0.16,
-  quack: 0.3, oar: 0.26, page: 0.2, meow: 0.26, knob: 0.2, pour: 0.3, shutter: 0.25, fridgeOpen: 0.34, fridgeClose: 0.42,
+  quack: 0.3, oar: 0.26, rope: 0.14, bell: 0.55, sweep: 0.12, page: 0.2, meow: 0.26, knob: 0.2, pour: 0.3, shutter: 0.25, fridgeOpen: 0.34, fridgeClose: 0.42,
 };
 /** What sounds from one spot for as long as something goes on. Fetched the first time it is wanted. */
 const HELD = {

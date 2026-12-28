@@ -3,6 +3,7 @@ import type { Quality } from '../settings';
 import { inGlasshouse } from './glasshouse';
 import { groundHeight } from './grounds';
 import { OUTDOOR_LIGHTS, OUTER } from './house';
+import { PORCH, PORCH_POSTS, porchRoofAt } from './porch';
 import { random } from './trees';
 import type { LevelId, Vec3 } from './types';
 
@@ -11,10 +12,11 @@ export type Side = 'west' | 'south' | 'north';
 export interface Leaf {
   side: Side; /** Where the blade hangs from. */ at: Vec3; /** Where its stalk leaves the shoot. */ from: Vec3; /** The way it faces, and the way to its tip. */ out: Vec3; down: Vec3; size: number;
   /** 0..1: which colour of the season it takes, and how light that is. */ tone: number; shade: number; /** 0..1: how near the end of its shoot. The last to come out in spring. */ tip: number;
+  /** On the porch, not on the wall. */ climbs?: true;
 }
-export interface Shoot { side: Side; points: Vec3[]; /** Thickest, at its root; a third of that at its end. */ radius: number }
+export interface Shoot { side: Side; points: Vec3[]; /** Thickest, at its root; a third of that at its end. */ radius: number; /** Which way is off the wood it runs on, where that is not the wall. */ off?: Vec3 }
 
-const { seed, top, roots, hang } = data.creeper as unknown as { seed: number; top: number; roots: Record<Side, [u: number, length: number, lean: number][]>; hang: Partial<Record<Side, [from: number, to: number, perMetre: number][]>> };
+const { seed, top, roots, hang } = data.creeper as unknown as { seed: number; top: number; roots: Record<Side, [u: number, length: number, lean: number, /** Where it comes onto the wall, if not out of the ground. */ from?: number][]>; hang: Partial<Record<Side, [from: number, to: number, perMetre: number][]>> };
 
 /** Which axis runs along a wall, where its face is, and which way out is. */
 export const WALLS: Record<Side, { axis: 0 | 2; plane: number; out: 1 | -1; from: number; to: number }> = {
@@ -39,8 +41,8 @@ export const HOLES: Record<Side, Hole[]> = (() => {
     if (Math.abs(z - OUTER.z1) < 0.05 && x < 0) out.south.push([x - 0.13, x + 0.13, y - 0.15, y + 0.30]);
   };
   for (const g of OUTDOOR_LIGHTS) for (const f of [...g.fixtures, ...g.switches]) if ('level' in f) round(f.at[0], f.at[1], levels[f.level] + f.y);
-  // The board with the house's name, the floor of the porch and its roof.
-  out.north.push([-2.08, -1.66, 1.10, 2.20], [-2.15, -0.05, -1, 0.4], [-2.15, -0.05, 2.35, 2.75]);
+  // The board with the house's name, and all that is under the roof of the porch.
+  out.north.push([-2.08, -1.66, 1.10, 2.20], [PORCH.roof.x0 - 0.05, PORCH.roof.x1 + 0.04, -1, porchRoofAt(PORCH.z1) + 0.05]);
   // East of the corner the lake side is open up to the roof's edge.
   out.south.push([-5.35, 99, -1, 5.8]);
   return out;
@@ -73,7 +75,7 @@ function grow(seed: number): { leaves: Leaf[]; shoots: Shoot[] } {
       leaves.push({ side, at: at(u, y, relief(y) + d), from, out: face.map((v) => v / size1) as Vec3, down, size, tone: next(), shade: between(0.8, 1.22), tip });
     };
 
-    const todo = roots[side].map(([u, length, lean]) => { const [x, , z] = at(u, 0, 0.05); return { u, y: groundHeight(x, z), a: ((90 - lean) * Math.PI) / 180, length, radius: 0.013, order: 0 }; });
+    const todo = roots[side].map(([u, length, lean, start]) => { const [x, , z] = at(u, 0, 0.05); return { u, y: start ?? groundHeight(x, z), a: ((90 - lean) * Math.PI) / 180, length, radius: 0.013, order: 0 }; });
     const paths: { path: [number, number][]; radius: number }[] = [];
     for (let s = todo.pop(); s; s = todo.pop()) {
       let { u, y, a } = s; const path: [number, number][] = [[u, y]]; const want = a;
@@ -110,10 +112,41 @@ function grow(seed: number): { leaves: Leaf[]; shoots: Shoot[] } {
       for (let t = 0; t < long; t += 0.045) leaf(u + 0.025 * Math.sin(t * 5 + ph), 6.36 - t + 0.04 * Math.min(1, t * 6), d + 0.02 * Math.sin(t * 4 + ph), between(0.05, 0.085) * (1 - (0.4 * t) / long), t / long, between(0, 1.1), bell(0.8), at(u + 0.025 * Math.sin((t - 0.045) * 5 + ph), 6.41 - t, relief(6.36) + d));
     }
   });
+  climb(random(seed * 1000 + 7), leaves, shoots);
   // In such an order that the first half, or quarter, of them is every second or fourth leaf of each shoot.
   const place = leaves.map((_, i) => { let r = 0; for (let k = i, f = 0.5; k; k >>= 1, f /= 2) if (k & 1) r += f; return r; });
   return { leaves: leaves.map((_, i) => i).sort((i, j) => place[i] - place[j]).map((i) => leaves[i]), shoots };
 }
+
+/** Up the outer post of the porch, along its beam, and by the edge of its roof onto the wall: that is how the creeper on the north wall gets there. */
+function climb(next: () => number, leaves: Leaf[], shoots: Shoot[]): void {
+  const between = (a: number, b: number): number => a + (b - a) * next();
+  const { x, z, size } = PORCH_POSTS; const [px, west, north] = [x[0], x[0] - size / 2, z - size / 2]; const beam = porchRoofAt(z) - 0.265; const edge = PORCH.roof.x0 - 0.03;
+  const foot = groundHeight(px - 0.2, z - 0.35);
+  // Each a line, which way is off the wood, and how many leaves a metre has. The wood is dressed on two sides; the way in stays open.
+  const runs: { line: Vec3[]; off: Vec3; perMetre: number; radius: number }[] = [
+    { line: [[px - 0.16, foot, north - 0.24], [px - 0.03, foot + 0.32, north - 0.06], [px + 0.03, 0.8, north], [px - 0.03, 1.4, north], [px + 0.02, 1.95, north], [px + 0.01, beam - 0.02, north + 0.005], [px + 0.5, beam + 0.05, z - 0.07], [px + 1.1, beam - 0.03, z - 0.07], [px + 1.75, beam + 0.04, z - 0.07], [px + 2.25, beam, z - 0.07]], off: [0, 0, -1], perMetre: 62, radius: 0.012 },
+    { line: [[west - 0.24, foot, z - 0.14], [west - 0.05, foot + 0.34, z - 0.02], [west, 0.9, z + 0.03], [west, 1.5, z - 0.03], [west, 2.1, z + 0.02], [west - 0.13, beam - 0.02, z + 0.03], [edge, porchRoofAt(z + 0.2) - 0.03, z + 0.2], [edge, porchRoofAt(z + 1) - 0.02, z + 1], [edge, porchRoofAt(z + 1.8) - 0.04, z + 1.8], [edge, porchRoofAt(-5.1) - 0.02, -5.1], [OUTER.x0 - 0.05, porchRoofAt(PORCH.z1) + 0.12, OUTER.z0 - 0.05]], off: [-1, 0, 0], perMetre: 58, radius: 0.012 },
+  ];
+  for (const { line, off, perMetre, radius } of runs) {
+    shoots.push({ side: 'north', points: line, radius, off });
+    const run = line.slice(1).map((p, i) => Math.hypot(...p.map((v, k) => v - line[i][k]))); const whole = run.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < whole * perMetre; i++) {
+      const s = next() * whole; let k = 0; let left = s; while (k < run.length - 1 && left > run[k]) left -= run[k++];
+      const from = line[k].map((v, m) => v + (line[k + 1][m] - v) * left / run[k]) as Vec3; const size = between(0.075, 0.15) * (1 - 0.25 * s / whole);
+      // Round the wood, never into it.
+      const way = [between(-1, 1) + 1.1 * off[0], between(-0.5, 0.7), between(-1, 1) + 1.1 * off[2]]; const long = Math.hypot(...way); const d = between(0.03, 0.12);
+      const at = from.map((v, m) => v + way[m] / long * d) as Vec3; const spin = between(-0.5, 0.5); const lift = between(0.1, 0.6);
+      const face0 = [way[0] * 0.5 + off[0], 0, way[2] * 0.5 + off[2]]; const wide = Math.hypot(...face0); const n = face0.map((v) => v / wide); const across = [-n[2], 0, n[0]];
+      const lean = [0, 1, 2].map((m) => across[m] * Math.sin(spin) + (m === 1 ? -Math.cos(spin) : 0) + n[m] * lift); const l1 = Math.hypot(...lean); const down = lean.map((v) => v / l1) as Vec3;
+      const into = n.reduce((sum, v, m) => sum + v * down[m], 0); const flat = n.map((v, m) => v - down[m] * into); const l2 = Math.hypot(...flat);
+      // Nothing hangs into one's face beside the post.
+      if (Math.hypot(at[0] - px, at[2] - z) > 0.35 && at[1] + down[1] * size < 2.24 && at[1] > 1) continue;
+      leaves.push({ side: 'north', climbs: true, at, from, out: flat.map((v) => v / l2) as Vec3, down, size, tone: next(), shade: between(0.8, 1.22), tip: s / whole });
+    }
+  }
+}
+
 /** Leaves at each 7 cm of a shoot, as a share of what was drawn in the first sketches: fewer and larger ones look as dense. */
 const THICK = 0.22;
 

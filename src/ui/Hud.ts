@@ -75,7 +75,7 @@ export class Hud {
     this.camera.innerHTML = '<i></i><i></i><i></i><i></i><p></p>';
     this.camera.hidden = true;
     this.blink.className = 'blink';
-    const places = VIEWS.map((v, i) => `${i + 1} ${v.name}`).join('　');
+    const places = VIEWS.map((v, i) => `${(i + 1) % 10} ${v.name}`).join('　');
     this.veil.innerHTML = `<h1>綠屋</h1><p class="enter">点击画面进入</p><div class="bar"><i></i></div>
       <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>数字键直接到达：${places}</p>
       <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 ${Object.entries(TIMES).map(([id, name]) => `<button data-time="${id}">${name}</button>`).join('')}</div></div>

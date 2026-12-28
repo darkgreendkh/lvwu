@@ -125,12 +125,13 @@ def material(name):
         l.new(sep.outputs[1], r.inputs[0]); l.new(r.outputs[0], b.inputs['Roughness'])
         nm = n.new('ShaderNodeNormalMap'); nm.uv_map = 'UVMap'; nm.inputs[0].default_value = d.get('normal', 1)
         l.new(tex('normal', True).outputs[0], nm.inputs[1]); l.new(nm.outputs[0], b.inputs['Normal'])
-    if d.get('translucent'):
+    # `through`: only the baked light knows that it passes; the page takes such a thing as solid.
+    if d.get('translucent') or d.get('through'):
         out = n['Material Output']
-        t, mix = n.new('ShaderNodeBsdfTranslucent'), n.new('ShaderNodeMixShader')
+        t, mix = n.new('ShaderNodeBsdfTranslucent' if d.get('translucent') else 'ShaderNodeBsdfTransparent'), n.new('ShaderNodeMixShader')
         t.inputs[0].default_value = (*c, 1)
         if d.get('vertexColor'): l.new(v.outputs[0], t.inputs[0])
-        mix.inputs[0].default_value = d['translucent']
+        mix.inputs[0].default_value = d.get('translucent') or d['through']
         l.new(b.outputs[0], mix.inputs[1]); l.new(t.outputs[0], mix.inputs[2]); l.new(mix.outputs[0], out.inputs[0])
     return m
 

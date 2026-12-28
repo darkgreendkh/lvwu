@@ -81,13 +81,14 @@ export class PhysicsWorld {
    * Ring of thin boxes whose inner faces lie on (or just inside) `radius`; spans y in [-height, height].
    * `guard: true` makes every box an invisible guard (blocks the player, never occludes interaction).
    */
-  addBoundaryWall(radius: number, height: number, segments = 64, opts: { guard?: boolean } = {}, centerX = 0, centerZ = 0): void {
+  addBoundaryWall(radius: number, height: number, segments = 64, opts: { guard?: boolean; /** Where it is left out. */ open?: (x: number, z: number) => boolean } = {}, centerX = 0, centerZ = 0): void {
     const thickness = 1;
     const half = Math.PI / segments;
     const centerR = radius * Math.cos(half) + thickness / 2;
     const halfLen = centerR * Math.tan(half) + 0.05;
     for (let s = 0; s < segments; s++) {
       const theta = (s / segments) * Math.PI * 2;
+      if (opts.open?.(centerX + Math.cos(theta) * centerR, centerZ + Math.sin(theta) * centerR)) continue;
       this.addBox(
         { x: centerX + Math.cos(theta) * centerR, y: 0, z: centerZ + Math.sin(theta) * centerR },
         { x: thickness / 2, y: height, z: halfLen },

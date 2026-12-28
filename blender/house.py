@@ -165,6 +165,7 @@ def deck():
     """Boards edge to edge, all running along x, on dark skirts; jetty on posts."""
     parts = []
     for p in LAYOUT['decks']:
+        if p['id'].startswith('porch'): continue      # blender/porch.py
         c, z = p['center'], p['size']
         top, z0, z1 = c[1] + z[1] / 2, c[2] - z[2] / 2, c[2] + z[2] / 2
         for i in range(math.floor(z0 / BOARD + 1e-6), math.ceil(z1 / BOARD - 1e-6)):
@@ -250,7 +251,7 @@ def name_board():
 
 
 def facade():
-    """What stands proud of the walls outside: battens, window surrounds, stone plinth, roof edges, the entrance canopy."""
+    """What stands proud of the walls outside: battens, window surrounds, stone plinth, roof edges, the rainwater pipe."""
     walls = RAW['walls']
     level = HOUSE['levels']
     parts = []
@@ -299,15 +300,10 @@ def facade():
     (rx0, _, rz0), (rx1, _, rz1) = next((b['min'], b['max']) for b in RAW['blocks'] if b['id'] == 'hut-roof')
     for z in (rz0 - 0.01, rz1 + 0.01): black((rx1 - rx0 + 0.04, 0.19, 0.03), ((rx0 + rx1) / 2, 8.785, z))
     for x in (rx0 - 0.01, rx1 + 0.01): black((0.03, 0.19, rz1 - rz0 + 0.05), (x, 8.785, (rz0 + rz1) / 2))
-    # Entrance: canopy on two rods, a lamp each side; a rainwater pipe at the corner.
-    parts.append(box((2.1, 0.05, 1.05), (-1.1, 2.66, OZ0 - 0.53), 'ceiling', bevel=0.002, grain='x'))
-    for size, at in (((2.16, 0.11, 0.03), (-1.1, 2.69, OZ0 - 1.07)), ((0.03, 0.11, 1.08), (-2.165, 2.69, OZ0 - 0.54)), ((0.03, 0.11, 1.08), (-0.035, 2.69, OZ0 - 0.54)), ((2.1, 0.012, 1.05), (-1.1, 2.692, OZ0 - 0.53))): black(size, at)
-    for x in (-2.0, -0.2): parts.append(tube([(x, 2.73, OZ0 - 0.95), (x, 3.5, OZ0)], 0.009, 'black-metal', segs=8))
-    for x in (-1.85, -0.35):
-        black((0.07, 0.2, 0.09), (x, 2.05, OZ0 - 0.06))
-        parts.append(box((0.05, 0.012, 0.05), (x, 1.945, OZ0 - 0.07), 'wax', bevel=0.002))
-    parts.append(tube([(-5.8, 6.12, OZ0 - 0.075), (-5.8, 0.05, OZ0 - 0.075)], 0.036, 'black-metal', segs=12))
-    for y in (0.7, 2.4, 4.1, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, OZ0 - 0.05))
+    # The rainwater pipe ends over the roof of the porch, and lets it run off there.
+    foot = RAW['porch']['roof']['wall'] + 0.07
+    parts.append(tube([(-5.8, 6.12, OZ0 - 0.075), (-5.8, foot + 0.09, OZ0 - 0.075), (-5.8, foot + 0.02, OZ0 - 0.10), (-5.8, foot, OZ0 - 0.18)], 0.036, 'black-metal', segs=12, smooth_path=3))
+    for y in (3.5, 4.6, 5.8): black((0.1, 0.03, 0.1), (-5.8, y, OZ0 - 0.05))
     return parts + name_board()
 
 

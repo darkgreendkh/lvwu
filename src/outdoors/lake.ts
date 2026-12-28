@@ -155,7 +155,7 @@ export function buildWater(u: OutdoorUniforms, noise: THREE.Texture, toSun: THRE
           ice = max(ice, plates);
           if (ice > 0.0) {
             float cover = smoothstep(0.0, 0.22, 0.86 - reach * 0.62 + (mid - 0.5) * 0.7 + (small - 0.5) * 0.25);
-            vec2 spot = (vAt.xz - fieldCorner) / 100.0;
+            vec2 spot = (vAt.xz - fieldCorner) / vec2(100.0, 200.0);
             vec3 light = texture2D(groundLight, spot).rgb + sunColor * toSun.y / PI * texture2D(groundSun, spot).r;
             float fi = 0.035 + 0.6 * pow(1.0 - max(v.y, 0.0), 5.0);
             vec3 dull = texture2D(tDiffuse, uv + (vec2(mid, small) - 0.5) * 0.02).rgb;

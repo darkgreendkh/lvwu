@@ -1,5 +1,6 @@
 import data from '../../layout/house.json';
 import { glasshouseSolids } from './glasshouse';
+import { gateDoor, porchSolids } from './porch';
 import type { DoorSpec, Handrail, House, LevelId, PlacedItem, Ramp, SeatPlace, Solid, Vec3 } from './types';
 
 interface Opening {
@@ -30,7 +31,7 @@ export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; 
 export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
 export const LIGHTS = data.lights as unknown as LightGroup[];
 /** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the arbour's roof, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
-export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
+export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant' | /** Of wicker, over the swing. */ 'woven' | /** Small, under the roof of the gate. */ 'eaves'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
   | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
   | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
 export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof' | 'glasshouse'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }
@@ -182,7 +183,7 @@ export function expandHouse(): House {
   }
   for (const w of data.walls as Wall[]) expandWall(w, solids, doors);
   expandStairs(solids, ramps, handrails);
-  solids.push(...glasshouseSolids());
+  solids.push(...glasshouseSolids(), ...porchSolids()); doors.push(gateDoor());
   for (const b of data.blocks) solids.push(box(b.id, b.kind as Solid['kind'], b.min as Vec3, b.max as Vec3));
   for (const r of data.rails) {
     const y = levels[r.level as LevelId];

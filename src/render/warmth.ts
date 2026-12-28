@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OUTER } from '../layout/house';
+import uphill from '../../layout/hill-lamps.json';
 
 /** Colour of every lamp, and of the hearth. */
 export const LAMP_COLOR = [1, 0.77, 0.54] as const;
@@ -12,16 +13,28 @@ export const FIRE_COLOR = [1, 0.4, 0.115] as const;
 const SOUTH = OUTER.z1 + 0.6;
 const SPOTS: { at: [number, number, number]; from: Record<string, number> }[] = [
   { at: [-2.6, 1.7, SOUTH], from: { living: 0.24, 'floor-lamp': 0.08, fire: 0.08 } }, { at: [3.6, 1.7, SOUTH], from: { 'dining-pendant': 0.22, living: 0.08, kitchen: 0.08 } },
-  { at: [0.6, 4.7, SOUTH], from: { study: 0.2, bedroom: 0.14, 'desk-lamp': 0.08, 'bed-lamp': 0.04 } }, { at: [-1.1, 1.75, OUTER.z0 - 0.5], from: { porch: 1.2 } },
+  { at: [0.6, 4.7, SOUTH], from: { study: 0.2, bedroom: 0.14, 'desk-lamp': 0.08, 'bed-lamp': 0.04 } }, { at: [-1.1, 1.9, OUTER.z0 - 0.6], from: { porch: 1.2 } }, { at: [-3.6, 2.3, OUTER.z0 - 1.6], from: { porch: 0.8 } }, { at: [-6.35, 2.55, -13.95], from: { porch: 0.8 } },
+  { at: [-4.53, 0.75, -10.6], from: { porch: 0.3 } },
   { at: [-5.5, 2.1, SOUTH], from: { garden: 1.3 } }, { at: [7, 2.1, SOUTH], from: { garden: 1.3 } }, { at: [0.4, 8.35, -1.9], from: { roof: 1.3 } }, { at: [1.9, 0.3, 11.2], from: { garden: 0.5 } },
   { at: [-8.35, 2.5, 2.45], from: { glasshouse: 1.3, living: 0.1, fire: 0.06 } },
 ];
 export const SPOT_COUNT = SPOTS.length;
+/** The lamp in the garden gate, and how strongly it burns: the steps behind it are baked with the hill, which knows only its own lamps. */
+export const GATE_LAMP = { at: SPOTS[5].at, power: { value: 0 } };
 /** xyz: where, w: how strongly it burns right now; 0 by day, when none of it shows. */
 export const NEAR_LAMPS = { value: SPOTS.map(({ at }) => new THREE.Vector4(...at, 0)) };
 
-/** `level`: 0..1 for every lamp. */
-export function setNearLamps(level: (id: string) => number): void {
+/** The lamps on the hill, too many for all to count: whoever is up there has the nearest. */
+const UPHILL = (['tea', 'temple'] as const).flatMap((id) => (uphill[id] as number[][]).map(([x, y, z, watts]) => ({ x, y, z, id, share: 0.055 * watts })));
+/** `level`: 0..1 for every lamp. `eye`: given while somebody is on the hill. */
+export function setNearLamps(level: (id: string) => number, eye: THREE.Vector3 | null = null): void {
+  GATE_LAMP.power.value = 8 * SPOTS[5].from.porch * level('porch');
+  if (eye) {
+    const near = UPHILL.map((l) => ({ l, d: (l.x - eye.x) ** 2 + (l.y - eye.y) ** 2 + (l.z - eye.z) ** 2 })).sort((a, b) => a.d - b.d).slice(0, SPOT_COUNT); const last = near[SPOT_COUNT - 1].d;
+    // The farthest of them fade out before others take their places.
+    SPOTS.forEach((_, i) => { const { l, d } = near[i]; NEAR_LAMPS.value[i].set(l.x, l.y, l.z, l.share * level(l.id) * Math.min(1, (last - d) / (0.25 * last))); }); return;
+  }
+  SPOTS.forEach(({ at }, i) => { NEAR_LAMPS.value[i].set(...at, 0); });
   SPOTS.forEach(({ from }, i) => { NEAR_LAMPS.value[i].w = 2 * Object.entries(from).reduce((sum, [id, share]) => sum + share * level(id), 0); });
 }
 

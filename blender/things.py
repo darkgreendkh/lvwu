@@ -132,7 +132,9 @@ def terrace_things():
 def yard():
     """Porch, deck and jetty: one object for what just stands there, one each for the pots and the seat cushion."""
     deck, jetty = HOUSE['levels']['f1'], next(p for p in GROUNDS['platforms'] if p['id'] == 'jetty')['max'][1]
-    p = [doormat((-1.1, deck, OZ0 - 0.42)), lantern((-0.36, deck, OZ0 - 0.24), 0.36, 8), boots((-1.86, deck, OZ0 - 0.24), 168), lantern((1.72, deck, 4.24), 0.40, -10), slippers((-1.62, deck, 4.34), 10, 'linen-green'),
+    hat = straw_hat()
+    for o in hat: o.data.transform(Matrix.Translation(V(-2.78, deck + 1.42, OZ0 - 0.075)) @ Matrix.Rotation(math.radians(-80), 4, 'X'))
+    p = [doormat((-1.1, deck, OZ0 - 0.46), 0.95, 0.52), boots((-1.90, deck, OZ0 - 0.26), 170), umbrella((-2.30, deck + 0.02, OZ0 - 0.22), (-2.27, deck + 0.80, OZ0 - 0.07)), hat, lantern((1.72, deck, 4.24), 0.40, -10), slippers((-1.62, deck, 4.34), 10, 'linen-green'),
          rope_coil((2.42, jetty, 21.3)), bucket((3.62, jetty, 21.9), 35), lantern((3.64, jetty, 22.45), 0.3, 20)]
     out = [join('yard', flat(p))]
     for k, seed in (('deck-pot-w', 91), ('deck-pot-e', 97)):

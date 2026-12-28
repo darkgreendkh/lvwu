@@ -8,6 +8,18 @@ weather = lambda: SCENES[NOW['scene']]
 to_sun = lambda: (lambda a, e: V(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))(math.radians(weather()['sun']['azimuthDeg']), math.radians(weather()['sun']['elevationDeg']))
 
 
+# Daylight through the paper of the temple's hall: a soft light behind it, as (centre, width, height), facing north. blender/bake.py names it.
+PAPER = []
+def through_paper(on, picture):
+    """Too little of the sky finds its way through lattice and paper for the path tracer to see it evenly: it is laid on just inside instead."""
+    for i, (at, wide, high) in enumerate(PAPER):
+        o = bpy.data.objects.get(f'Paper-{i}')
+        if not o:
+            px = np.empty(picture.size[0] * picture.size[1] * 4, np.float32); picture.pixels.foreach_get(px); px = np.minimum(px.reshape(picture.size[1], picture.size[0], 4)[picture.size[1] // 2:, :, :3], 6); up = np.sin(np.linspace(0, math.pi / 2, len(px)))[::1, None, None]; tone = (px * np.cos(np.arcsin(up))).sum((0, 1)) / (np.cos(np.arcsin(up)).sum() * px.shape[1])
+            d = bpy.data.lights.new(f'Paper-{i}', 'AREA'); d.shape = 'RECTANGLE'; d.size = wide; d.size_y = high; top = max(float(tone.max()), 1e-6); d.color = tuple(float(c) / top for c in tone); d['full'] = 0.30 * top * math.pi * wide * high; o = bpy.data.objects.new(f'Paper-{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(*at); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector((0, 1, -.12)).to_track_quat('-Z', 'Z'); print('paper lets in', round(d['full'], 1), [round(float(c), 3) for c in tone])
+        o.data.energy = o.data['full'] if on else 0.0
+
+
 def light(sky=True, sun=True):
     s = bpy.context.scene
     w = bpy.data.worlds.get('Sky')
@@ -23,6 +35,7 @@ def light(sky=True, sun=True):
     s.world = w
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
     bpy.data.lights['Sun'].energy = weather()['sun']['intensity'] if sun else 0.0
+    if PAPER: through_paper(sky, w.node_tree.nodes['Environment Texture'].image)
     # The light strips count once: with the sky.
     for m in bpy.data.materials:
         if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0
@@ -36,9 +49,9 @@ def firelight(color=(1.0, 0.40, 0.115)):
         o = bpy.data.objects.new(f'Lamp-flame{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(-5.33, y, z)
 
 
-def terrain():
-    """Bare ground and water: what bounces light into the rooms."""
-    g = LAYOUT['ground']
+def terrain(g=None):
+    """Bare ground and water: what bounces light into the rooms. With the hill's square: the slope behind the gate and its two pools."""
+    hill = g is not None; g = g or LAYOUT['ground']
     n, size, (cx, cz) = g['samples'], g['size'], g['center']
     h = np.array(g['heights']).reshape(n, n)
     bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap')
@@ -49,6 +62,10 @@ def terrain():
             f = bm.faces.new((v[j][i], v[j + 1][i], v[j + 1][i + 1], v[j][i + 1]))
             for lp in f.loops: lp[layer].uv = (lp.vert.co.x, lp.vert.co.z)
     ground = finish(bm, 'ground', 'ground', uv=True)
+    if hill:
+        h_ = json.load(open(path('layout/hill.json'), encoding='utf8')); pools = []
+        for k in ('pond', 'spring'): bpy.ops.mesh.primitive_circle_add(vertices=48, radius=1, fill_type='NGON', location=V(h_[k]['at'][0], h_[k]['y'], h_[k]['at'][1])); o = bpy.context.object; o.scale = (*[v * 1.06 for v in h_[k]['r']], 1); o.data.materials.append(material('water')); pools.append(o)
+        return [ground, *pools]
     bm = bmesh.new(); bm.loops.layers.uv.new('UVMap')
     f = bm.faces.new([bm.verts.new((x, LAYOUT['waterY'], z)) for x, z in LAYOUT['shoreline']]); f.normal_update()
     if f.normal.y < 0: f.normal_flip()
@@ -72,7 +89,8 @@ def assemble(what):
     MATS.setdefault('ground', {'color': [0.80, 0.815, 0.84], 'rough': 0.9} if weather()['snow'] else {'tex': 'grass', 'color': {'autumn': [1.0, 0.72, 0.42], 'spring': [0.88, 1.0, 0.70]}.get(weather()['plants'], [1, 1, 1])})
     MATS.setdefault('water', {'color': [0.02, 0.035, 0.03], 'rough': 0.05})
     if 'house' in what:
-        import house; out.update(house.build()); shut_doors()
+        import house, porch; out.update(house.build()); shut_doors()
+        for k, obs in porch.build().items(): out[k] = out.get(k, []) + obs
     if 'room' in what:
         import furniture; out.update(furniture.build())
     if 'suite' in what:
@@ -83,8 +101,10 @@ def assemble(what):
         import glasshouse
         for k, obs in glasshouse.build(weather()['plants']).items(): out[k] = out.get(k, []) + obs
     if 'ground' in what: out['ground'] = terrain()
+    if 'hill' in what:          # behind the gate, lit by itself: too far from the house to matter to it
+        import grove, hill, plants, temple; out['hill'] = terrain(LAYOUT['hill']); out['tea'], out['temple'] = hill.build(), temple.build(); out['plants'] = grove.build(); plants.SEASON['now'] = weather()['plants']; out['plants'] += plants.build(field='hill')
     if 'creeper' in what:
-        import creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants'])
+        import border, creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants']) + border.build(weather()['plants'])
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
     if 'snow' in what:
@@ -93,7 +113,7 @@ def assemble(what):
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
     for k, obs in out.items():
-        if k not in ('ground', 'plants', 'creeper'): obs += split_cards(obs)
+        if k not in ('ground', 'hill', 'plants', 'creeper'): obs += split_cards(obs)
     light()
     return out
 

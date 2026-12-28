@@ -143,6 +143,11 @@ def run():
     for k, s_ in enumerate(np.where(shoe[:, 0] < 0, 'L', 'R')): t = np.clip((J[f'toes{s_}'][2] + .012 - shoe[k, 2]) / .03, 0, 1); w3[k, BONES.index(f'foot{s_}')] = 1 - t; w3[k, BONES.index(f'toes{s_}')] = t
     fv = np.concatenate([sv, shoe]); ft = np.concatenate([st, sq + len(sv)]); b, s = four(np.concatenate([sw, w3])); arrays |= {'footP': fv.astype(np.float32), 'footN': np.round(normals(fv, ft) * 127).astype(np.int8), 'footC': np.concatenate([np.full(len(sv), 200), np.full(len(shoe), 18)]).astype(np.uint8), 'footB': b, 'footW': s, 'footTri': ft.astype(np.uint16)}
     for name, (a, b, c, t) in props().items(): arrays |= {f'{name}P': a.astype(np.float32), f'{name}N': np.round(b * 127).astype(np.int8), f'{name}C': c.astype(np.float32), f'{name}Tri': t.astype(np.uint16)}
+    # No finer than the eye can tell (0.05 mm in the robe's folds, 0.03 mm elsewhere): what is left packs far better.
+    for name, scale, most, off in (('robeP', 'scaleP', 32767, .05e-3), ('robeN', 'scaleN', 127, .006)):
+        s = np.array(meta['robe'][scale]); step = np.maximum(1, off * most / (s * np.abs(arrays['robeCo']).max(0))); arrays[name] = np.round(arrays[name] / step[None, :, None]).astype(arrays[name].dtype); meta['robe'][scale] = [float(x) for x in s * step]
+    for name, a in arrays.items():
+        if a.dtype == np.float32 and name != 'robeCo': arrays[name] = (np.round(a.astype(float) * 32768) / 32768).astype(np.float32)
     os.makedirs(M.OUT, exist_ok=True); table, blob, pos = {}, [], 0
     for k, a in arrays.items(): raw = a.tobytes(); table[k] = [a.dtype.name, pos, a.size]; raw += b'\0' * (-len(raw) % 4); blob.append(raw); pos += len(raw)
     meta['arrays'] = table; j = json.dumps(meta).encode(); j += b' ' * (-len(j) % 4); data = zlib.compress(struct.pack('<I', len(j)) + j + b''.join(blob), 9); open(f'{M.OUT}/monk.bin', 'wb').write(data); print('monk.bin', round(len(data) / 1e6, 2), 'MB')

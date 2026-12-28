@@ -13,6 +13,7 @@ import sys, time; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[
 from lib import *
 import subprocess
 from mathutils import kdtree
+from grey import save_grey
 import scene
 
 if os.name == 'nt':
@@ -302,7 +303,7 @@ def denoise(img, file):
     t.links.new(i.outputs['Image'], d.inputs['Image']); t.links.new(d.outputs[0], o.inputs[0])
     s.compositing_node_group = t; s.render.use_compositing = True
     f = s.render.image_settings
-    f.file_format = 'OPEN_EXR'; f.color_mode = 'RGB'; f.color_depth = '16'; f.exr_codec = 'DWAA'; f.quality = 80 if FIRE or LAMPS else 90
+    f.file_format = 'OPEN_EXR'; f.color_mode = 'RGB'; f.color_depth = '16'; f.exr_codec = 'DWAA'; f.quality = 80 if FIRE or LAMPS or SPILT else 90
     s.view_settings.view_transform = 'Raw'
     s.render.filepath = file
     patient(lambda: bpy.ops.render.render(write_still=True, scene=s.name))
@@ -388,9 +389,7 @@ def bake_ground(ground, *water):
     # Direct light over what this very slope would get unshaded = how much sun arrives. The page reckons the slope itself.
     lit = sun.reshape(-1, 4)[:, 1]; lamp = scene.weather()['sun']
     full = np.maximum((nor.reshape(-1, 4)[:, :3] * 2 - 1) @ np.array(scene.to_sun(), np.float32), 0.04) * lamp['intensity'] * lamp['color'][1] / math.pi
-    mask = np.ones(len(sun), np.float32); mask.reshape(-1, 4)[:, :3] = np.clip(lit / full, 0, 1)[:, None]
-    m = bpy.data.images.new('sunmask', 2048, 2048); m.colorspace_settings.name = 'Non-Color'; m.pixels.foreach_set(mask); m.update()
-    m.filepath_raw = path(LIT, f'{name}_sun.png'); m.file_format = 'PNG'; patient(m.save)
+    save_grey(path(LIT, f'{name}_sun.png'), np.clip(lit / full, 0, 1).reshape(2048, 2048)[::-1])
     say('ground baked, sunlit share', round(float(np.clip(lit / full, 0, 1).mean()), 2))
 
 

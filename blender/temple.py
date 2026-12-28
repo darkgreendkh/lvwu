@@ -126,7 +126,7 @@ def monk_house():
         x0 = -a + 2 * a / 3 * i + .07; w = (2 * a / 3 - .14) / 2
         if i == 1: p += lattice(w, 2.25, x0, .28, b - .02) + lattice(w, 2.25, x0 + w, .28, b - .02)
         else: p += [box((2 * w, .95, .12), (x0 + w, .26 + .47, b), 'ochre', bevel=0)] + lattice(w, 1.36, x0, 1.21, b - .02, solid=.02) + lattice(w, 1.36, x0 + w, 1.21, b - .02, solid=.02)
-    p += [box((2 * a, .46, .06), (0, 2.73, z), W, bevel=0, grain='x') for z in (b - .02, -b + .02)]
+    p += [box((2 * a, .36, .06), (0, 2.66, z), W, bevel=0, grain='x') for z in (b - .02, -b + .02)]
     p += cased('temple', m, 0, 2.2, b + .5, 10, .85); return set_down(p + roof(a + .55, b + 1.0, 2.52, 1.25, g=0, lift=.12, corner=1.2, small=.85, wall_in=.9), m)
 
 

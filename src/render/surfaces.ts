@@ -284,7 +284,7 @@ function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, tra
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvProbeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vProbeWorld;\nuniform vec3 shadowCentre;\nuniform float moonIndoors;')
-      .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld'));
+      .replace('#include <lights_fragment_begin>', withDarkRooms('vProbeWorld', !translucent));
     if (baked) {
       f = f.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps
         .replace('irradiance += lightMapIrradiance;', `

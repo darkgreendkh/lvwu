@@ -41,7 +41,7 @@ def chunk(size, at, along, r, mat='stone'):
     bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(size) * 0.18, segments=1, affect='EDGES'); s = (r.random() * 5, r.random() * 5); layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update()
     for f in bm.faces:
         for lp in f.loops: lp[layer].uv = project(lp.vert.co, f.normal, 1, s)
-    m = Matrix((t, up, -n)).transposed().to_4x4(); m.translation = Vector(at); bm.transform(m)
+    m = Matrix((t, up, n)).transposed().to_4x4(); m.translation = Vector(at); bm.transform(m)
     return finish(bm, 'chunk', mat, uv=True)
 
 
@@ -98,6 +98,9 @@ def clip(poly, p, n):
     return out
 
 
+TILE = TEX['stone-tile']['size'] / 4
+
+
 def flags(wide, size=0.45, seed=3, lift=0.022, joint=0.022):
     """Broken slabs along the way: every stone has the shape its neighbours leave it. They lie nearly level with the grass, so that feet stand on them."""
     r = random.Random(seed); s = lengths(WAY); rows = round(s[-1] / (size * 0.86)); across = round(wide / size); sites = []; out = []
@@ -125,9 +128,11 @@ def flags(wide, size=0.45, seed=3, lift=0.022, joint=0.022):
         # Open below, so that nothing but its top can tell which way is out.
         lid = bm.faces.new(rings[-1]); outward(bm); bm.normal_update()
         if lid.normal.y < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update(); a = r.uniform(0, 6.28); off = (r.random() * 6, r.random() * 6)
+        layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update(); a = r.uniform(0, 6.28); turned = lambda c: ((c.x - mid.x) * math.cos(a) - (c.z - mid.y) * math.sin(a), (c.x - mid.x) * math.sin(a) + (c.z - mid.y) * math.cos(a))
+        # Each slab is cut out of the middle of one of the picture's tiles, or their joints would run across it.
+        k = min(1, 0.45 * TILE / max(abs(v) for q in bm.verts for v in turned(q.co))); off = [(r.randrange(4) + 0.5) * TILE for _ in 'uv']
         for f in bm.faces:
-            for lp in f.loops: x, z = lp.vert.co.x, lp.vert.co.z; lp[layer].uv = (x * math.cos(a) - z * math.sin(a) + off[0], x * math.sin(a) + z * math.cos(a) + off[1] + lp.vert.co.y)
+            for lp in f.loops: u, v = turned(lp.vert.co); lp[layer].uv = (u * k + off[0], v * k + off[1])
         out.append(finish(bm, 'flag', 'slate', uv=True, smooth=False))
     return out
 

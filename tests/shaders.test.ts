@@ -23,6 +23,8 @@ describe('changes to three\'s shaders', () => {
     expect(lit).toContain('bakedSky(vAt)');
     expect(withDarkRooms('vAt')).toContain('getShadow( directionalShadowMap[ i ]');
     expect(withDarkRooms('vAt')).toContain('(1.0 - beyond)');
+    // Cloth and leaves let the sun through from behind; boards do not.
+    expect(withDarkRooms('vAt')).not.toContain('nonPerturbedNormal'); expect(withDarkRooms('vAt', true)).toContain('dot(nonPerturbedNormal, directLight.direction)');
     installSoftShadows();
     expect(THREE.ShaderChunk.shadowmap_pars_fragment).toContain('vogelDiskSample(i, 12, 0.4)');
   });
@@ -36,6 +38,10 @@ describe('changes to three\'s shaders', () => {
     // The house's own wall stays dry under the arbour, whose floor gets wet along its open sides.
     expect(wet).toContain('max(1.0 - underGlass(vAt + facing * 0.1), blown)'); expect(wet).toContain('max(under, 0.85 * blown)');
     // The porch and the gate keep it off too, the gate beyond the edge of the map.
+    // The wall's face lies at -5.000: right on the edge every dot of it would fall on this side or that.
+    expect(wet).toContain('p.z < -4.980');
+    // Likewise the inner face of the board along the eaves, at -8.150.
+    expect(wet).toContain('p.z > -8.140');
     expect(wet).toContain('underPorch(p) > 0.5 ||'); expect(wet).toContain(': gateAt(xz)');
     // Roughness and colour must still be open to change there.
     expect(wet.indexOf('soaked = wet')).toBeLessThan(wet.indexOf('#include <lights_physical_fragment>'));

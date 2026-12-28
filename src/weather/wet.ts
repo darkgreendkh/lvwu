@@ -41,8 +41,8 @@ const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
 ${SHELTER_GLSL}
 ${RINGS_GLSL}
-/** 1 under the roof of the porch; 1 under that or the glass of the arbour. */
-float underPorch(vec3 p) { return p.x > ${G(P.x0)} && p.x < ${G(P.x1)} && p.z > ${G(P.z0)} && p.z < ${G(P.z1)} && p.y < ${G(porchRoofAt(0))} + p.z * ${G(porchRoofAt(1) - porchRoofAt(0))} ? 1.0 : 0.0; }
+/** 1 under the roof of the porch, the face of the wall behind it included; 1 under that or the glass of the arbour. */
+float underPorch(vec3 p) { return p.x > ${G(P.x0 + 0.01)} && p.x < ${G(P.x1 - 0.01)} && p.z > ${G(P.z0 + 0.01)} && p.z < ${G(P.z1 + 0.02)} && p.y < ${G(porchRoofAt(0))} + p.z * ${G(porchRoofAt(1) - porchRoofAt(0))} ? 1.0 : 0.0; }
 /** 0..1: how deep under the porch, from the edge of its roof inwards. */
 float deepInPorch(vec3 p) { return underPorch(p) * smoothstep(0.0, 1.1, min(min(p.x - ${G(P.x0)}, ${G(P.x1)} - p.x), p.z - ${G(P.z0)})); }
 /** Under the porch most of what a glossy thing would mirror is not sky but its roof, or the wall of the house: how much of the sky's gleam is left in the direction r. */
@@ -56,7 +56,7 @@ float skyUnderPorch(vec3 p, vec3 r) {
 float underGlass(vec3 p) { return underPorch(p) > 0.5 || (p.x > ${G(ROOF.x0)} && p.x < ${G(ROOF.x1)} && p.z > ${G(ROOF.z0)} && p.z < ${G(ROOF.z1)} && p.y < ${G(glassAt(0))} + p.x * ${G(glassAt(1) - glassAt(0))}) ? 1.0 : 0.0; }
 /** Their sides are open: how much is blown in there, less and less from the edge of the floor. */
 float blownIn(vec3 p) {
-  float deep = p.z < ${G(P.z1)} ? min(min(p.x - ${G(PORCH.x0)}, ${G(PORCH.x1)} - p.x), p.z - ${G(PORCH.z0)}) : min(p.x - ${G(GLASSHOUSE.x0)}, min(p.z - ${G(GLASSHOUSE.z0)}, ${G(GLASSHOUSE.z1)} - p.z));
+  float deep = p.z < ${G(P.z1 + 0.02)} ? min(min(p.x - ${G(PORCH.x0)}, ${G(PORCH.x1)} - p.x), p.z - ${G(PORCH.z0)}) : min(p.x - ${G(GLASSHOUSE.x0)}, min(p.z - ${G(GLASSHOUSE.z0)}, ${G(GLASSHOUSE.z1)} - p.z));
   return underGlass(p) * (1.0 - smoothstep(-0.05, 0.75, deep + 0.7 * (texture2D(patches, p.xz / 1.7).b - 0.5)));
 }
 /** How soaked a spot is and whether water stands on it; set by soakAt, read by the lines below. */

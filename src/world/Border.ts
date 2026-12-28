@@ -3,7 +3,7 @@ import { REACH, border, type BedPlant } from '../layout/border';
 import { OUTER } from '../layout/house';
 import { PORCH } from '../layout/porch';
 import { random } from '../layout/trees';
-import { GROUND_LIGHT_GLSL, bindGround, groundLit, type OutdoorUniforms } from '../outdoors/shared';
+import { GROUND_LIGHT_GLSL, bindGround, groundLit, softGloss, type OutdoorUniforms } from '../outdoors/shared';
 import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import type { SceneSpec } from '../scenes';
 import type { Quality } from '../settings';
@@ -47,10 +47,10 @@ class Leaves {
     const a = (Math.abs(way.y) < 0.9 ? UP : V(1, 0, 0)).clone().cross(way).normalize(); const b = way.clone().cross(a);
     const dir = (t: number, r: number, h: number): THREE.Vector3 => p.clone().addScaledVector(a, Math.cos(t) * r).addScaledVector(b, Math.sin(t) * r).addScaledVector(way, h);
     if (!fine) { const four = [0, 1, 2, 3].map((k) => this.put(dir(spin + k * Math.PI / 2, size, 0), way, c, 1)); this.index.push(four[0], four[1], four[2], four[0], four[2], four[3]); return; }
-    const eye = this.put(p, way, c, 0.62);
+    const eye = this.put(p, way, [c[0] * 0.8 + 0.05, c[1] * 0.8 + 0.06, c[2] * 0.8], 1);
     for (let k = 0; k < 4; k++) {
-      const t = spin + k * Math.PI / 2; const [l, o, r] = [[t - 0.62, 0.74, 0.10], [t, 1, 0.02], [t + 0.62, 0.74, 0.10]].map(([w, d, h]) => this.put(dir(w, d * size, h * size), way, c, 0.96 + 0.10 * d));
-      this.index.push(eye, l, o, eye, o, r);
+      const t = spin + k * Math.PI / 2; const [l, m, o, r] = [[t - 0.70, 0.66, 0.12], [t - 0.30, 1, 0.03], [t + 0.30, 1, 0.03], [t + 0.70, 0.66, 0.12]].map(([w, d, h]) => this.put(dir(w, d * size, h * size), way, c, 0.80 + 0.30 * d));
+      this.index.push(eye, l, m, eye, m, o, eye, o, r);
     }
   }
   stick(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, c: Colour): void {
@@ -78,10 +78,10 @@ function hydrangea(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, look
     if (inside(c0, rr * 1.3)) { for (let n = 0; n < 48; n++) r(); continue; }
     const low = foot.clone().add(V(o.x * 0.05, 0, o.z * 0.05)); const bend = foot.clone().add(V(o.x * 0.24, 0.16 + o.y * 0.22, o.z * 0.24).multiplyScalar(size)); g.stick(low, bend, 0.007, 0.005, WOOD); g.stick(bend, c0, 0.005, 0.003, WOOD);
     if (!tone) continue;
-    const n = fine ? 42 : 14;
+    const n = fine ? 40 : 14;
     for (let j = 0; j < n; j++) {
       const up = 1 - 1.55 * (j + 0.5) / n; const a = j * 2.39996 + k; const s = Math.sqrt(1 - up * up); const d = V(s * Math.cos(a), up * 0.86, s * Math.sin(a)); const k1 = between(0.80, 1.22) * (0.80 + 0.26 * Math.max(0, up));
-      g.floret(c0.clone().addScaledVector(d, rr * between(0.90, 1.05)), d.clone().add(V(between(-0.3, 0.3), between(-0.2, 0.3), between(-0.3, 0.3))).normalize(), (fine ? 0.0205 : 0.034) * size ** 0.5 * between(0.88, 1.15), between(0, 1.57), [tone[0] * k1, tone[1] * k1, tone[2] * k1], fine);
+      g.floret(c0.clone().addScaledVector(d, rr * between(0.90, 1.05)), d.clone().add(V(between(-0.3, 0.3), between(-0.2, 0.3), between(-0.3, 0.3))).normalize(), (fine ? 0.0235 : 0.034) * size ** 0.5 * between(0.88, 1.15), between(0, 1.57), [tone[0] * k1, tone[1] * k1, tone[2] * k1], fine);
     }
   }
   if (!look.leaf.length) return;
@@ -89,7 +89,7 @@ function hydrangea(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, look
   for (let k = 0; k < n; k++) {
     const o = way(r() * 6.2832, between(-0.22, 1)); const deep = Math.sqrt(between(0.22, 1)); const at = foot.clone().add(V(o.x * 0.50 * deep, 0.17 + o.y * 0.56 * deep, o.z * 0.50 * deep).multiplyScalar(size));
     const out = o.clone().add(V(between(-0.6, 0.6), between(-0.55, 0.25), between(-0.6, 0.6))).normalize(); const long = between(0.10, 0.165) * size * look.size * (fine ? 1 : 1.3); if (at.y < y + 0.03 || inside(at) || inside(at.clone().addScaledVector(out, long * 0.6), long * 0.45)) continue;
-    const c = pick(look.leaf); const k1 = (0.52 + 0.55 * deep) * between(0.84, 1.18); g.leaf(at, out, o, long, long * 0.66, fine ? [0.72, 1, 0.70] : [1], [c[0] * k1, c[1] * k1, c[2] * k1]);
+    const c = pick(look.leaf); const k1 = (0.52 + 0.55 * deep) * between(0.84, 1.18); g.leaf(at, out, o, long, long * 0.66, fine ? [0.66, 1, 0.90, 0.50] : [1], [c[0] * k1, c[1] * k1, c[2] * k1]);
   }
 }
 
@@ -119,7 +119,7 @@ function leafMaterial(u: OutdoorUniforms): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (s) => {
     bindGround(s, u); s.uniforms.nearLamps = NEAR_LAMPS;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
-    s.fragmentShader = groundLit(s.fragmentShader, 'vAt')
+    s.fragmentShader = softGloss(groundLit(s.fragmentShader, 'vAt'))
       .replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${GROUND_LIGHT_GLSL}`)
       .replace('#include <envmap_common_pars_fragment>', `#include <envmap_common_pars_fragment>\n${NEAR_LAMPS_GLSL}`)
       // One light for both sides: a leaf seen from behind is lit through.

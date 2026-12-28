@@ -72,7 +72,8 @@ def assemble(what):
     MATS.setdefault('ground', {'color': [0.80, 0.815, 0.84], 'rough': 0.9} if weather()['snow'] else {'tex': 'grass', 'color': {'autumn': [1.0, 0.72, 0.42], 'spring': [0.88, 1.0, 0.70]}.get(weather()['plants'], [1, 1, 1])})
     MATS.setdefault('water', {'color': [0.02, 0.035, 0.03], 'rough': 0.05})
     if 'house' in what:
-        import house; out.update(house.build()); shut_doors()
+        import house, porch; out.update(house.build()); shut_doors()
+        for k, obs in porch.build().items(): out[k] = out.get(k, []) + obs
     if 'room' in what:
         import furniture; out.update(furniture.build())
     if 'suite' in what:

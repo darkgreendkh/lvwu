@@ -306,7 +306,7 @@ def denoise(img, file):
 
 
 def clear_stones(a, size, x0, z0, metres):
-    """No light arrives beneath a stepping stone, and a texel is wide: left so, dark rims would show round each. The stones take the light of the open ground about them."""
+    """No light arrives beneath a stepping stone, and a texel is wide: left so, dark rims would show round each. The stones, and the flags before the front door, take the light of the open ground about them."""
     n = size; step = metres / n; x = x0 + (np.arange(n) + 0.5) * step; z = z0 + (np.arange(n) + 0.5) * step; px = a.reshape(n, n, 4)
     def within(s, grow):
         (cx, _, cz), (sx, _, sz) = s['center'], s['size']; return np.abs(z - cz)[:, None] < sz / 2 + grow, np.abs(x - cx)[None, :] < sx / 2 + grow
@@ -314,6 +314,10 @@ def clear_stones(a, size, x0, z0, metres):
     for s in stones: v, u = within(s, 0.16); dark |= v & u
     for s in HOUSE['solids']:
         if s['center'][1] - s['size'][1] / 2 < 0.7: v, u = within(s, 0.12); closed |= v & u
+    import porch
+    way = np.array([tuple(p) for p in porch.WAY]); jj, ii = np.nonzero((np.abs(z + 11) < 5)[:, None] & (np.abs(x + 4) < 5)[None, :]); q = np.stack([x[ii], z[jj]], 1); best = np.full(len(q), 9.0)
+    for a, b in zip(way, way[1:]): d = b - a; t = np.clip(((q - a) @ d) / (d @ d), 0, 1); best = np.minimum(best, np.linalg.norm(q - a - t[:, None] * d, axis=1))
+    dark[jj, ii] |= best < RAW['porch']['way']['wide'] / 2 + 0.12
     reach = round(1.2 / step); d = np.arange(-reach, reach + 1) * step; bell = np.exp(-(d[:, None] ** 2 + d[None, :] ** 2) / (2 * 0.35 ** 2)); before = px.copy()
     for j, i in zip(*np.nonzero(dark)):
         if not (reach <= j < n - reach and reach <= i < n - reach): continue

@@ -203,7 +203,7 @@ export class World {
     for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id)); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     // What stands in the arbour stays: one looks down on them from the bedroom.
-    const level = (y: number): THREE.Object3D[] => [...this.items].filter(([id, o]) => Math.floor(o.position.y / 3) === y && !id.startsWith('glasshouse')).map(([, o]) => o);
+    const level = (y: number): THREE.Object3D[] => [...this.items].filter(([id, o]) => Math.floor(o.position.y / 3) === y && !/^(glasshouse|porch)/.test(id)).map(([, o]) => o);
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
     this.surroundings.clear();
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,

@@ -46,6 +46,7 @@ def glazed(w, h, mat):
 def build():
     out = []
     for d in HOUSE['doors']:
+        if d['id'] == 'gate': continue      # stands in the open, lit with the house: blender/porch.py
         w, h = d['width'] - 0.01, d['height'] - 0.01
         if d['type'] == 'slider': out.append(join('slider', slider(d['width'] / 2 - 0.01, h)))
         elif d['type'] == 'double': out.append(join(d['id'], glazed(d['width'] / 2 - 0.01, h, 'frame') + handle(d['width'] / 4 - 0.04, 1, 'brass')))

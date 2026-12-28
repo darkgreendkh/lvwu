@@ -34,7 +34,7 @@ def bulbs(f):
     if f['type'] == 'string': return [p - Vector((0, 0.075, 0)) for p in hang(f)]
     (x, z), y = f['at'], foot(f); fx, fz = f.get('face', (0, 0))
     if f['type'] == 'lantern': return [Vector((x + fx * OUT, y, z + fz * OUT))]
-    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0, 'pendant': 0.0}[f['type']], z))]
+    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0, 'pendant': 0.0, 'woven': 0.0, 'eaves': 0.0}[f['type']], z))]
 
 
 def lantern(glow):
@@ -62,6 +62,18 @@ def pendant(glow, up):
             tube([(0, 0.165, 0), (0, up, 0)], 0.0035, 'black-metal', segs=6), lathe([(0.026, up - 0.022), (0.024, up - 0.004), (0, up - 0.004)], (0, 0, 0), 'black-metal', segs=20)]
 
 
+def woven(glow, up):
+    """Over the bench in the porch: a bell of rattan, open below. `up`: to the boards it hangs from."""
+    r, h = .23, .24; wide = lambda t: r * (.30 + .70 * math.sin(math.pi / 2 * (1 - t) ** .75)); at = lambda a, t: (wide(t) * math.cos(a), h * t - h / 2 + .02, wide(t) * math.sin(a))
+    p = [tube([at(a, i / 12) for a in np.linspace(0, 2 * math.pi, 33)], .0045, 'rattan', segs=4, caps=False) for i in range(13)] + [tube([at(2 * math.pi * i / 20, t) for t in np.linspace(0, 1, 7)], .003, 'rattan', segs=4, caps=False) for i in range(20)]
+    return p + [lathe([(0, -.045), (.035, -.03), (.045, .005), (.03, .045), (0, .055)], (0, 0, 0), f'lamp@{glow}', segs=24), tube([(0, .05, 0), (0, up, 0)], .004, 'black-metal', segs=6), lathe([(.030, up - .02), (.028, up), (0, up)], (0, 0, 0), 'black-metal', segs=20)]
+
+
+def eaves(glow):
+    """Small, under the beam of the gate."""
+    return [lathe([(.026, .095), (.05, .075), (.078, -.005), (.081, -.025), (.075, -.025), (.045, .06), (0, .085)], (0, 0, 0), 'black-metal', segs=28), lathe([(0, -.03), (.03, -.026), (.050, -.008), (.045, .025), (0, .045)], (0, 0, 0), f'lamp@{glow}', segs=24)]
+
+
 def string(f, glow):
     a, b = Vector(f['from']), Vector(f['to'])
     line = [tuple(a.lerp(b, t) + Vector((0, -4 * f['sag'] * t * (1 - t), 0))) for t in np.linspace(0, 1, 40)]
@@ -87,6 +99,8 @@ def build():
             if t == 'lantern': lamps += [move(o, at, fixtures.turned(f['face'])) for o in lantern(g['id'])]
             elif t == 'post': lamps += [move(o, at) for o in post(g['id'])]
             elif t == 'pendant': lamps += [move(o, at) for o in pendant(g['id'], glass_above(at[0]) - 0.105 - at[1])]
+            elif t == 'woven': r = RAW['porch']['roof']; lamps += [move(o, at) for o in woven(g['id'], r['wall'] - (r['wall'] - r['eave']) * (r['rect'][3] - at[2]) / (r['rect'][3] - r['rect'][1]) - 0.03 - at[1])]
+            elif t == 'eaves': lamps += [move(o, at) for o in eaves(g['id'])]
             elif t == 'downlight': lamps.append(box((0.046, 0.004, 0.046), at, f"lamp@{g['id']}", bevel=0.001))      # the lens under the box that hangs there already (blender/house.py)
             else: lamps.append(lathe([(0, -0.014), (0.0055, -0.008), (0.007, 0.0), (0.004, 0.012), (0, 0.022)], at, f"lamp@{g['id']}", segs=12))
         for i, s in enumerate(g['switches']):
@@ -97,7 +111,7 @@ def build():
 
 
 # Watts and radius of one bulb.
-SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01), 'pendant': (24, 0.03)}
+SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01), 'pendant': (24, 0.03), 'woven': (12, 0.045), 'eaves': (6, 0.04)}
 
 
 def shine(circuits):

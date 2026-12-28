@@ -51,7 +51,7 @@ describe('the lamps on the way home', () => {
   it('are eight under one switch, where the design has them', () => {
     expect(at).toHaveLength(8); expect(lamps.switches).toHaveLength(1);
     const near = (x: number, y: number, z: number): boolean => at.some((p) => Math.hypot(p[0] - x, p[1] - y, p[2] - z) < 0.05);
-    for (const x of [-1.87, -0.33]) expect(near(x, 2.07, OUTER_Z - 0.175)).toBe(true); expect(near(-3.3, 2.56, -6.55)).toBe(true);
+    for (const x of [-1.87, -0.33]) expect(near(x, 2.07, OUTER_Z - 0.175)).toBe(true); expect(near(-3.62, 2.56, -6.55)).toBe(true);
     const [gx, gz] = gatePoint(0.78, -0.23); expect(near(gx, GATE.y + 1.72, gz)).toBe(true); expect(near(GATE.x, GATE.y + 2.18, GATE.z)).toBe(true);
     // What hangs, hangs under its roof and above every head.
     for (const p of at.filter((q) => q[1] - groundHeight(q[0], q[2]) > 2)) expect(underPorch(V(...p)) || underGate(V(...p)) || p[1] < 2.7).toBe(true);

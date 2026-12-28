@@ -74,6 +74,8 @@
   "boucle":       { "tex": "teddy", "color": [0.80, 0.80, 0.78], "normal": 1.2, "sheen": 0.4 },
   "towel":        { "tex": "teddy", "color": [1.06, 1.04, 1.0], "sheen": 0.3 },
   "teak":         { "tex": "oak", "color": [0.86, 0.68, 0.52] },
+  "slate":        { "tex": "stone-tile", "color": [0.92, 0.95, 0.93] },
+  "shingle":      { "tex": "deck", "color": [0.78, 0.74, 0.70] },
   "rattan":       { "color": [0.40, 0.29, 0.18], "rough": 0.7 },
   "moss":         { "vertexColor": true, "rough": 1, "translucent": 0.2, "sky": 0.3 },
   "foliage":      { "vertexColor": true, "rough": 0.6, "translucent": 0.45 },

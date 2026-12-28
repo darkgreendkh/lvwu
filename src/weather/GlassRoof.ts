@@ -1,17 +1,21 @@
 import * as THREE from 'three';
 import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
+import { PORCH, porchRoofAt } from '../layout/porch';
 import { NEAR_LAMPS, NEAR_LAMPS_GLSL } from '../render/warmth';
 import { WEATHER } from './state';
 
-/** Rain on the glass roof: a film that gathers into runs and slides down to the west, seen from below and, out of the bedroom's window, from above. In winter it is the underside of the snow that lies on the glass, grey against the sky (the snow model has only an upper side). One draw, only in rain or snow. */
+/** Rain on the glass roofs, that of the arbour and that before the front door: a film that gathers into runs and slides down, away from the house, seen from below and, out of the bedroom's window, from above. In winter it is the underside of the snow that lies on the glass, grey against the sky (the snow model has only an upper side). One draw, only in rain or snow. */
 export class GlassRoof {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
   constructor() {
-    const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const over = 0.012; const at: number[] = []; const flow: number[] = []; const long = Math.hypot(x1 - x0, glassAt(x1) - glassAt(x0));
-    // Metres along the roof, and down from the house.
-    const corners = [[x1, z0, 0], [x0, z0, long], [x0, z1, long], [x1, z1, 0]];
-    for (const k of [0, 1, 2, 0, 2, 3]) { const [x, z, down] = corners[k]; at.push(x, glassAt(x) + over, z); flow.push(z, down); }
+    const over = 0.012; const at: number[] = []; const flow: number[] = [];
+    // `flow`: metres along the wall of the house, and down from it.
+    const sheet = (corners: [x: number, y: number, z: number, along: number, down: number][]): void => { for (const k of [0, 1, 2, 0, 2, 3]) { const [x, y, z, along, down] = corners[k]; at.push(x, y + over, z); flow.push(along, down); } };
+    const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const long = Math.hypot(x1 - x0, glassAt(x1) - glassAt(x0));
+    sheet([[x1, glassAt(x1), z0, z0, 0], [x0, glassAt(x0), z0, z0, long], [x0, glassAt(x0), z1, z1, long], [x1, glassAt(x1), z1, z1, 0]]);
+    const p = PORCH.roof; const [top, low] = [porchRoofAt(p.z1), porchRoofAt(p.z0)]; const deep = Math.hypot(p.z1 - p.z0, top - low);
+    sheet([[p.split, top, p.z1, p.split, 0], [p.x1, top, p.z1, p.x1, 0], [p.x1, low, p.z0, p.x1, deep], [p.split, low, p.z0, p.split, deep]]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 2));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,

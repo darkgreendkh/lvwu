@@ -34,6 +34,7 @@ import { QUALITY, type Quality } from '../settings';
 import { Flakes } from '../weather/Flakes';
 import { Panes } from '../weather/Panes';
 import { GlassRoof } from '../weather/GlassRoof';
+import { Swing } from './Swing';
 import { Rain } from '../weather/Rain';
 import { isOpen, mapShelter } from '../weather/shelter';
 import { AWNING, overBoards, underCloth } from '../weather/awning';
@@ -86,6 +87,8 @@ export class World {
   readonly circuits: Circuits;
   readonly awning: Awning;
   readonly fire = new Fire();
+  /** The bench in the porch. */
+  readonly swing: Swing;
   private readonly rain = new Rain();
   private readonly flakes = new Flakes();
   private readonly panes = new Panes();
@@ -155,10 +158,12 @@ export class World {
     this.awning = new Awning(items.get('awning')!);
     this.scene.add(...this.circuits.switches.map((s) => s.object));
     this.interactables.push(...this.lamps, ...this.circuits.switches, this.awning);
-    this.doors = house.doors.map((d) => new Door(d, physics, buildDoorLeaf, d.id === 'slider' || d.id === 'glasshouse'));
+    this.doors = house.doors.map((d) => new Door(d, physics, buildDoorLeaf, d.id === 'slider' || d.id === 'glasshouse' || d.id === 'gate'));
     for (const d of this.doors) this.scene.add(d.object);
     this.interactables.push(...this.doors);
 
+    this.swing = new Swing(() => !hooks.isSitting() && !this.taken(this.swing.seat.position, 0.5));
+    this.swing.onSit = hooks.sit; this.scene.add(this.swing.object); this.interactables.push(this.swing);
     const end = jettySeat();
     const cushion = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.5), material('soft')));
     cushion.position.set(end.position[0], end.position[1] - 0.03, end.position[2]);
@@ -173,7 +178,7 @@ export class World {
   /** Ids of whatever the player can use: seats, lamps, switches, the awning, the fridge's doors. */
   usable(): Set<string> {
     const house = expandHouse();
-    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp || f.type === 'awning').map((f) => f.id), ...this.circuits.switches.map((s) => s.id), 'fridge-door', 'freezer-door']);
+    return new Set([jettySeat().id, ...house.seats.map((s) => s.id), ...house.furniture.filter((f) => f.lamp || f.type === 'awning').map((f) => f.id), ...this.circuits.switches.map((s) => s.id), 'fridge-door', 'freezer-door', 'porch-swing', 'gate-0', 'gate-1']);
   }
 
   /** Swaps the whitebox for the finished house. Interactions and collisions stay as they are; what stands in the rooms comes with `furnish`. */
@@ -192,6 +197,9 @@ export class World {
     this.awning.hang(assets.surfaces.make('awning'), assets.surfaces.make('oak'));
     // The panes in the doors mirror the room as the windows beside them do.
     for (const g of [models.glass, models.doors]) g.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && (g === models.glass || m.name === 'glass') && !this.glass.includes(m)) this.glass.push(m); });
+    this.swing.attach(models.outside.getObjectByName('porch-swing'));
+    // The gate is lit with the house, each leaf by itself.
+    this.door('gate').hang(['gate-0', 'gate-1'].map((id) => models.outside.getObjectByName(id)));
     for (const d of this.doors) { d.setLeaves(models.doors.getObjectByName(d.id)); if (['bedroom', 'bath', 'study'].includes(d.id)) d.line(); }
     this.scene.add(...Object.entries(models).filter(([n]) => n !== 'doors').map(([, g]) => g));
     // What stands in the arbour stays: one looks down on them from the bedroom.
@@ -206,7 +214,7 @@ export class World {
     this.scene.add(this.creeper.group, this.wisteria.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
     // Windows reach this far into their frames (FRAME in src/layout/house.ts).
-    for (const o of models.glass.children) if (o.name !== 'glasshouse-roof') this.panes.cover(o, clear, 0.056);
+    for (const o of models.glass.children) if (o.name !== 'glasshouse-roof' && o.name !== 'porch-glass') this.panes.cover(o, clear, 0.056);
     this.scene.add(this.roofWater.mesh);
     for (const d of this.doors) if (d.id === 'slider') this.panes.cover(d.object, clear, 0);
     this.scene.add(this.fire.flames, this.fire.back, this.fire.object, this.rain.group, this.flakes.group, this.halos.mesh);
@@ -633,6 +641,7 @@ export class World {
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(from);
     const resorted = this.outdoors?.update(dt, from, camera, camera ? gapsInSight(from, this.doorShut) : null) ?? false;
     if (this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null)) moving = true;
+    if (this.swing.update(dt)) moving = true;
     for (const d of this.doors) { const t = d.openness; d.update(dt, feet); moving ||= d.openness !== t; }
     // The shadow box follows in whole texels, so edges do not crawl.
     const step = SHADOW_STEP;

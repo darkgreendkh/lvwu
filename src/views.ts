@@ -1,6 +1,7 @@
 /** Where the number keys take you, and the fixed camera spots for screenshots (`?view=<id>`). Yaw 0 faces north (-Z), 180 the lake. */
 export interface View { id: string; name: string; feet: [number, number, number]; yaw: number; pitch?: number }
 
+/** 1 to 9, then 0. */
 export const VIEWS: View[] = [
   { id: 'lakeside', name: '湖边', feet: [1.2, 0, 13], yaw: 8, pitch: 6 },
   { id: 'deck', name: '木平台', feet: [-2.5, 0.3, 5], yaw: 195, pitch: -4 },
@@ -11,6 +12,7 @@ export const VIEWS: View[] = [
   { id: 'bath', name: '卫生间', feet: [1.0, 3.3, -1.5], yaw: 318, pitch: -14 },
   { id: 'terrace', name: '露台', feet: [4.6, 6.3, 1.6], yaw: 112, pitch: -8 },
   { id: 'glasshouse', name: '花廊', feet: [-6.95, 0.3, 2.0], yaw: 140, pitch: 4 },
+  { id: 'gate', name: '院门', feet: [-7.95, 0, -15.75], yaw: 212, pitch: -3 },
 ];
 
 /** Extra spots used only by `?view=`. */
@@ -25,8 +27,8 @@ export const STILLS: View[] = [
   { id: 'bank', name: '西岸小路', feet: [-21.6, 0, 47.4], yaw: 292, pitch: -8 },
   { id: 'shallows', name: '草岸低头', feet: [-11.6, 0, 18.8], yaw: 205, pitch: -32 },
   { id: 'stairs', name: '楼梯', feet: [5.6, 0.3, 1.9], yaw: 352, pitch: 6 },
-  { id: 'moss', name: '门廊苔藓', feet: [-0.2, 0, -7.35], yaw: 160, pitch: -48 },
-  { id: 'north', name: '入户门', feet: [-7, 0, -13], yaw: 208, pitch: 6 },
+  { id: 'moss', name: '门廊苔藓', feet: [0.75, 0, -8.6], yaw: 60, pitch: -48 },
+  { id: 'north', name: '入户门', feet: [-4.95, 0, -11.7], yaw: 210, pitch: 3 },
   { id: 'jetty', name: '栈桥', feet: [3, -0.55, 21.5], yaw: 15, pitch: 6 },
   { id: 'fireside', name: '壁炉边', feet: [-0.9, 0.3, 2.3], yaw: 62, pitch: -9 },
   { id: 'dining', name: '餐桌', feet: [1.4, 0.3, 0.0], yaw: 232, pitch: -10 },
@@ -39,7 +41,12 @@ export const STILLS: View[] = [
   { id: 'landing', name: '走廊', feet: [0.2, 3.3, -0.16], yaw: 274, pitch: -8 },
   { id: 'worktop', name: '厨房台面', feet: [1.6, 0.3, -3.5], yaw: 335, pitch: -20 },
   { id: 'entry', name: '门厅', feet: [-1.5, 0.3, -2.3], yaw: 8, pitch: -10 },
-  { id: 'porch', name: '门廊', feet: [-1.1, 0, -7.6], yaw: 180, pitch: -16 },
+  { id: 'porch', name: '门廊', feet: [-0.75, 0.3, -7.45], yaw: 160, pitch: -8 },
+  { id: 'swing', name: '秋千椅', feet: [-1.9, 0.3, -7.25], yaw: 112, pitch: -9 },
+  { id: 'swing-sat', name: '秋千椅上', feet: [-4.31, -0.12, -6.3], yaw: 6, pitch: -2 },
+  { id: 'gate-in', name: '门里看院门', feet: [-3.9, 0, -10.6], yaw: 41, pitch: 2 },
+  { id: 'trail', name: '林边小路', feet: [-13.4, 0, -3.4], yaw: 338, pitch: -5 },
+  { id: 'north-stones', name: '踏石', feet: [-6.3, 0.15, -6.35], yaw: 187, pitch: -12 },
   { id: 'ledge', name: '走廊搁板', feet: [2.4, 3.3, -0.55], yaw: 228, pitch: -6 },
   { id: 'flight', name: '楼梯上', feet: [6.55, 1.0, -2.3], yaw: 20, pitch: 6 },
   { id: 'halfway', name: '楼梯平台', feet: [6.4, 1.888, -4.1], yaw: 160, pitch: -4 },

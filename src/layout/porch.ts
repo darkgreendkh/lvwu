@@ -39,6 +39,13 @@ export const wallDistance = (x: number, z: number): number => Math.min(...WALLS.
 /** Stepping stones from the porch to the arbour. */
 export const NORTH_STONES = stones as unknown as readonly [x: number, z: number, r: number][];
 
+/** On stone: the flags, the stepping stones, the steps up to the boards. */
+export function onFlags({ x, y, z }: Point): boolean {
+  if (NORTH_STONES.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + 0.05) && y < 0.32) return true;
+  if (GROUNDS.platforms.some((p) => p.id.startsWith('porch-step') && rectDistance([p.min[0], p.min[2], p.max[0], p.max[2]], x, z) < 0.1 && Math.abs(y - p.max[1]) < 0.12)) return true;
+  return wayDistance(x, z) < 0 && porchDistance(x, z) > 0 && y < groundHeight(x, z) + 0.3;
+}
+
 /** Metres from whatever has been laid or built here: no grass, bush or drift of snow comes closer than it should. */
 export const builtDistance = (x: number, z: number): number => {
   // Far off nobody needs to know exactly.

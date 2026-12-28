@@ -6,7 +6,7 @@ import { OUTER, expandHouse } from '../src/layout/house';
 import { fallenLeaves, fallenPetals } from '../src/layout/litter';
 import { undergrowth } from '../src/layout/undergrowth';
 import { snowDepth } from '../src/outdoors/terrain';
-import { SQUARE, coverGlasshouse, isOpen } from '../src/weather/shelter';
+import { SQUARE, coverRoofs, isOpen } from '../src/weather/shelter';
 import { GlassRoof } from '../src/weather/GlassRoof';
 import { WEATHER } from '../src/weather/state';
 import { airAt, farFromHouse, insideness, mirrored } from '../src/world/rooms';
@@ -28,7 +28,8 @@ describe('the arbour', () => {
 
   it('has water running down its roof to the west while it rains, just above the glass', () => {
     const roof = new GlassRoof(); const p = roof.mesh.geometry.getAttribute('position'); const flow = roof.mesh.geometry.getAttribute('flow');
-    for (let i = 0; i < p.count; i++) { const over = p.getY(i) - glassAt(p.getX(i)); expect(over).toBeGreaterThan(0); expect(over).toBeLessThan(0.06); expect(flow.getY(i)).toBeCloseTo(p.getX(i) > -7 ? 0 : 5.06, 1); }
+    // The first sheet; the porch has the other.
+    expect(p.count).toBe(12); for (let i = 0; i < 6; i++) { const over = p.getY(i) - glassAt(p.getX(i)); expect(over).toBeGreaterThan(0); expect(over).toBeLessThan(0.06); expect(flow.getY(i)).toBeCloseTo(p.getX(i) > -7 ? 0 : 5.06, 1); }
     WEATHER.rain.value = 1; roof.update(); expect(roof.mesh.visible).toBe(true);
     WEATHER.rain.value = 0; roof.update(); expect(roof.mesh.visible).toBe(false);
     // Snow on the glass has an underside too.
@@ -73,13 +74,13 @@ describe('the arbour', () => {
   });
 
   it('has a roof everywhere, and open sky right beside it', () => {
-    const n = 1024; const heights = new Float32Array(n * n).fill(-100); coverGlasshouse(heights, n);
+    const n = 1024; const heights = new Float32Array(n * n).fill(-100); coverRoofs(heights, n);
     const map = new THREE.DataTexture(heights, n, n, THREE.RedFormat, THREE.FloatType);
     expect(n / SQUARE).toBeGreaterThan(40);
     for (let x = -10.9; x < -6.05; x += 0.15) for (let z = 0; z < 5.05; z += 0.15) expect(isOpen(map, { x, y: 0.3, z }), `${x} ${z}`).toBe(false);
     for (const [x, y, z] of [[-8, 4.2, 2.45], [-11.1, 0.2, 2.45], [-8, 0.3, 5.2]]) expect(isOpen(map, { x, y, z }), `${x} ${y} ${z}`).toBe(true);
     // What the house itself built higher up stays.
-    const under = new Float32Array(n * n).fill(9); coverGlasshouse(under, n); expect(under.every((v) => v === 9)).toBe(true);
+    const under = new Float32Array(n * n).fill(9); coverRoofs(under, n); expect(under.every((v) => v === 9)).toBe(true);
   });
 
   it('is out of doors for the eyes, near the house for the shadows', () => {

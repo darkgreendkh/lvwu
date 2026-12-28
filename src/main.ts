@@ -147,14 +147,16 @@ async function start(): Promise<void> {
     const at = { x: d.threshold.x, y: d.threshold.y + 1, z: d.threshold.z };
     d.onMove = (what) => {
       if (d.spec.type === 'slider') { if (what !== 'latch') sound.play('slide', { at }); }
-      else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', { at });
+      // The gate is a light thing.
+      else if (what !== 'close') sound.play(what === 'open' ? 'doorOpen' : 'doorClose', d.id === 'gate' ? { at, gain: 0.5, pitch: 1.2, outdoors: true } : { at });
     };
   }
   player.onSitChange = ({ sitting }) => {
     if (!sitting && world.household?.boat.aboard) { world.household.boat.leave(); hud.setHint(null); }
     if (!sitting) sound.play('cloth', { gain: 0.6 });
   };
-  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' || id === 'cat' ? 0.4 : 1 }); };
+  player.onDown = (id) => { const cue: Cue = /sofa|armchair|bed|lounger|swing/.test(id) ? 'cushion' : id.includes('chair') ? 'chair' : 'cloth'; sound.play(cue, { gain: id === 'rail' || id === 'cat' ? 0.4 : 1 }); if (id === world.swing.seat.id) world.swing.push(); };
+  world.swing.onCreak = (gain) => sound.play('rope', { at: world.swing.ropes, gain, outdoors: true, pitch: 0.94 + 0.12 * Math.random() });
   const steps = new Footsteps((weight) => {
     const { surface, soft } = surfaceAt(player.position, RUGS, world.snowAt(player.position));
     sound.step(surface, soft, weight);
@@ -233,7 +235,7 @@ async function start(): Promise<void> {
   player.attach(physics, { position: new THREE.Vector3(...VIEWS[0].feet), yaw: rad(VIEWS[0].yaw) });
   go(VIEWS[0]);
   addEventListener('keydown', (e) => {
-    const v = /^Digit[1-9]$/.test(e.code) ? VIEWS[Number(e.code.slice(5)) - 1] : undefined;
+    const v = /^Digit[0-9]$/.test(e.code) ? VIEWS[(Number(e.code.slice(5)) + 9) % 10] : undefined;
     if (v && input.active) go(v);
   });
 
@@ -348,7 +350,7 @@ async function start(): Promise<void> {
   async function lookRound(): Promise<void> {
     await compileAll(renderer, world.scene, camera);
     if (still || plan) return;
-    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'glasshouse'];
+    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'gate', 'porch', 'glasshouse'];
     for (const id of spots) { still = [...VIEWS, ...STILLS].find((v) => v.id === id)!; first = true; frame(0); }
     still = undefined;
     world.update(0, player.position);

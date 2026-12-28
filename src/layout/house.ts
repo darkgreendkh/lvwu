@@ -31,7 +31,7 @@ export interface SwitchPlace { level: LevelId; at: [number, number]; y: number; 
 export interface LightGroup { id: string; name: string; rooms: string[]; channel: number; on: boolean; fixtures: Fixture[]; switches: SwitchPlace[] }
 export const LIGHTS = data.lights as unknown as LightGroup[];
 /** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the arbour's roof, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
-export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
+export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant' | /** Of wicker, over the swing. */ 'woven' | /** Small, under the roof of the gate. */ 'eaves'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
   | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
   | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
 export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof' | 'glasshouse'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }

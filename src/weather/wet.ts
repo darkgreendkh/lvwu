@@ -1,4 +1,5 @@
 import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
+import { PORCH, porchRoofAt } from '../layout/porch';
 import type * as THREE from 'three';
 import { SHELTER_GLSL, shelterUniforms } from './shelter';
 import { WEATHER } from './state';
@@ -35,16 +36,17 @@ const SOAK = [0.58, 0.59, 0.59];
 /** What is left of a colour in the rain. `sealed`, 0..1: how much of the water its paint keeps out. The shader below reckons the same. */
 export const wetShade = (soaked: number, sealed: number): number => 1 - SOAK[0] * soaked * (1 - sealed);
 
-const ROOF = GLASSHOUSE.roof; const G = (v: number): string => v.toFixed(3);
+const ROOF = GLASSHOUSE.roof; const P = PORCH.roof; const G = (v: number): string => v.toFixed(3);
 const PARS = /* glsl */`
 uniform float wet; uniform float rainfall; uniform float clock; uniform sampler2D patches;
 ${SHELTER_GLSL}
 ${RINGS_GLSL}
-/** 1 under the glass of the arbour. */
-float underGlass(vec3 p) { return p.x > ${G(ROOF.x0)} && p.x < ${G(ROOF.x1)} && p.z > ${G(ROOF.z0)} && p.z < ${G(ROOF.z1)} && p.y < ${G(glassAt(0))} + p.x * ${G(glassAt(1) - glassAt(0))} ? 1.0 : 0.0; }
-/** Its sides are open: how much is blown in there, less and less from the edge of its floor. */
+/** 1 under the roof of the porch; 1 under that or the glass of the arbour. */
+float underPorch(vec3 p) { return p.x > ${G(P.x0)} && p.x < ${G(P.x1)} && p.z > ${G(P.z0)} && p.z < ${G(P.z1)} && p.y < ${G(porchRoofAt(0))} + p.z * ${G(porchRoofAt(1) - porchRoofAt(0))} ? 1.0 : 0.0; }
+float underGlass(vec3 p) { return underPorch(p) > 0.5 || (p.x > ${G(ROOF.x0)} && p.x < ${G(ROOF.x1)} && p.z > ${G(ROOF.z0)} && p.z < ${G(ROOF.z1)} && p.y < ${G(glassAt(0))} + p.x * ${G(glassAt(1) - glassAt(0))}) ? 1.0 : 0.0; }
+/** Their sides are open: how much is blown in there, less and less from the edge of the floor. */
 float blownIn(vec3 p) {
-  float deep = min(p.x - ${G(GLASSHOUSE.x0)}, min(p.z - ${G(GLASSHOUSE.z0)}, ${G(GLASSHOUSE.z1)} - p.z));
+  float deep = p.z < ${G(P.z1)} ? min(min(p.x - ${G(PORCH.x0)}, ${G(PORCH.x1)} - p.x), p.z - ${G(PORCH.z0)}) : min(p.x - ${G(GLASSHOUSE.x0)}, min(p.z - ${G(GLASSHOUSE.z0)}, ${G(GLASSHOUSE.z1)} - p.z));
   return underGlass(p) * (1.0 - smoothstep(-0.05, 0.75, deep + 0.7 * (texture2D(patches, p.xz / 1.7).b - 0.5)));
 }
 /** How soaked a spot is and whether water stands on it; set by soakAt, read by the lines below. */

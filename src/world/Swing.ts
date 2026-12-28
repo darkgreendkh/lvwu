@@ -38,6 +38,9 @@ export class Swing implements Interactable {
     this.seat = { id: 'porch-swing', position: new THREE.Vector3(SWING.x + SWING.sit, SWING.y + h, SWING.z), yaw: 0, standPosition: new THREE.Vector3(SWING.x + SWING.sit, SWING.y, SWING.z + front - 0.1), place: () => place, half: [SWING.width / 2, SWING.depth / 2] };
   }
 
+  /** Where its ropes are tied. */
+  readonly ropes = new THREE.Vector3(SWING.x, SWING.top, SWING.z);
+
   /** The finished bench; its origin is where the ropes are tied. */
   attach(node: THREE.Object3D | undefined): void { if (node) this.node = node; }
   get at(): THREE.Object3D | null { return this.node; }

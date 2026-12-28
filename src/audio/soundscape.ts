@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import { inGlasshouse, stoneDistance, underGlass } from '../layout/glasshouse';
 import { GROUNDS, beach, groundHeight, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
 import { OUTER } from '../layout/house';
+import { onFlags, underGate, underPorch } from '../layout/porch';
 import { groundCover } from '../outdoors/terrain';
 import { insideness, roomAt } from '../world/rooms';
 
@@ -13,8 +14,8 @@ export function surfaceAt(p: Vector3, rugs: readonly Rug[] = [], snowed = false)
   if (snowed) return { surface: 'snow', soft: false };
   const soft = rugs.some((r) => Math.abs(y - r.y) < 0.1 && Math.abs(x - r.x) < r.w / 2 && Math.abs(z - r.z) < r.d / 2);
   if (x > OUTER.x0 && x < OUTER.x1 && z > OUTER.z0 && z < OUTER.z1 && y > 0.2) return { surface: y > 2.9 && y < 4 && insideness(p) > 0.5 && roomAt(x, y, z) === 'bath' ? 'stone' : 'wood', soft };
-  if (inGlasshouse(p) || (y < 0.32 && stoneDistance(x, z) < 0.05)) return { surface: 'stone', soft };
-  // Decks, steps, porch and jetty stand clear of the ground.
+  if (inGlasshouse(p) || (y < 0.32 && stoneDistance(x, z) < 0.05) || onFlags(p)) return { surface: 'stone', soft };
+  // Decks, the porch and the jetty stand clear of the ground.
   if (GROUNDS.platforms.some((b) => x > b.min[0] - 0.1 && x < b.max[0] + 0.1 && z > b.min[2] - 0.1 && z < b.max[2] + 0.1 && y > b.max[1] - 0.12) && y > groundHeight(x, z) + 0.02) return { surface: 'wood', soft };
   if (pathMask(x, z) > 0.45 || (shoreDistance(x, z) < 1 && beach(x, z) > 0.4)) return { surface: 'gravel', soft };
   return { surface: groundCover(x, z)[0] > 0.45 ? 'earth' : 'grass', soft };
@@ -64,8 +65,8 @@ export function levelsAt(p: Vector3, doors: readonly Opening[], airs: Airs = { r
     frogs: outside * (airs.frogs ?? 0),
     singers: (1 - airs.snow) * (airs.dawn ? 1.3 : 1),
     rain: outside * airs.rain,
-    // It drums on the glass of the arbour, and is loudest indoors right under the roof.
-    rainIndoors: airs.rain * Math.max((1 - inside) * (underGlass(p) ? 0.95 : 0) + inside * (0.7 + 0.3 * smoothstep(2.5, 3.3, p.y)), 0.65 * (airs.cloth ?? 0)),
+    // It drums on the roofs of the arbour and the porch, a little on that of the gate, and is loudest indoors right under the roof.
+    rainIndoors: airs.rain * Math.max((1 - inside) * (underGlass(p) || underPorch(p) ? 0.95 : underGate(p) ? 0.5 : 0) + inside * (0.7 + 0.3 * smoothstep(2.5, 3.3, p.y)), 0.65 * (airs.cloth ?? 0)),
     fire: airs.fire * (0.12 + 0.88 * inside) / (1 + (hearth / 2.4) ** 2),
   };
 }

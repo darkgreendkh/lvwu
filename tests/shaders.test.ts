@@ -35,6 +35,8 @@ describe('changes to three\'s shaders', () => {
     expect(wet).toContain('openSky(vAt');
     // The house's own wall stays dry under the arbour, whose floor gets wet along its open sides.
     expect(wet).toContain('max(1.0 - underGlass(vAt + facing * 0.1), blown)'); expect(wet).toContain('max(under, 0.85 * blown)');
+    // The porch and the gate keep it off too, the gate beyond the edge of the map.
+    expect(wet).toContain('underPorch(p) > 0.5 ||'); expect(wet).toContain(': gateAt(xz)');
     // Roughness and colour must still be open to change there.
     expect(wet.indexOf('soaked = wet')).toBeLessThan(wet.indexOf('#include <lights_physical_fragment>'));
     expect(wet.indexOf('#include <roughnessmap_fragment>')).toBeLessThan(wet.indexOf('soaked = wet'));

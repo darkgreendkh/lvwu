@@ -282,7 +282,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     }
     // What stands in the glasshouse is joined up apart from the glasshouse itself: the lake need not mirror it.
     if (n === 'glasshouse') { const things = new THREE.Group(); things.name = 'glasshouse-things'; things.add(...root.children.filter((c) => c.name !== 'glasshouse-body' && !apart.has(c.name))); root.add(things); }
-    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror', 'glasshouse-things', 'glasshouse-roof', 'glasshouse-winter']));
+    if (n !== 'doors') yield* merging(root, new Set([...apart, ...[...apart].map((id) => `${id}_shade`), 'vanity_mirror', 'glasshouse-things', 'glasshouse-roof', 'porch-glass', 'glasshouse-winter']));
     return [...cache.values()];
   };
   for (const n of soon) atOnce(wear(n, result.models[n]));

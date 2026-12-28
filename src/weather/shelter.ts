@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLASSHOUSE, glassAt } from '../layout/glasshouse';
+import { GATE, PORCH, gateRoofAt, inGate, porchRoofAt } from '../layout/porch';
 import { AWNING, AWNING_GLSL } from './awning';
 import { WEATHER } from './state';
 
@@ -31,10 +32,14 @@ export function withoutNarrow(heights: Float32Array, n: number, r: number): Floa
   return spread(spread(heights, n, r, Math.min), n, r, Math.max);
 }
 
-/** Puts the glass roof of the arbour on the map of heights: worked out, since its thin bars and panes would not all come through `withoutNarrow`. */
-export function coverGlasshouse(heights: Float32Array, n: number): void {
-  const { x0, x1, z0, z1 } = GLASSHOUSE.roof; const cell = (v: number): number => (v / SQUARE + 0.5) * n; const middle = (i: number): number => ((i + 0.5) / n - 0.5) * SQUARE;
-  for (let j = Math.floor(cell(z0)); j < cell(z1); j++) for (let i = Math.floor(cell(x0)); i < cell(x1); i++) heights[j * n + i] = Math.max(heights[j * n + i], glassAt(Math.min(x1, Math.max(x0, middle(i)))));
+/** Puts the glass roofs of the arbour and the porch on the map of heights: worked out, since their thin bars and panes would not all come through `withoutNarrow`. */
+export function coverRoofs(heights: Float32Array, n: number): void {
+  cover(heights, n, GLASSHOUSE.roof, (x) => glassAt(x)); cover(heights, n, PORCH.roof, (_, z) => porchRoofAt(z));
+}
+
+function cover(heights: Float32Array, n: number, { x0, x1, z0, z1 }: { x0: number; x1: number; z0: number; z1: number }, y: (x: number, z: number) => number): void {
+  const cell = (v: number): number => (v / SQUARE + 0.5) * n; const middle = (i: number): number => ((i + 0.5) / n - 0.5) * SQUARE;
+  for (let j = Math.floor(cell(z0)); j < cell(z1); j++) for (let i = Math.floor(cell(x0)); i < cell(x1); i++) heights[j * n + i] = Math.max(heights[j * n + i], y(Math.min(x1, Math.max(x0, middle(i))), Math.min(z1, Math.max(z0, middle(j)))));
 }
 
 /** Looks straight down on the house once and notes how high the open surface is at every spot. */
@@ -72,29 +77,40 @@ export function mapShelter(renderer: THREE.WebGLRenderer, scene: THREE.Scene, so
   // Picture rows run from south to north.
   for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) { const k = ((SIZE - 1 - j) * SIZE + i) * 4; y[j * SIZE + i] = raw[k + 3] > 0 ? raw[k] : NOTHING; }
   const built = withoutNarrow(y, SIZE, Math.round((NARROW / SQUARE) * SIZE));
-  coverGlasshouse(built, SIZE);
+  coverRoofs(built, SIZE);
   const map = new THREE.DataTexture(built, SIZE, SIZE, THREE.RedFormat, THREE.FloatType);
   map.needsUpdate = true;
   return map;
 }
 
+const gateCovers = (x: number, z: number): number => { const [a, b] = inGate(x, z); return Math.abs(a) < GATE.roof.long / 2 && Math.abs(b) < GATE.roof.wide / 2 ? gateRoofAt(b) : NOTHING; };
+
 /** Whether a spot lies under the open sky, by the same map the shaders read. */
 export function isOpen(map: THREE.DataTexture | null, p: THREE.Vector3Like): boolean {
   const n = map?.image.width ?? 0;
   const i = Math.floor((p.x / SQUARE + 0.5) * n); const j = Math.floor((p.z / SQUARE + 0.5) * n);
+  // The gate stands beyond the map.
+  if (map && gateCovers(p.x, p.z) >= p.y + 0.15) return false;
   return !map || i < 0 || j < 0 || i >= n || j >= n || (map.image.data as unknown as Float32Array)[j * n + i] < p.y + 0.15;
 }
 
 /** What SHELTER_GLSL reads. */
 export const shelterUniforms = (): Record<string, THREE.IUniform> => ({ shelterMap: WEATHER.shelterMap, awningArea: AWNING.area, awningState: AWNING.state });
 
+const [C, S] = [Math.cos(GATE.turn).toFixed(5), Math.sin(GATE.turn).toFixed(5)];
 /** `roofAt(xz)`: height of the open surface there, or far below everything beside the house. `openSky(p)`: 0..1, soft along the drip edge. */
 export const SHELTER_GLSL = /* glsl */`
 uniform highp sampler2D shelterMap;
 ${AWNING_GLSL}
+/** The gate stands beyond the map; its little roof is reckoned from its size, as gateRoofAt in src/layout/porch.ts. */
+float gateAt(vec2 xz) {
+  vec2 d = xz - vec2(${GATE.x.toFixed(3)}, ${GATE.z.toFixed(3)});
+  vec2 q = abs(vec2(d.x * ${C} - d.y * ${S}, d.x * ${S} + d.y * ${C}));
+  return q.x < ${(GATE.roof.long / 2).toFixed(3)} && q.y < ${(GATE.roof.wide / 2).toFixed(3)} ? ${gateRoofAt(0).toFixed(4)} - q.y * ${(gateRoofAt(0) - gateRoofAt(1)).toFixed(4)} : ${NOTHING.toFixed(1)};
+}
 float builtAt(vec2 xz) {
   vec2 uv = xz / ${SQUARE.toFixed(1)} + 0.5;
-  return uv == clamp(uv, 0.0, 1.0) ? textureLod(shelterMap, uv, 0.0).r : ${NOTHING.toFixed(1)};
+  return uv == clamp(uv, 0.0, 1.0) ? textureLod(shelterMap, uv, 0.0).r : gateAt(xz);
 }
 /** The cloth on the terrace counts as far as it is drawn out. */
 float roofAt(vec2 xz) {

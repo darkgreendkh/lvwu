@@ -241,8 +241,14 @@
   "outdoorLights": [
     { "id": "porch", "name": "门廊灯", "rooms": [], "channel": 9, "on": false,
       "fixtures": [
-        { "type": "downlight", "level": "f1", "at": [-1.85, -5.07], "y": 1.637 },
-        { "type": "downlight", "level": "f1", "at": [-0.35, -5.07], "y": 1.637 } ],
+        {"type": "lantern", "level": "f1", "at": [-1.87, -5.045], "y": 1.77, "face": [0, -1]},
+        {"type": "lantern", "level": "f1", "at": [-0.33, -5.045], "y": 1.77, "face": [0, -1]},
+        {"type": "woven", "level": "f1", "at": [-3.3, -6.55], "y": 2.26},
+        {"type": "lantern", "level": "f1", "at": [-5.989, -14.195], "y": 2.022, "face": [-0.5252, -0.851]},
+        {"type": "eaves", "level": "f1", "at": [-6.6, -13.7], "y": 2.482},
+        {"type": "post", "ground": true, "at": [-5.23, -12.86]},
+        {"type": "post", "ground": true, "at": [-4.53, -10.17]},
+        {"type": "post", "ground": true, "at": [-2.19, -10.3]} ],
       "switches": [{ "level": "f1", "at": [-1.97, -4.75], "y": 1.15, "face": [0, 1] }] },
     { "id": "garden", "name": "平台灯", "rooms": [], "channel": 10, "on": false,
       "fixtures": [

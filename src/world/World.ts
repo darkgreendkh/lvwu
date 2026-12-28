@@ -414,7 +414,7 @@ export class World {
     // The tender ones go indoors for the winter, and hardy ones take their pots.
     for (const o of assets.models.garden.children) if (o.name !== 'moss') o.visible = (o.name === 'glasshouse-winter') === (spec.plants === 'winter');
     if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); this.wisteria!.wear(spec.plants); this.border!.wear(spec.plants); this.garden!.wear(spec.plants); }
-    outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35);
+    outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35); outdoors.forest.sun.set(this.toSun.x, this.toSun.z).normalize();
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? spec.drops ?? 1 : 0;
     WEATHER.haze.value.copy(haze);
@@ -642,6 +642,8 @@ export class World {
     // A picture just finished replaces one that is gone from now on.
     if (camera) this.showInPanes(feet);
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];
+    // From the temple the house is a roof and four walls among the trees.
+    if (this.assets) { const { shell, room, upper, suite } = this.assets.models; for (const m of [shell, room, upper, suite]) m.visible = !camera || feet.z > -72; }
     // The terrace's lavender and vines have died back.
     if (this.assets && WEATHER.snow.value) this.assets.models.green.visible = false;
     const shown = `${seen.ground}${seen.first}${seen.roof}`;

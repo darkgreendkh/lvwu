@@ -14,10 +14,17 @@ const HEIGHT: Record<Species, number> = { oak: 10, beech: 11, birch: 11, spruce:
 const SPECIES = Object.keys(HEIGHT) as Species[];
 /** Full trees up to here, light ones up to the second distance, flat pictures beyond (metres), and how long a change takes (seconds). */
 const NEAR = 15; const MID = 42; const CHANGE = 0.6;
-/** In the temple the walls hide the trunks and most of the crowns stand over roofs: there both are this much shorter. */
-const WALLED = 0.74;
+/** In the temple the walls hide the trunks and most of the crowns stand over roofs: there both are this much shorter; a little so on the stairs, where all of the slope is in sight. */
+const WALLED = 0.70; const CLIMBING = 0.88;
 /** Trees this near throw live shadows (the shadow box reaches 26 m; long shadows come in from outside it, and the lower the sun the longer they are). */
 export const castsWithin = (sunElevationDeg: number): number => Math.round(16 + 14 / Math.tan(THREE.MathUtils.degToRad(sunElevationDeg)));
+/** Whether the shade of a tree this far east and south falls near by. Close ones always count; farther ones only when they stand between here and the sun. */
+export function shadeReaches(x: number, z: number, casts: number, sun: { x: number; y: number }): boolean {
+  const d = Math.hypot(x, z); if (d >= casts) return false;
+  return d < NEARBY || (x * sun.x + z * sun.y > 0 && Math.abs(x * sun.y - z * sun.x) < NEARBY);
+}
+/** Half the shadow box (26 m) and a crown's width. */
+const NEARBY = 31;
 /** The flat pictures show a square this wide whose bottom edge is 0.15 m below ground (blender/plants.py). */
 const PICTURE = 14.6; const PICTURE_LOW = -0.15;
 /** The empty top of each picture is cut off, or the trunks of the row above would show as specks in the sky. */
@@ -69,6 +76,8 @@ export class Forest {
   readonly group = new THREE.Group();
   /** How far off a tree still throws a live shadow, metres. */
   casts = castsWithin(35);
+  /** Which way the sun stands on the ground plan: east and south, of length 1. */
+  readonly sun = new THREE.Vector2(0, 1);
   /** Shadows of thinner crowns: without the twigs that `leafy` leaves out. */
   private readonly bareShade = bareShade();
   private readonly trees = woods();
@@ -186,7 +195,7 @@ export class Forest {
     const step = dt <= 0 || this.last.distanceTo(eye) > 5 ? 1 : dt / CHANGE;
     const toward = (v: number, on: boolean): number => (on ? Math.min(1, v + step) : Math.max(0, v - step));
     this.changing = false;
-    const reach = eye.z < -76 ? WALLED : 1;
+    const reach = eye.z < -76 ? WALLED : eye.z < -50 ? CLIMBING : 1;
     for (const t of this.near.flat()) {
       const d = Math.hypot(t.x - eye.x, t.z - eye.z);
       // Half a metre of slack keeps a tree from flickering between two levels.
@@ -224,7 +233,7 @@ export class Forest {
       for (const mesh of meshes) mesh.count = n;
     }
     if (recast) for (const { kind, meshes } of this.casters) {
-      const n = fill(kind, meshes, false, (t) => (Math.hypot(t.x - eye.x, t.z - eye.z) < this.casts ? 1 : 0));
+      const n = fill(kind, meshes, false, (t) => (shadeReaches(t.x - eye.x, t.z - eye.z, this.casts, this.sun) ? 1 : 0));
       for (const mesh of meshes) { mesh.count = 0; mesh.userData.shadows = n; }
     }
   }

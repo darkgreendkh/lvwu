@@ -223,8 +223,8 @@ def swing():
         p += [box((.05, .055, d + .06), (x + a * (w / 2 - .12), s - .04, z), 'teak', bevel=.005, grain='z'), beam((x + a * (w / 2 - .12), s - .03, z + d / 2 - .02), (x + a * (w / 2 - .12), s + .50, z + d / 2 + .12), .045, .05, 'teak'),
               box((.06, .026, d - .02), (x + a * (w / 2 - .03), s + .24, z + .02), 'teak', bevel=.006, grain='z'), box((.04, .22, .04), (x + a * (w / 2 - .03), s + .12, z - d / 2 + .08), 'teak', bevel=.004, grain='y')]
         # Two ropes on either side meet at the beam, with a turn round it.
-        for b, dz in ((-1, -.05), (1, .06)): p.append(tube([(x + a * (w / 2 - .03), s - .05, z + b * (d / 2 - .06)), (x + a * (w / 2 - .03), s + .25, z + b * (d / 2 - .06)), (x + a * (w / 2 - .06), top - .04, z + dz)], .0105, 'cord', segs=8))
-        for k in (-1, 1): p.append(tube([(x + a * (w / 2 - .06) + k * .012, roof(z) - .20 + .056 * math.cos(t), z + .056 * math.sin(t)) for t in np.linspace(0, 6.2832, 13)], .0105, 'cord', segs=6, caps=False))
+        for b, dz in ((-1, -.05), (1, .06)): p.append(tube([(x + a * (w / 2 - .03), s - .05, z + b * (d / 2 - .06)), (x + a * (w / 2 - .03), s + .25, z + b * (d / 2 - .06)), (x + a * (w / 2 - .06), top - .04, z + dz)], .0105, 'linen-sand', segs=8))
+        for k in (-1, 1): p.append(tube([(x + a * (w / 2 - .06) + k * .012, roof(z) - .20 + .056 * math.cos(t), z + .056 * math.sin(t)) for t in np.linspace(0, 6.2832, 13)], .0105, 'linen-sand', segs=6, caps=False))
     p += [box((w, .070, .020), (x, s + t, z + d / 2 + .02 + .27 * t - .03), 'teak', bevel=.005, grain='x', rot=(15, 0, 0)) for t in (.12 + .09 * i for i in range(5))]
     p += soft_box(w - .18, .085, d - .06, (x, s + .062, z - .005), 'linen-sand', r=.032, seed=51, step=.055)
     p += pillow(.44, .15, (x - .52, s + .31, z + .14), 'linen-green', rot=(17, 8, 4), chop=.3, seed=52, n=16) + pillow(.40, .14, (x - .18, s + .29, z + .13), 'linen-white', rot=(19, -9, -5), chop=.2, seed=53, n=16) + pillow(.44, .15, (x + .52, s + .31, z + .14), 'linen-rust', rot=(17, -8, -3), chop=.35, seed=54, n=16)
@@ -274,7 +274,7 @@ def leaves():
     for i, a in enumerate((1, -1)):
         p = [box((.055, tall - .04, .042), (a * u, tall / 2 + .04, 0), M, bevel=.004, grain='y') for u in (.03, wide - .035)] + [box((wide - .06, .07, .04), (a * wide / 2, y, 0), M, bevel=.004, grain='x') for y in (.16, tall - .10)]
         p += [box((.048, tall - .30, .02), (a * (.10 + k * (wide - .20) / 6), tall / 2 + .03, 0), M, bevel=.003, grain='y') for k in range(7)] + [beam((a * .05, .18, .02), (a * (wide - .06), tall - .13, .02), .045, .02)]
-        p += [box((.10, .022, .006), (a * .07, y, -.023), 'black-metal', bevel=.001) for y in (.16, tall - .10)]
+        p += [box((.10, .022, .006), (a * .07, y, -.023), 'oak-shade', bevel=.001) for y in (.16, tall - .10)]
         x, z = at_gate(-a * wide, .02); out.append(join(f'gate-{i}', p, (x, GY, z), TURN - a * math.radians(L['open'][i])))
     return out
 

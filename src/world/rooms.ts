@@ -171,8 +171,12 @@ export function gapsSee(gaps: Gap[], ex: number, ez: number, x: number, z: numbe
   });
 }
 
-/** Whether, for somebody standing outside on the ground, the house hides a low round thing of radius r at (x, z): the line to it meets a wall away from any window. */
-export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number): boolean {
+/** The way out to the porch: with its door shut nothing shows through it. */
+const isFront = (g: Gap): boolean => g[1] === g[3] && g[1] < OUTER.z0 + 0.5 && g[0] < -1.1 && g[2] > -1.1;
+
+/** Whether, for somebody standing outside on the ground, the house hides a low round thing of radius r at (x, z): the line to it meets a wall away from any window,
+ *  either on its way in or, right across the house, on its way out. `shut`: the front door is. */
+export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number, shut = false): boolean {
   if (eye.y > 2) return false;
   const e = [eye.x, eye.z]; const p = [x, z]; const lo = [OUTER.x0, OUTER.z0]; const hi = [OUTER.x1, OUTER.z1];
   return [0, 1].some((a) => {
@@ -183,6 +187,10 @@ export function behindHouse(eye: THREE.Vector3, x: number, z: number, r: number)
     // As in gapsSee: half a metre to spare.
     const at = e[b] + (p[b] - e[b]) * t; const spare = 0.5 + r * t;
     if (at < lo[b] + spare || at > hi[b] - spare) return false;
-    return !gapsSee(GAPS.hall.filter((g) => Math.abs(g[a] - g[a + 2]) < 0.01 && Math.abs(g[a] - wall) < 0.5), eye.x, eye.z, x, z, r);
+    const solid = (w: number): boolean => !gapsSee(GAPS.hall.filter((g) => Math.abs(g[a] - g[a + 2]) < 0.01 && Math.abs(g[a] - w) < 0.5 && !(shut && isFront(g))), eye.x, eye.z, x, z, r);
+    if (solid(wall)) return true;
+    const back = side > 0 ? lo[a] : hi[a]; if (side * (back - p[a]) < 0) return false;
+    const u = (back - e[a]) / (p[a] - e[a]); const out = e[b] + (p[b] - e[b]) * u; const free = 0.5 + r * u;
+    return out > lo[b] + free && out < hi[b] - free && solid(back);
   });
 }

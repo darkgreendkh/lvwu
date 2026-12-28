@@ -153,9 +153,9 @@ export class Border {
   }
 
   /** Coarser from afar; gone where the house hides them, or where they are too small to see. */
-  thin(eye: THREE.Vector3, quality: Quality, looking: boolean): void {
+  thin(eye: THREE.Vector3, quality: Quality, looking: boolean, shut = false): void {
     const all = border(); const far = Math.min(...all.map((p) => Math.hypot(p.x - eye.x, p.z - eye.z)));
     this.mesh.geometry = this.both![far < (quality === 'high' ? 8 : 4) ? 0 : 1];
-    this.group.visible = far < 44 && !(looking && all.every((p) => behindHouse(eye, p.x, p.z, REACH[p.kind].side * p.size)));
+    this.group.visible = far < 44 && !(looking && all.every((p) => behindHouse(eye, p.x, p.z, REACH[p.kind].side * p.size, shut)));
   }
 }

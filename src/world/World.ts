@@ -48,6 +48,7 @@ import { Wisteria } from './Wisteria';
 import { GlowMixer, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
 import type { LampsRound } from './LampsRound';
+import { hideNorth, northOf, type Northern } from './north';
 import { MIRRORED, ROOMS, awayFromHouse, between, exposureAt, facingShade, farFromHouse, inPorchShade, gapsInSight, insideness, mirrored, roomAt, storeysInSight, type Mirrored, type RoomId } from './rooms';
 
 /** How much stronger than measured the lamps show outside: eyes used to the dark make much of them. */
@@ -224,7 +225,7 @@ export class World {
     this.interactables.push(this.fire);
     this.scene.updateMatrixWorld(true);
     WEATHER.shelterMap.value = mapShelter(renderer, this.scene, [models.shell, models.outside, models.upper, models.terrace, ...level(2).filter((o) => o !== this.awning.object)]);
-    this.survey([this.scene]);
+    this.survey([this.scene]); this.north = northOf([models.outside, models.glass]).filter((n) => !this.small.some((s) => s.mesh === n.mesh));
     this.blinds = new Blinds();
     this.scene.add(this.blinds.mesh);
     this.enter(first, renderer);
@@ -331,6 +332,8 @@ export class World {
     });
   }
 
+  /** Porch, path and gate; the small things among them go by distance. */
+  private north: Northern[] = [];
   private readonly bathroom: THREE.Mesh[] = [];
   private readonly small: { mesh: THREE.Mesh; at: THREE.Vector3; upTo: number }[] = [];
   private skipped = false;
@@ -640,8 +643,8 @@ export class World {
     const was = this.casting;
     const cast = !camera || !farFromHouse(from);
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
-    this.skip(from, camera);
-    this.creeper?.thin(from, this.quality); this.wisteria?.thin(from, this.quality); this.border?.thin(from, this.quality, !!camera);
+    this.skip(from, camera); hideNorth(this.north, from, !!camera, this.doorShut('entry'));
+    this.creeper?.thin(from, this.quality); this.wisteria?.thin(from, this.quality); this.border?.thin(from, this.quality, !!camera, this.doorShut('entry'));
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(from);
     const resorted = this.outdoors?.update(dt, from, camera, camera ? gapsInSight(from, this.doorShut) : null) ?? false;
     if (this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null)) moving = true;

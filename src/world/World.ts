@@ -443,11 +443,15 @@ export class World {
     this.update(0, feet);
   }
 
+  /** While one's place is lent to the pools, no room is photographed: the sun's shadows are then drawn round the pools, and none falls in the house. */
+  private away = false;
   /** What pond and spring mirror. */
   private photographPools(renderer: THREE.WebGLRenderer): void {
-    const feet = this.feet.clone(); const { exposure, view } = this;
+    const feet = this.feet.clone(); const { exposure, view } = this; this.away = true;
     this.unseen(() => this.outdoors!.pools.photograph(renderer, this.scene, (at) => { this.update(0, at); renderer.shadowMap.needsUpdate = true; this.outdoors!.shade(true); }));
-    this.shadowsStale = true; this.update(0, feet); this.exposure = exposure; this.view = view;
+    this.update(0, feet); this.away = false; this.exposure = exposure; this.view = view;
+    // Whatever is drawn next, be it a picture of a room, needs the shadows back.
+    this.shadowsStale = true; renderer.shadowMap.needsUpdate = true; this.outdoors!.shade(true);
   }
 
   /** The baked light of one part, or the picture where moonlight and lamps are added up. */
@@ -633,8 +637,8 @@ export class World {
       this.blinds.shine(this.circuits.lampLit('hall'), this.exposure);
       if (this.blinds.update(dt)) { this.blinds.dispose(); this.blinds = null; }
     }
-    if (changed.length) { if (dt === 0) this.photograph(changed, false); else this.reflections?.queue(changed); }
-    this.unseen(() => this.reflections?.step());
+    if (changed.length) { if (dt === 0 && !this.away) this.photograph(changed, false); else this.reflections?.queue(changed); }
+    if (!this.away) this.unseen(() => this.reflections?.step());
     // A picture just finished replaces one that is gone from now on.
     if (camera) this.showInPanes(feet);
     for (const k of ['ground', 'first', 'roof'] as const) for (const o of this.storeys[k]) o.visible = seen[k];

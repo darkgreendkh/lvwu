@@ -39,9 +39,9 @@ describe('the ground up there', () => {
   });
 
   it('lies golden under the ginkgo in autumn: thick at its foot, a heap where it was swept, nothing off the court', () => {
-    const all = ginkgoFall(); const [hx, hz] = HILL.temple.heap; expect(all.length).toBeGreaterThan(1500); expect(all.length).toBeLessThan(6500);
+    const all = ginkgoFall(); const [hx, hz] = HILL.temple.heap; expect(all.length).toBeGreaterThan(6000); expect(all.length).toBeLessThan(16000);
     for (const l of all) { expect(onTemple(l.x, l.z)).toBe(true); expect(l.y).toBeGreaterThan(TEMPLE.y); expect(l.y).toBeLessThan(TEMPLE.y + 0.7); }
-    const within = (r: number): number => all.filter((l) => Math.hypot(l.x - hx, l.z - hz) < r).length; expect(within(0.75) / 0.75 ** 2).toBeGreaterThan(12 * (within(2) - within(0.8)) / (2 ** 2 - 0.8 ** 2));
+    const within = (r: number): number => all.filter((l) => Math.hypot(l.x - hx, l.z - hz) < r).length; expect(within(0.75) / 0.75 ** 2).toBeGreaterThan(8 * (within(2) - within(0.8)) / (2 ** 2 - 0.8 ** 2));
   });
 
   it('is as large as the walk that was promised', () => { expect(GROUNDS.play.radius).toBeGreaterThan(0); expect(HILL.flights.reduce((n, [, , a, b]) => n + Math.round((b - a) / HILL.stair.rise), 0)).toBe(59); });

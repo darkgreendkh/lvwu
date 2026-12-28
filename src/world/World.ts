@@ -646,7 +646,7 @@ export class World {
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     this.skip(feet, camera); hideNorth(this.north, feet, !!camera, this.doorShut('entry'));
     this.creeper?.thin(feet, this.quality); this.wisteria?.thin(feet, this.quality); this.border?.thin(feet, this.quality, !!camera, this.doorShut('entry')); this.garden?.thin(feet, this.quality, !!camera && feet.z > -13, this.doorShut('entry')); this.outdoors?.pools.show(feet, !!camera);
-    this.uphill.show(feet, !!camera);
+    this.uphill.show(feet, !!camera); if (this.outdoors) this.outdoors.litter.gold.visible = feet.z < -52;
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet) && !lakeBehindBank(feet);
     const resorted = this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null) ?? false;
     if (this.awning.update(dt, WEATHER.snow.value > 0, this.current?.spec.fall != null)) moving = true;

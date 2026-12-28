@@ -15,7 +15,7 @@ const SIZE = 0.1;
 /** Where that tile lies in the sheet, from the top left: the last one. */
 const TILE = 0.75;
 /** Leaves of the ginkgo by the temple: as bright as they are, but gold. */
-const GOLD = (c: string): string => `vec3(0.86, 0.56, 0.07) * (0.35 + 2.6 * dot(${c}, vec3(0.3, 0.55, 0.15)))`;
+const GOLD = (c: string): string => `vec3(1.10, 0.74, 0.08) * (0.45 + 2.6 * dot(${c}, vec3(0.3, 0.55, 0.15)))`;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** One quarter of the tile lying on the ground; leaves curl up a little along their middle. */
@@ -37,6 +37,8 @@ export class Litter {
   readonly group = new THREE.Group();
   /** Leaves and petals on their way down; left out of mirrors. */
   readonly falling = new THREE.Group();
+  /** Under the ginkgo in the temple: only worth drawing up there. */
+  readonly gold = new THREE.Group();
   private readonly made = new Map<string, { lying: THREE.Group; falling: THREE.Mesh }>();
   private readonly light = { haze: WEATHER.haze, mist: WEATHER.mist, nearLamps: NEAR_LAMPS };
 
@@ -56,7 +58,8 @@ export class Litter {
       const ground = own ? [...fallenLeaves(), ...own.ground] : fallenPetals();
       const boards = [...afloat(petals), ...(own ? [...leavesOnBoards((p) => isOpen(WEATHER.shelterMap.value, p)), ...own.boards] : [])];
       // On the ground they stand in its baked light; boards and water lie open to the sky.
-      lying.add(...this.lay(ground, petals, true), ...this.lay(boards, petals, false), ...(petals ? [] : this.lay(ginkgoFall(), false, false, true)));
+      lying.add(...this.lay(ground, petals, true), ...this.lay(boards, petals, false));
+      if (!petals) { this.gold.add(...this.lay(ginkgoFall(), false, false, true)); lying.add(this.gold); }
       now = { lying, falling: this.drop(petals) };
       this.group.add(lying);
       this.falling.add(now.falling);

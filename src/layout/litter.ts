@@ -112,13 +112,13 @@ export function ginkgoFall(): Fallen[] {
   const out: Fallen[] = []; const Y = TEMPLE.y + 0.025; const solid = hillSolids().filter((s) => Math.abs(s.center[0] - NX) < 9 && Math.abs(s.center[2] - NZ) < 9 && s.center[1] + s.size[1] / 2 > TEMPLE.y + 0.1);
   const under = (x: number, z: number): number => Math.max(0, ...solid.filter((s) => Math.abs(x - s.center[0]) < s.size[0] / 2 + 0.03 && Math.abs(z - s.center[2]) < s.size[2] / 2 + 0.03).map((s) => s.center[1] + s.size[1] / 2 - TEMPLE.y));
   const lies = (x: number, y: number, z: number, i: number, tilt: number): void => { out.push({ x, y, z, yaw: chance(i, 5, 71) * 6.283, tilt: (chance(i, 6, 71) - 0.5) * tilt, scale: 0.55 + 0.45 * chance(i, 7, 71), kind: Math.floor(chance(i, 8, 71) * 4) }); };
-  for (let i = 0; i < 5200; i++) {
-    const r = 7.2 * chance(i, 1, 71) ** 0.8; const a = 6.283 * chance(i, 2, 71); const x = NX + 0.4 + r * Math.cos(a); const z = NZ + r * Math.sin(a); const fromHeap = Math.hypot(x - HX, z - HZ);
+  for (let i = 0; i < 17000; i++) {
+    const r = 7.6 * chance(i, 1, 71) ** 0.8; const a = 6.283 * chance(i, 2, 71); const x = NX + 0.4 + r * Math.cos(a); const z = NZ + r * Math.sin(a); const fromHeap = Math.hypot(x - HX, z - HZ);
     // The part he has already swept, on this side of the heap, is nearly bare.
     const swept = smoothstep(3.4, 2.2, fromHeap) * 0.86; if (x < TEMPLE.west + 0.42 || z > TEMPLE.front - 0.25 || chance(i, 3, 71) > (0.24 + 0.76 * smoothstep(6.5, 1.5, r)) * (1 - swept)) continue;
     const high = under(x, z); if (high > 0.6) continue; lies(x, Y + Math.max(0, high - 0.02) + 0.012 * chance(i, 4, 71), z, i, 0.35);
   }
-  for (let i = 0; i < 1100; i++) { const r = 0.62 * Math.sqrt(chance(i, 1, 72)); const a = 6.283 * chance(i, 2, 72); const lump = 1 + 0.18 * Math.sin(3 * a + 1); lies(HX + r * lump * Math.cos(a), Y + 0.19 * (1 - (r / 0.62) ** 2) ** 1.3 * (0.55 + 0.45 * chance(i, 3, 72)), HZ + 0.8 * r * lump * Math.sin(a), i + 9000, 1.1); }
+  for (let i = 0; i < 2000; i++) { const r = 0.66 * Math.sqrt(chance(i, 1, 72)); const a = 6.283 * chance(i, 2, 72); const lump = 1 + 0.18 * Math.sin(3 * a + 1); lies(HX + r * lump * Math.cos(a), Y + 0.19 * (1 - (r / 0.66) ** 2) ** 1.3 * (0.55 + 0.45 * chance(i, 3, 72)), HZ + 0.8 * r * lump * Math.sin(a), i + 9000, 1.1); }
   return out;
 }
 

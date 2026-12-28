@@ -1,5 +1,7 @@
 import { glasshouseDistance, stoneDistance } from './glasshouse';
 import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
+import data from '../../layout/house.json';
+import { builtDistance } from './porch';
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
@@ -22,12 +24,13 @@ function layOut(): PlantSpot[] {
   const onPath = (x: number, z: number, r: number): boolean => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => pathMask(x + a, z + b) > 0);
   const byJetty = (x: number, z: number): boolean => x > JETTY.x0 - 1.2 && x < JETTY.x1 + 1.2 && z > JETTY.z0 - 1.5 && z < JETTY.z1 + 1;
   const put = (kind: PlantKind, x: number, z: number, scale: number, r: number, spring?: true): void => {
-    if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || byJetty(x, z) || onPath(x, z, r)) return;
+    if (houseDistance(x, z) < 1 + r || Math.min(glasshouseDistance(x, z), stoneDistance(x, z)) < 0.2 + r || builtDistance(x, z) < 0.1 + r || byJetty(x, z) || onPath(x, z, r)) return;
     out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, ...(spring && { spring }) });
   };
 
-  // Ferns on both sides of the front door, on the shady side of the house.
-  for (const [x, z, scale] of [[-2.45, -5.5, 0.75], [-2.60, -6.0, 0.9], [-2.40, -6.5, 0.65], [0.25, -5.6, 0.85], [0.40, -6.1, 0.7], [0.20, -6.6, 0.8]]) out.push({ kind: 'fern', x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true });
+  // Ferns along the flagstones and about the gate, and the stones its walls run out against.
+  const { ferns, rocks } = data.porch as unknown as Record<'ferns' | 'rocks', [number, number, number][]>; const set = (kind: PlantKind, [x, z, scale]: [number, number, number]): void => { out.push({ kind, x, z, scale, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true }); };
+  for (const f of ferns) set('fern', f); rocks.forEach((r, i) => set(`rock-${i % 3}` as PlantKind, r));
 
   // A loose grid with jitter covers the woods evenly without clumps on top of each other.
   const step = 2.1;

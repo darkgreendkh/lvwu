@@ -3,6 +3,7 @@ import { HOLES, creeper, leafShare, type Leaf } from '../src/layout/creeper';
 import { glasshouseDistance, inGlasshouse } from '../src/layout/glasshouse';
 import { GROUNDS, groundHeight, rectDistance } from '../src/layout/grounds';
 import { OUTER } from '../src/layout/house';
+import { PORCH } from '../src/layout/porch';
 import { belowCreeper } from '../src/layout/litter';
 import { blade, leafLook } from '../src/world/Creeper';
 
@@ -95,7 +96,7 @@ describe('the creeper', () => {
   it('drops some of its leaves at the foot of its walls and on the front step', () => {
     const { ground, boards } = belowCreeper();
     expect(ground.length + boards.length).toBeGreaterThanOrEqual(30); expect(ground.length + boards.length).toBeLessThan(60); expect(boards.length).toBeGreaterThanOrEqual(4);
-    for (const f of ground) { const d = rectDistance([OUTER.x0, OUTER.z0, OUTER.x1, OUTER.z1], f.x, f.z); expect(d).toBeGreaterThan(0.05); expect(d).toBeLessThan(1.4); expect(Math.min(f.x - OUTER.x0, f.z - OUTER.z0)).toBeLessThan(0); expect(glasshouseDistance(f.x, f.z)).toBeGreaterThan(0.1); expect(f.y).toBeCloseTo(groundHeight(f.x, f.z), 0); }
+    for (const f of ground) { const d = rectDistance([OUTER.x0, PORCH.z0, OUTER.x1, OUTER.z1], f.x, f.z); expect(d).toBeGreaterThan(0.05); expect(d).toBeLessThan(1.4); expect(Math.min(f.x - OUTER.x0, f.z - OUTER.z0)).toBeLessThan(0); expect(glasshouseDistance(f.x, f.z)).toBeGreaterThan(0.1); expect(f.y).toBeCloseTo(groundHeight(f.x, f.z), 0); }
     const step = GROUNDS.platforms.find((p) => p.id === 'porch-step')!;
     for (const f of boards) { expect(f.x).toBeGreaterThan(step.min[0]); expect(f.x).toBeLessThan(step.max[0]); expect(f.z).toBeGreaterThan(step.min[2]); expect(f.z).toBeLessThan(step.max[2]); expect(f.y).toBeCloseTo(step.max[1] + 0.004); }
   });

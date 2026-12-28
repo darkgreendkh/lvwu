@@ -69,7 +69,7 @@ describe('house', () => {
   });
 
   it('has doors wide enough to walk through', () => {
-    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'glasshouse', 'slider', 'study', 'terrace']);
+    expect(house.doors.map((d) => d.id).sort()).toEqual(['bath', 'bedroom', 'entry', 'gate', 'glasshouse', 'slider', 'study', 'terrace']);
     for (const d of house.doors) expect(d.width, d.id).toBeGreaterThanOrEqual(0.8);
   });
 
@@ -84,7 +84,7 @@ describe('house', () => {
 
   it('keeps both sides of every door clear, and the leaf free to swing', () => {
     for (const d of house.doors) {
-      const n: [number, number] = [d.along[1], d.along[0]];
+      const n: [number, number] = [-d.along[1], d.along[0]];
       for (const side of [-1, 1]) for (const out of [0.45, 0.8]) {
         expect(blockers(column(d.center[0] + n[0] * side * out, d.center[1], d.center[2] + n[1] * side * out, 0.25)), `${d.id} ${side} ${out}`).toEqual([]);
       }

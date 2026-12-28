@@ -12,6 +12,7 @@ import { Undergrowth } from './undergrowth';
 import { buildWaterweed } from './waterweed';
 import { NightSky, buildFireflies } from './nightsky';
 import { glasshouseDistance } from '../layout/glasshouse';
+import { porchDistance } from '../layout/porch';
 import { undergrowth } from '../layout/undergrowth';
 import { groundHeight } from '../layout/grounds';
 import { setSeason } from '../weather/season';
@@ -54,7 +55,7 @@ export class Outdoors {
     this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, ...hideInWater()]);
     this.night = new NightSky(toSun, noise);
     // Where flowers and ferns grow, as far from the glasshouse as a firefly strays.
-    const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
+    const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5 && porchDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
     this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
     this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
   }

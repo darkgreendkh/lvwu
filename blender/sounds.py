@@ -1,4 +1,4 @@
-"""Everything heard that was not recorded: the radio's pieces, the kettle, the cat, the ducks, the oars, a page turning. All reckoned here from scratch.
+"""Everything heard that was not recorded: the radio's pieces, the kettle, the cat, the ducks, the oars, a page turning, the ropes of the swing. All reckoned here from scratch.
 blender -b -P blender/sounds.py [-- name ...]   -> public/audio/made/<name>.mp3   (Blender only because it brings numpy and an encoder)"""
 import sys, os, math
 import numpy as np
@@ -257,7 +257,21 @@ def hum():
     return sum(np.sin(2 * np.pi * f * t + p) * g for f, p, g in ((50, 0, 0.6), (100, 1, 1.0), (150, 2, 0.35), (200, 0.4, 0.4), (300, 1.7, 0.16), (100.25, 0, 0.3))) + band(rng.normal(size=n), 160, 900) * 0.25
 
 
-MADE = {'fridge-open': (lambda: fridge(True), 80), 'fridge-close': (lambda: fridge(False), 80), 'fridge-hum': (hum, 64), 'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
+def creak(seed, long, slow, quick):
+    """A rope that takes a weight, tied round a beam: its strands catch and slip, quickest in mid-swing, and the wood answers."""
+    r = np.random.default_rng(seed); n = int(RATE * (long + 0.25)); x = np.zeros(n); t = 0.02
+    while t < long:
+        k = t / long; t += r.uniform(0.72, 1.35) / (slow + (quick - slow) * math.sin(math.pi * k) ** 1.5); i = int(t * RATE)
+        if t < long and i < n - 40: x[i:i + 24] += r.uniform(0.35, 1) * math.sin(math.pi * min(1, t / long)) ** 0.8 * np.hanning(24) * r.choice((-1, 1), p=(0.2, 0.8))
+    # What rings: the beam and the rope, each note dying away by itself.
+    u = np.arange(int(RATE * 0.12)) / RATE; out = np.zeros(n)
+    for f, q, g in ((310, 9, 0.9), (560, 14, 1.0), (930, 18, 0.55), (1520, 20, 0.28), (2350, 16, 0.12)):
+        f *= r.uniform(0.96, 1.04); y = np.convolve(x, np.sin(2 * np.pi * f * u) * np.exp(-np.pi * f / q * u))[:n]; out += g * y / np.abs(y).max()
+    air = band(r.normal(size=n), 900, 5000) * np.convolve(np.abs(x), np.hanning(900), 'same'); out += 0.1 * air / np.abs(air).max()
+    return out * np.minimum(1, np.arange(n) / 400) * np.minimum(1, (n - np.arange(n)) / 4000)
+
+
+MADE = {'rope-1': (lambda: creak(3, 0.55, 34, 74), 80), 'rope-2': (lambda: creak(8, 0.72, 28, 60), 80), 'fridge-open': (lambda: fridge(True), 80), 'fridge-close': (lambda: fridge(False), 80), 'fridge-hum': (hum, 64), 'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
         'quack-1': (lambda: quack(1), 64), 'quack-2': (lambda: quack(5), 64), 'quack-3': (lambda: quack(8), 64), 'oar-1': (lambda: stroke(1), 80), 'oar-2': (lambda: stroke(2), 80), 'oar-3': (lambda: stroke(3), 80), 'page-1': (lambda: page(1), 80), 'page-2': (lambda: page(2), 80), 'knob': (knob, 64), 'shutter': (shutter, 64)}
 os.makedirs(OUT, exist_ok=True)
 wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else list(MADE)

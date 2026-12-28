@@ -153,7 +153,9 @@ describe.skipIf(!existsSync(`${DIR}/manifest.json`))('generated models', () => {
 
   it('have a leaf for every door', () => {
     const names = readModel('doors').nodes.map((n) => n.name);
-    for (const d of expandHouse().doors) expect(names).toContain(d.id);
+    for (const d of expandHouse().doors) if (d.id !== 'gate') expect(names).toContain(d.id);
+    // These move with the light that was baked on them: the gate and the swing.
+    for (const id of ['gate-0', 'gate-1', 'porch-swing']) expect(readModel('outside').nodes.map((n) => n.name)).toContain(id);
   });
 
   it('have every wall switch where the layout puts it', () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { GROUNDS, JETTY, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance } from '../src/layout/grounds';
+import { JETTY, WATER_Y, groundHeight, houseDistance, pathMask, shoreDistance } from '../src/layout/grounds';
 import { treeSpots } from '../src/layout/trees';
 import { GONE } from '../src/outdoors/undergrowth';
+import { porchDistance, wallDistance, wayDistance } from '../src/layout/porch';
 import { solidRocks, undergrowth, waterweed } from '../src/layout/undergrowth';
 
 const spots = undergrowth();
@@ -17,10 +18,10 @@ describe('undergrowth', () => {
     for (const r of solidRocks()) for (let a = 0; a < 6; a++) expect(pathMask(r.x + Math.cos(a) * r.r, r.z + Math.sin(a) * r.r)).toBe(0);
   });
 
-  it('has ferns on both sides of the front door, clear of the steps and the way in, but none under snow', () => {
-    const door = spots.filter((p) => p.byHand); const porch = GROUNDS.platforms.filter((p) => p.id.startsWith('porch'));
-    expect(door.map((p) => p.kind)).toEqual(Array(6).fill('fern')); expect(door.filter((p) => p.x < -1.1)).toHaveLength(3);
-    for (const p of door) { expect(p.z).toBeLessThan(-5.2); for (const s of porch) expect(p.x > s.min[0] - 0.2 && p.x < s.max[0] + 0.2 && p.z > s.min[2] && p.z < s.max[2], `${p.x}`).toBe(false); }
+  it('has ferns by the flagstones and the gate, clear of what one walks on, but none under snow', () => {
+    const set = spots.filter((p) => p.byHand); expect(set.filter((p) => p.kind === 'fern')).toHaveLength(11); expect(set.filter((p) => p.kind.startsWith('rock'))).toHaveLength(3);
+    for (const p of set) { expect(porchDistance(p.x, p.z), `${p.x}`).toBeGreaterThan(0.5); expect(wayDistance(p.x, p.z), `${p.x} ${p.z}`).toBeGreaterThan(0.1); if (p.kind === 'fern') expect(wallDistance(p.x, p.z), `${p.x} ${p.z}`).toBeGreaterThan(0.1); }
+    for (const p of spots) if (!p.byHand) expect(Math.min(porchDistance(p.x, p.z), wayDistance(p.x, p.z), wallDistance(p.x, p.z)), `${p.kind} ${p.x} ${p.z}`).toBeGreaterThan(0.1);
     expect(GONE.winter).toContain('fern');
   });
 

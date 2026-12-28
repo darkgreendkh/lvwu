@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DOOR } from '../config';
+import { DOOR, PLAYER } from '../config';
 import { tint } from '../render/surfaces';
 import type { Interactable } from '../interact/Interactable';
 import { DoorShut, inDoorClearance, inSwing } from '../interact/doorShut';
@@ -19,6 +19,8 @@ export class Door implements Interactable {
   private readonly toggle: Toggle;
   private readonly barrier: DoorShut;
   private readonly leaves: Leaf[] = [];
+  /** Leaves that stand open into the way, not folded back against a wall, are in one's way there too. */
+  private readonly ajar: { barrier: DoorShut; near: (feet: THREE.Vector3) => boolean }[] = [];
   readonly threshold: THREE.Vector3;
   /** Whether somebody else stands in the doorway. */
   heed?: () => boolean;
@@ -57,15 +59,29 @@ export class Door implements Interactable {
       const double = spec.type === 'double'; const wide = double ? spec.width / 2 : spec.width;
       // Two leaves hang on the face of the wall they open to, so that they fold back clear of the opening.
       const face = double ? spec.thickness / 2 : 0;
-      for (const k of double ? [1, -1] : [spec.hinge === 'start' ? 1 : -1]) {
+      for (const [i, k] of (double ? [1, -1] : [spec.hinge === 'start' ? 1 : -1]).entries()) {
         const p = new THREE.Vector3(x - (ux * k * spec.width) / 2 + spec.swing[0] * face, y, z - (uz * k * spec.width) / 2 + spec.swing[1] * face);
         // A quarter turn left takes (x, z) to (z, -x); swing whichever way meets spec.swing.
         const left = uz * k * spec.swing[0] - ux * k * spec.swing[1] > 0;
-        add(p, wallYaw, wide, (k * wide) / 2, new THREE.Vector3(), left ? DOOR.openAngle : -DOOR.openAngle, double && k < 0);
+        const angle = (left ? 1 : -1) * (spec.open?.[i] ?? DOOR.openAngle);
+        add(p, wallYaw, wide, (k * wide) / 2, new THREE.Vector3(), angle, double && k < 0);
+        if (spec.open) this.ajar.push(this.standing(physics, p, wallYaw + angle, k * wide));
       }
     }
     this.pose();
-    if (open) this.barrier.sync(false, false);
+    if (open) this.barrier.sync(false, false); else for (const a of this.ajar) a.barrier.sync(false, false);
+  }
+
+  /** The box of a leaf that stands open, `reach` metres from its hinge at `p`. */
+  private standing(physics: PhysicsWorld, p: THREE.Vector3, yaw: number, reach: number): (typeof this.ajar)[number] {
+    const [dx, dz] = [Math.cos(yaw) * reach, -Math.sin(yaw) * reach]; const { height } = this.spec;
+    const near = (feet: THREE.Vector3): boolean => { const t = THREE.MathUtils.clamp(((feet.x - p.x) * dx + (feet.z - p.z) * dz) / (reach * reach), 0, 1); return Math.abs(feet.y - p.y) < 2 && Math.hypot(feet.x - p.x - dx * t, feet.z - p.z - dz * t) < PLAYER.capsuleRadius + 0.08; };
+    return { barrier: new DoorShut(physics, { x: p.x + dx / 2, y: p.y + height / 2, z: p.z + dz / 2 }, yaw, { x: Math.abs(reach) / 2, y: height / 2, z: DOOR.leafThickness / 2 }), near };
+  }
+
+  /** Hangs one finished leaf after the other in place of the plain boards: each has its hinge at its origin, and lies along +x or -x from there. */
+  hang(models: (THREE.Object3D | undefined)[]): void {
+    this.leaves.forEach((l, i) => { const leaf = models[i]; if (!leaf) return; leaf.position.set(0, 0, 0); leaf.rotation.set(0, 0, 0); l.node.clear(); l.node.add(leaf); });
   }
 
   /** Hangs finished leaves in place of the plain boards. */
@@ -121,6 +137,7 @@ export class Door implements Interactable {
     this.toggle.update(dt);
     this.barrier.bounce(this.toggle, occupied);
     this.barrier.sync(!this.toggle.open && !this.toggle.moving, occupied);
+    for (const a of this.ajar) a.barrier.sync(this.toggle.open && !this.toggle.moving, a.near(feet));
     if (this.toggle.t !== was) this.pose();
     if (was > 0 && this.toggle.t === 0) this.onMove?.('latch', this);
   }

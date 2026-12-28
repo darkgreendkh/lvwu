@@ -77,6 +77,28 @@ function smooth(line: number[][], steps: number): [number, number][] {
   });
 }
 
+/** A smooth line through the given points that has two ends. */
+export function along(line: number[][], steps: number): [number, number][] {
+  const out = line.slice(1).flatMap((_, i) => {
+    const [a, b, c, d] = [i - 1, i, i + 1, i + 2].map((k) => line[Math.min(line.length - 1, Math.max(0, k))]);
+    return Array.from({ length: steps }, (_u, s): [number, number] => {
+      const t = s / steps; const at = (k: number): number => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - 3 * c[k] + d[k] - a[k]) * t ** 3);
+      return [at(0), at(1)];
+    });
+  });
+  return [...out, line[line.length - 1] as [number, number]];
+}
+
+/** Metres from an open line. */
+export function lineDistance(line: readonly (readonly [number, number])[], x: number, z: number): number {
+  let least = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1]; const dx = line[i][0] - ax; const dz = line[i][1] - az; const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    least = Math.min(least, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return least;
+}
+
 /** The way out of the curve at point k (the lines run clockwise as seen from above, north up). */
 function outward(points: [number, number][], k: number): [number, number] {
   const n = points.length;
@@ -139,6 +161,14 @@ export const houseDistance = (x: number, z: number): number => rectDistance(data
 /** Metres from the middle of the path round the lake. */
 export const pathDistance = (x: number, z: number): number => Math.abs(LOOP.distance(x, z));
 
+/** The footpath from the gate past the arbour to the path round the lake. Only `pathMask` knows it: the trees were planted by `pathDistance`, and none of them may move, or no baked light would fit any more. */
+export const FOOTPATH: readonly [number, number][] = along(data.footpath.line, 6);
+const NEAR_FOOTPATH = ((xs: number[], zs: number[]): number[] => [Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1])(FOOTPATH.map((p) => p[0]), FOOTPATH.map((p) => p[1]));
+function onFootpath(x: number, z: number): number {
+  if (x < NEAR_FOOTPATH[0] || z < NEAR_FOOTPATH[1] || x > NEAR_FOOTPATH[2] || z > NEAR_FOOTPATH[3]) return 0;
+  const { halfWidth } = data.footpath; return 1 - smoothstep(halfWidth - 0.2, halfWidth + 0.15, lineDistance(FOOTPATH, x, z));
+}
+
 /** 1 on a gravel path, fading to 0 at its edges. */
 export function pathMask(x: number, z: number): number {
   const loop = 1 - smoothstep(data.loop.halfWidth - 0.25, data.loop.halfWidth + 0.15, pathDistance(x, z));
@@ -147,7 +177,7 @@ export function pathMask(x: number, z: number): number {
   const dz = to[1] - from[1];
   const t = Math.min(1, Math.max(0, ((x - from[0]) * dx + (z - from[1]) * dz) / (dx * dx + dz * dz)));
   const d = Math.hypot(x - from[0] - dx * t, z - from[1] - dz * t);
-  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d));
+  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z));
 }
 
 function roll(x: number, z: number): number {

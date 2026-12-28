@@ -33,6 +33,8 @@ export interface DoorSpec {
   hinge: 'start' | 'end';
   /** Horizontal direction the leaf swings toward. */
   swing: [number, number];
+  /** Radians each leaf opens, from the start of the opening; without it DOOR.openAngle. */
+  open?: number[];
 }
 
 export interface PlacedItem {

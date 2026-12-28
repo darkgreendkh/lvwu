@@ -14,7 +14,8 @@ const [DECK, STEP] = ['deck', 'deck-step'].map((id) => { const { min, max } = GR
 /** What lies above the ground on the west side, the lower before the higher: steps, reaching a little way under what they lead up to, the floor of the arbour, the deck. */
 const LAID = (() => {
   const under: Record<string, [number, number, number, number]> = { 'glasshouse-step-west': [0, 0, 0.1, 0], 'glasshouse-step-lake': [0, -0.1, 0.1, 0], 'glasshouse-corner': [-0.1, -0.1, 0.1, 0], 'deck-step-west': [0, 0, 0.1, 0] };
-  const steps = STEPS.map(({ id, rect, top }) => ({ x0: rect[0] + under[id][0], z0: rect[1] + under[id][1], x1: rect[2] + under[id][2], z1: rect[3] + under[id][3], y: top }));
+  // It keeps away from the shady side of the house, and from the step there.
+  const steps = STEPS.filter((s) => s.id in under).map(({ id, rect, top }) => ({ x0: rect[0] + under[id][0], z0: rect[1] + under[id][1], x1: rect[2] + under[id][2], z1: rect[3] + under[id][3], y: top }));
   return [...steps, { x0: GLASS.x0, z0: GLASS.z0, x1: GLASS.x1 + 0.1, z1: GLASS.z1, y: GLASS.floor }, DECK].sort((a, b) => a.y - b.y);
 })();
 type Slab = (typeof LAID)[number];

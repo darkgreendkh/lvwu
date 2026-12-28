@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { leafFall } from '../layout/litter';
 import { glasshouseDistance } from '../layout/glasshouse';
+import { builtDistance } from '../layout/porch';
 import { GROUNDS, groundHeight, houseDistance, pathMask, pebbly, shoreDistance, smoothstep } from '../layout/grounds';
 import type { Surfaces } from '../render/surfaces';
 import { SHELTER_GLSL, shelterUniforms } from '../weather/shelter';
@@ -18,9 +19,9 @@ export function groundCover(x: number, z: number): [number, number, number, numb
   return [woods, pathMask(x, z), pebbly(x, z), 1 - smoothstep(-0.4, 0.2, d)];
 }
 
-/** How deep snow lies: less on the trodden path, none right at the house, the glasshouse or in the water. */
+/** How deep snow lies: less on the trodden path, none on the flagstones, which are swept, nor right at the house, the porch, the glasshouse or in the water. */
 export function snowDepth(x: number, z: number): number {
-  return 0.075 * (1 - 0.8 * pathMask(x, z)) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.2, 1, glasshouseDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
+  return 0.075 * (1 - 0.8 * pathMask(x, z)) * smoothstep(0.2, 1.4, houseDistance(x, z)) * smoothstep(0.2, 1, glasshouseDistance(x, z)) * smoothstep(0.02, 0.45, builtDistance(x, z)) * smoothstep(0.0, 0.9, shoreDistance(x, z));
 }
 
 function drape(g: THREE.BufferGeometry): THREE.BufferGeometry {

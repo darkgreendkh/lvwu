@@ -32,4 +32,10 @@ vec3 lampsNear(vec3 p) {
   float sum = 0.0;
   for (int i = 0; i < ${SPOT_COUNT}; i++) { vec3 d = p - nearLamps[i].xyz; sum += nearLamps[i].w / (1.0 + dot(d, d)); }
   return vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * sum;
+}
+// The same on something that faces n: more from the lamps before it, some from all round.
+vec3 lampsNear(vec3 p, vec3 n) {
+  float sum = 0.0;
+  for (int i = 0; i < ${SPOT_COUNT}; i++) { vec3 d = nearLamps[i].xyz - p; float r2 = dot(d, d); sum += nearLamps[i].w / (1.0 + r2) * (0.22 + 0.95 * max(0.0, dot(n, d) / sqrt(r2 + 1e-6))); }
+  return vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * sum;
 }`;

@@ -2,17 +2,18 @@ import * as THREE from 'three';
 import type { Interactable } from '../interact/Interactable';
 import { expandHouse } from '../layout/house';
 import { snowDepth } from '../outdoors/terrain';
-import { roams } from '../render/surfaces';
+import { housed, roams } from '../render/surfaces';
 import data from '../../layout/cat.json';
 import { BONES, CatBody, HEAD, REST_HEAD } from './CatBody';
 import { CatMind } from './CatMind';
 import { DOORS, footing, isOut, onBoards } from './CatWalk';
 import type { RoomId } from './rooms';
+import type { Locks } from './catLocks';
 import { hitbox } from './hitbox';
 
 const SHELLS = 20;
 /** Length of its coat, metres. */
-const COAT = 0.0085;
+const COAT = 0.0095;
 const PETTED = 9;
 /** How thick snow lies on boards (blender/snow.py), and what share of any snow a paw goes down. */
 export const BOARD_SNOW = 0.07; const SINKS = 0.3;
@@ -35,7 +36,7 @@ export function catSpot(o: { fire: boolean; night: boolean; fall: boolean; snow:
   return { at: [-1.55, 0.302, 3.0], turn: Math.PI - 0.25, awake: true, room: 'hall', cosy, outing, porch };
 }
 
-/** The house cat, a ginger tabby. At night it sleeps; by day it goes where it likes. Stroked, it purrs. */
+/** The house cat, a Ragdoll. At night it sleeps; by day it goes where it likes. Stroked, it purrs. */
 export class Cat implements Interactable {
   readonly group = new THREE.Group();
   readonly object = hitbox([0.40, 0.36, 0.50], { x: 0, y: 0.17, z: -0.02 });
@@ -53,7 +54,7 @@ export class Cat implements Interactable {
   /** How wide its pupils are, 0..1. */
   private readonly pupil = { value: 0.2 };
   private readonly furs: THREE.InstancedBufferGeometry[] = [];
-  private readonly coats: THREE.Mesh[] = [];
+  private readonly coats: THREE.Mesh[] = []; private readonly long: THREE.BufferGeometry[] = [];
   /** Eyes, nose and whiskers go with the head. */
   private readonly face = new THREE.Group();
   private readonly lids: Lids;
@@ -72,7 +73,7 @@ export class Cat implements Interactable {
   onPaw?: (at: THREE.Vector3, yaw: number) => void;
   private readonly lifted = [false, false];
 
-  constructor(asleep: THREE.Object3D, awake: THREE.Object3D, private readonly painted: Coats) {
+  constructor(asleep: THREE.Object3D, awake: THREE.Object3D, private readonly painted: Coats, long?: Locks) {
     let plain: THREE.MeshStandardMaterial | null = null;
     for (const [pose, node] of [['asleep', asleep], ['awake', awake]] as const) {
       const parts: THREE.Mesh[] = [];
@@ -85,6 +86,7 @@ export class Cat implements Interactable {
         plain = m; this.poses[pose].add(this.grow(p.geometry, m, pose));
       }
     }
+    if (long) for (const pose of ['asleep', 'awake'] as const) this.poses[pose].add(this.locks(long[pose], long.map, pose));
     for (const o of [this.face, ...this.bones]) o.matrixAutoUpdate = false;
     this.lids = new Lids(plain!); this.face.add(this.lids.mesh);
     this.shade = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.92).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
@@ -134,7 +136,7 @@ export class Cat implements Interactable {
             if (diffuseColor.a < 0.08) discard;
           }
           // Down between them it is dark; tips catch the light.
-          diffuseColor.rgb *= mix(1.0, mix(0.56, 1.18, pow(vSkin, 0.75)) * (1.0 + near * 0.24 * (dice.y - 0.5) + mid * 0.22 * (lock.y - 0.5)), furry);
+          diffuseColor.rgb *= mix(1.0, mix(mix(0.68, 0.88, smoothstep(0.25, 0.60, diffuseColor.g)), 1.10, pow(vSkin, 0.75)) * (1.0 + near * 0.24 * (dice.y - 0.5) + mid * 0.22 * (lock.y - 0.5)), furry);
           hairTurn = ((dice - 0.5) * 0.5 * near + (lock - 0.5) * 0.55 * mid) * furry * (0.35 + 0.65 * vSkin);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           // Light slides along hairs rather than off the skin beneath: each leans its own way, all of them backward.
@@ -155,6 +157,20 @@ export class Cat implements Interactable {
     return fur;
   }
 
+  /** The long hair of ruff, britches and tail, in locks. */
+  private locks(g: THREE.BufferGeometry, map: THREE.Texture, pose: keyof Coats): THREE.Mesh {
+    const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, alphaToCoverage: true, envMapIntensity: 1.75 }); m.name = 'locks'; housed(m); if (pose === 'awake') roams(m, this.air); const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m);
+    m.onBeforeCompile = (s, r) => {
+      onBeforeCompile.call(m, s, r);
+      s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `float along = vMapUv.y; float grain = diffuseColor.r; float cut = diffuseColor.a; diffuseColor.a = clamp((cut - mix(0.30, 0.45, along)) / max(fwidth(cut), 0.10) + 0.5, 0.0, 1.0); if (diffuseColor.a < 0.06) discard;
+          diffuseColor.rgb = vColor.rgb * mix(0.84, 1.06, smoothstep(0.0, 0.7, along)) * (0.86 + 0.22 * grain);`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal); normal = normalize(normal + 0.25 * (grain - 0.75) * vec3(1.0, 0.4, 0.0));');
+    };
+    m.customProgramCacheKey = () => `${key}-locks`; this.materials.push(m);
+    let s: THREE.Mesh; if (pose === 'awake') { const hung = new THREE.SkinnedMesh(g, m); hung.bind(this.skeleton, new THREE.Matrix4()); s = hung; } else s = new THREE.Mesh(g, m);
+    this.long.push(g); s.frustumCulled = false; s.castShadow = false; s.receiveShadow = true; s.renderOrder = 1; return s;
+  }
+
   /** A whisker is thinner than a dot of the picture from a few steps away: it is drawn one dot wide then, and the fainter. */
   private whiskers(m: THREE.MeshStandardMaterial): void {
     const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m); m.alphaToCoverage = true; m.color.setRGB(0.92, 0.90, 0.86);
@@ -172,24 +188,32 @@ export class Cat implements Interactable {
     const { onBeforeCompile } = m; const key = m.customProgramCacheKey.call(m); m.vertexColors = false; m.roughness = 0.05; const [{ looks, out, up }] = EYES; const n = (v: THREE.Vector3): string => `vec3(${v.toArray().map((x) => x.toFixed(5)).join(', ')})`;
     m.onBeforeCompile = (s, r) => {
       onBeforeCompile.call(m, s, r); s.uniforms.pupil = this.pupil;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vEye; varying vec3 vInto;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vEye; varying vec3 vInto; varying float vSide;').replace('#include <begin_vertex>', `#include <begin_vertex>
+          vSide = sign(position.x);
           vEye = uv * 2.0 - 1.0; vec3 into = transpose(mat3(modelMatrix)) * (cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz); into.x *= sign(position.x); vInto = vec3(dot(into, ${n(out)}), dot(into, ${n(up)}), dot(into, ${n(looks)}));`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec2 vEye; varying vec3 vInto; uniform float pupil;
+          varying vec2 vEye; varying vec3 vInto; varying float vSide; uniform float pupil;
           float grain1(float x) { float i = floor(x); float f = x - i; f = f * f * (3.0 - 2.0 * f); return mix(fract(sin(i * 127.1) * 43758.5), fract(sin((i + 1.0) * 127.1) * 43758.5), f); }`)
         .replace('#include <color_fragment>', `
           vec3 into = normalize(vInto); vec2 e = vEye - into.xy / max(into.z, 0.35) * 0.20 * smoothstep(0.95, 0.3, length(vEye)); float r = length(e); float turn = atan(e.y, e.x) * 14.0;
           float fibre = grain1(turn * 2.0 + 40.0 + 3.0 * grain1(r * 9.0)) * 0.6 + grain1(turn * 5.0 + 90.0 + r * 6.0) * 0.4;
-          vec3 iris = mix(vec3(0.40, 0.42, 0.075), vec3(0.62, 0.335, 0.040), smoothstep(0.24, 0.62, r + 0.12 * (fibre - 0.5))) * (0.62 + 0.70 * fibre);
-          iris *= 1.0 + 0.35 * smoothstep(0.1, -0.5, e.y); iris = mix(iris, vec3(0.030, 0.020, 0.010), smoothstep(0.66, 0.80, r));
-          float tallest = mix(0.60, 0.62, pupil); float wide = mix(0.075, 0.60, pupil); float y = clamp(abs(e.y) / tallest, 0.0, 1.0); float edge = wide * mix(1.0 - y * y, sqrt(1.0 - y * y), pupil);
+          vec3 iris = mix(vec3(0.014, 0.036, 0.090), vec3(0.10, 0.21, 0.36), smoothstep(0.55, 0.88, r + 0.10 * (fibre - 0.5))) * (0.62 + 0.70 * fibre);
+          iris *= 1.0 + 0.5 * smoothstep(0.2, -0.7, e.y); iris = mix(iris, vec3(0.006, 0.008, 0.016), smoothstep(0.86, 0.94, r));
+          float tallest = mix(0.70, 0.80, pupil); float wide = mix(0.42, 0.80, pupil); float y = clamp(abs(e.y) / tallest, 0.0, 1.0); float edge = wide * mix(1.0 - y * y, sqrt(1.0 - y * y), smoothstep(0.0, 0.5, pupil));
           float black = 1.0 - smoothstep(-0.025, 0.025, abs(e.x) - edge); iris = mix(iris, vec3(0.0025), black * step(abs(e.y), tallest));
           // The lid above shades it.
           iris *= 1.0 - 0.60 * smoothstep(0.10, 0.62, vEye.y);
-          diffuseColor.rgb = iris;`);
+          // A bright window mirrored in the clear front, and a fainter gleam across from it.
+          vec2 g = vec2(vEye.x * vSide, vEye.y); vec2 w = (g - vec2(0.22, 0.30)) / vec2(0.105, 0.13); float gleam = smoothstep(1.1, 0.8, length(w)) + 0.22 * smoothstep(1.0, 0.2, length((g - vec2(-0.26, -0.30)) / vec2(0.22, 0.14)));
+          diffuseColor.rgb = mix(iris, vec3(0.95), min(1.0, gleam));`)
+        // The lamps glint in them even when the room is dim.
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.20, 0.17, 0.13) * min(1.0, gleam);');
     };
     m.customProgramCacheKey = () => `${key}-iris`;
   }
+
+  /** The pictures of the rooms are dim at night and its coat sinks into them; how much more of their light it takes then. */
+  lit(share: number): void { this.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (!m || !['fur', 'locks'].includes(m.name)) return; m.userData.sky ??= m.envMapIntensity; m.envMapIntensity = m.userData.sky * share; }); }
 
   /** Moves it to where it belongs in this scene. */
   settle(spot: CatSpot): void {
@@ -261,6 +285,7 @@ export class Cat implements Interactable {
     // From across the room its hairs are finer than a dot.
     const skins = far > 18 ? 2 : far > 7 ? 4 : far > 3.2 ? 9 : SHELLS;
     for (const f of this.furs) f.instanceCount = skins;
+    const share = far > 18 ? 0.12 : far > 7 ? 0.25 : far > 3.2 ? 0.55 : 1; for (const g of this.long) if (g.index) g.setDrawRange(0, Math.floor(g.index.count / 18 * share) * 18);
     // Skins farther apart must still reach the ends of the hairs.
     this.u.coat.value = COAT * (SHELLS - 1) / Math.max(1, skins - 1) * (skins === SHELLS ? 1 : 0.92);
     this.u.breath.value = Math.sin(this.time * (spot.awake ? 2.1 : 1.55)) + 0.35 * Math.sin(this.time * 88) * this.purr * 0.4;
@@ -269,7 +294,7 @@ export class Cat implements Interactable {
     if (this.blinkAt < 0) { const content = drowsy > 0.2; this.blink = content ? 0.7 + Math.random() * 2.0 : 0.11; this.blinkAt = this.blink + (content ? 1.6 + Math.random() * 3 : 2.5 + Math.random() * 6); }
     const shut = this.blink > 0 || drowsy === 1 || mind.motion.wash > 0.5 ? 1 : 0.62 * drowsy; this.closed += (shut - this.closed) * (1 - Math.exp(-dt * (drowsy > 0.2 ? 5 : 26)));
     // Even wide awake its upper lids hang a little.
-    if (spot.awake) this.lids.set(far < 9 ? Math.max(this.closed, 0.40) : 0);
+    if (spot.awake) this.lids.set(far < 9 ? Math.max(this.closed, 0.22) : 0);
     this.pupil.value += (this.bright - this.pupil.value) * (1 - Math.exp(-dt * 1.6));
     return changed;
   }
@@ -288,7 +313,7 @@ class Lids {
       for (let i = 0; i <= over; i++) for (let j = 0; j <= across; j++) {
         this.rest.push({ eye, upper, a: (j / across) * Math.PI, b: (i / over) * 1.30 });
         // A dark rim, then the colour of the coat around.
-        const hair = 0.91 + 0.18 * (Math.sin(j * 78.233 + (upper ? 0 : 5)) * 43758.5 % 1 + 1) % 1; const c = i === 0 ? [0.035, 0.018, 0.012] : (upper ? [0.40, 0.215, 0.10] : [0.52, 0.345, 0.20]).map((v, n) => hair * (v + ([0.55, 0.355, 0.20][n] - v) * Math.min(1, i / 6))); colors.push(...c, 1);
+        const hair = 0.91 + 0.18 * (Math.sin(j * 78.233 + (upper ? 0 : 5)) * 43758.5 % 1 + 1) % 1; const c = i === 0 ? [0.020, 0.012, 0.009] : (upper ? [0.040, 0.026, 0.019] : [0.046, 0.030, 0.022]).map((v, n) => hair * (v + ([0.055, 0.036, 0.026][n] - v) * Math.min(1, i / 6))); colors.push(...c, 1);
         if (i < over && j < across) { const p = first + i * (across + 1) + j; const q = p + across + 1; const flip = (eye === EYES[0]) === upper; for (const t of [[p, p + 1, q], [p + 1, q + 1, q]]) index.push(...(flip ? t : [t[0], t[2], t[1]])); }
       }
     }
@@ -303,7 +328,7 @@ class Lids {
     if (Math.abs(shut - this.at) < 0.004) return;
     this.at = shut; const g = this.mesh.geometry; const p = g.getAttribute('position') as THREE.BufferAttribute; const n = g.getAttribute('normal') as THREE.BufferAttribute; const v = new THREE.Vector3();
     // Where the edge of either lid stands, in radians above the middle: they meet a little below it.
-    const upper = THREE.MathUtils.lerp(0.98, -0.30, shut); const lower = THREE.MathUtils.lerp(-0.92, -0.28, shut);
+    const upper = THREE.MathUtils.lerp(1.00, -0.30, shut); const lower = THREE.MathUtils.lerp(-0.92, -0.28, shut);
     this.rest.forEach(({ eye, upper: top, a, b }, i) => {
       // The corners stay where they are; between them the edge is a bow.
       const bow = Math.sin(a); const edge = (top ? upper : lower) * bow + 0.10 * Math.cos(a); const up = top ? edge + b : edge - b;

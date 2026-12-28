@@ -231,7 +231,9 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
           if (outThere > 0.0) {
             vec3 skyward = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
             vec3 skyRay = transformDirectionByInverseViewMatrix(normalize(mix(reflect(-geometryViewDir, geometryNormal), geometryNormal, pow4(material.roughness))), viewMatrix);
-            iblIrradiance = mix(iblIrradiance, PI * openSky * textureLod(skyLight, skyward, ENVMAP_MAX_LOD).rgb + lampsNear(vProbeWorld), outThere);
+            // The lawn would dye white fur green from below; it mostly stands on boards and stone.
+            vec3 openLight = textureLod(skyLight, skyward, ENVMAP_MAX_LOD).rgb; float greener = max(0.0, openLight.g - max(openLight.r, openLight.b)); openLight = mix(openLight, vec3(dot(openLight, vec3(0.3, 0.6, 0.1))) * vec3(1.05, 1.0, 0.95), 0.35 + 0.6 * smoothstep(0.0, 0.25, greener / (openLight.g + 1e-4)));
+            iblIrradiance = mix(iblIrradiance, PI * openSky * openLight + lampsNear(vProbeWorld, skyward), outThere);
             radiance = mix(radiance, openSky * textureLod(skyLight, skyRay, roughnessToMip(material.roughness)).rgb, outThere);
           }
         #endif
@@ -239,6 +241,9 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
   };
   m.customProgramCacheKey = () => `${key}-roams`;
 }
+
+/** What a thing of the house needs before it can roam: light from the pictures of the rooms, never baked. */
+export function housed(m: THREE.MeshStandardMaterial): void { patch(m, undefined, 0, false, 'indoors'); }
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
 function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {

@@ -87,7 +87,7 @@ export class Household {
     for (const d of this.fridge.doors) d.onPush = (x, z) => this.onPush?.(x, z);
     for (const d of this.fridge.doors) d.onMove = (what) => this.play(what === 'open' ? 'fridgeOpen' : 'fridgeClose', d.middle, d.leaf.id === 'fridge' ? 1 : 0.8);
     this.radio = new Radio(shelf.at, shelf.turn);
-    this.cat = new Cat(extras['cat-asleep'], extras['cat-awake'], assets.coats);
+    this.cat = new Cat(extras['cat-asleep'], extras['cat-awake'], assets.coats, assets.locks);
     this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8, this.cat.mind.out); };
     this.cat.mind.onMeow = () => this.play('meow', this.cat.group.position, 0.55, this.cat.mind.out);
     this.cat.onPaw = (at, yaw) => this.paws.lay(at.x, at.y + 0.006, at.z, yaw, onBoards(at.x, at.z) ? () => 0 : snowHeight);
@@ -151,7 +151,7 @@ export class Household {
   private settleCat(reflections: Reflections | null): void {
     const { spec, cat, assets } = this;
     if (!spec) return;
-    cat.snow = spec.snow > 0; cat.sunny = spec.sun.intensity > 0; cat.bright = spec.night ? 0.85 : cat.sunny ? 0.12 : 0.45;
+    cat.snow = spec.snow > 0; cat.sunny = spec.sun.intensity > 0; cat.lit(spec.night ? 1.6 : 1); cat.bright = spec.night ? 0.95 : cat.sunny ? 0.5 : 0.65;
     cat.settle(catSpot({ fire: spec.fire, night: spec.night ?? false, fall: spec.fall !== null, snow: cat.snow }));
     for (const [room, list] of Object.entries(assets.reflecting) as [RoomId, THREE.MeshStandardMaterial[]][]) {
       const kept = list.filter((m) => !cat.materials.includes(m));

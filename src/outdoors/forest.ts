@@ -14,6 +14,8 @@ const HEIGHT: Record<Species, number> = { oak: 10, beech: 11, birch: 11, spruce:
 const SPECIES = Object.keys(HEIGHT) as Species[];
 /** Full trees up to here, light ones up to the second distance, flat pictures beyond (metres), and how long a change takes (seconds). */
 const NEAR = 15; const MID = 42; const CHANGE = 0.6;
+/** In the temple the walls hide the trunks and most of the crowns stand over roofs: there both are this much shorter. */
+const WALLED = 0.74;
 /** Trees this near throw live shadows (the shadow box reaches 26 m; long shadows come in from outside it, and the lower the sun the longer they are). */
 export const castsWithin = (sunElevationDeg: number): number => Math.round(16 + 14 / Math.tan(THREE.MathUtils.degToRad(sunElevationDeg)));
 /** The flat pictures show a square this wide whose bottom edge is 0.15 m below ground (blender/plants.py). */
@@ -184,12 +186,13 @@ export class Forest {
     const step = dt <= 0 || this.last.distanceTo(eye) > 5 ? 1 : dt / CHANGE;
     const toward = (v: number, on: boolean): number => (on ? Math.min(1, v + step) : Math.max(0, v - step));
     this.changing = false;
+    const reach = eye.z < -76 ? WALLED : 1;
     for (const t of this.near.flat()) {
       const d = Math.hypot(t.x - eye.x, t.z - eye.z);
       // Half a metre of slack keeps a tree from flickering between two levels.
-      const full = toward(t.full, d < NEAR + (t.full > 0.5 ? 0.5 : -0.5));
+      const full = toward(t.full, d < NEAR * reach + (t.full > 0.5 ? 0.5 : -0.5));
       // There are no flat pictures of trees in flower: the few there are stay models.
-      const flat = toward(t.flat, !(t.bloom && SEASON.spring.value) && d > MID + (t.flat > 0.5 ? -0.5 : 0.5));
+      const flat = toward(t.flat, !(t.bloom && SEASON.spring.value) && d > MID * reach + (t.flat > 0.5 ? -0.5 : 0.5));
       if (flat !== t.flat) { tile.setW(t.index, 10 + flat); tile.needsUpdate = true; }
       t.full = full; t.flat = flat;
       if ((full > 0 && full < 1) || (flat > 0 && flat < 1)) this.changing = true;

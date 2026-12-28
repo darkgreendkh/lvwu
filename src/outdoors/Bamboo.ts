@@ -83,16 +83,18 @@ function look(u: OutdoorUniforms): { shown: THREE.MeshStandardMaterial; shade: T
         float lumps = fract(sin(dot(floor(vAt * 19.0), vec3(12.9, 78.2, 37.7))) * 43758.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, settle(vWay.y + 0.12 * leaf, 0.25 + 0.55 * lumps) * mix(0.35, 0.92, leaf));`)
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.42, 0.55, leaf) * mix(1.0, 0.7, wet);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.42, 0.68, leaf) * mix(1.0, 0.8, wet);')
       .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
           float leafy = step(0.75, vOwn.y); float dotNL = mix(saturate(dot(geometryNormal, directLight.direction)), saturate(dot(geometryNormal, directLight.direction) * 0.8 + 0.2) * 0.62, leafy);
+          // Thousands of thin blades: seen together they glint, they do not turn white.
+          reflectedLight.directSpecular *= mix(1.0, 0.12, leafy);
           float through = leafy * (pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.55 + saturate(-dot(geometryNormal, directLight.direction)) * 0.22);
           reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * mix(vec3(1.35, 1.5, 0.6), vec3(1.0), snow));`))
       .replace('#include <lights_fragment_begin>', withFarSun('vAt', 3).replace('farSun(', 'crownSun('))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', `
           // Under the crowns it is as dark as on the ground there, on top as light as the sky.
           iblIrradiance += mix(bakedSky(vAt) * (0.85 + 0.3 * vWay.y), getIBLIrradiance(geometryNormal) * 0.80, smoothstep(0.30, 1.0, vOwn.w) * 0.9);`)
-        .replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.22, 0.6, vOwn.w) * (1.0 + wet);'));
+        .replace('radiance += iblRadiance;', 'radiance += iblRadiance * mix(0.22, 0.6, vOwn.w) * (1.0 + wet) * mix(1.0, 0.45, leaf);'));
   };
   shown.customProgramCacheKey = () => 'bamboo';
   const shade = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });

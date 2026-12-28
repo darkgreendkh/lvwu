@@ -49,7 +49,7 @@ def gate():
     for s in (-1, 1):
         leaf = [box((1.33, 2.38, .06), (.665, 1.34, 0), P, bevel=.006, grain='y')] + one_light([lathe([(0, 0), (.028, 0), (.022, .018), (0, .026)], (.18 + i * .245, .42 + j * .46, s * -.03), 'bronze', segs=8, rot=(s * -90, 0, 0)) for i in range(5) for j in range(5)], (0.02, .2, s * -.07), (1.29, 0, 0), (0, 2.3, 0))
         p += set_down(leaf, placed(s * 1.34, 0, -.10, math.radians(83 if s < 0 else 97)))
-    p += plaque('望湖寺', 1.55, .56, 3.02, 1.17); p += cased('temple', m, -1.05, 2.40, 1.05, 12) + cased('temple', m, 1.05, 2.40, 1.05, 12); p += roof(2.75, 2.15, 3.52, 1.45, g=0, lift=.26, corner=1.5, small=.9, wall_in=1.15); set_down(p, m)
+    p += plaque('望湖寺', 1.55, .56, 3.02, 1.17); p += cased('temple', m, -1.05, 2.40, 1.05, 12) + cased('temple', m, 1.05, 2.40, 1.05, 12); p += roof(2.75, 2.15, 3.52, 1.45, g=0, lift=.26, corner=1.5, small=.9, wall_in=1.9); set_down(p, m)
     for s in (-1, 1): x0, x1 = TX + s * 1.95, TX + s * 4.3; p += yard_wall(min(x0, x1), T['gateZ'], max(x0, x1), T['gateZ'], TY, 1.95)
     return p
 
@@ -101,7 +101,7 @@ def bell():
     for s in (-1.05, 1.05): p += [box((2.6, .20, .13), (0, 2.86, s), W, bevel=.012, grain='x'), box((.13, .20, 2.6), (s, 2.70, 0), W, bevel=.012, grain='z')]
     p += [box((2.3, .20, .20), (0, 2.80, 0), W, bevel=.014, grain='x'), lathe([(0, 1.02), (.10, 1.01), (.24, .96), (.33, .84), (.365, .60), (.385, .30), (.43, .04), (.45, 0), (.41, 0), (.35, .30), (.32, .6), (.2, .86), (0, .9)], (0, 1.42, 0), 'bronze', segs=40), tube([(-.10, 2.42, 0), (-.08, 2.56, 0), (.08, 2.56, 0), (.10, 2.42, 0)], .035, 'bronze', segs=8), tube([(0, 2.55, 0), (0, 2.75, 0)], .03, 'black-metal', segs=6)]
     for h, a in ((1.55, .444), (1.86, .398), (2.12, .375), (2.28, .345)): p.append(lathe([(a - .02, 0), (a + .008, .004), (a + .008, .022), (a - .02, .026)], (0, h, 0), 'bronze', segs=40))
-    return set_down(p + roof(2.15, 2.15, 2.96, 1.75, g=9, lift=.42, corner=1.4, small=.85, wall_in=1.0), m)
+    return set_down(p + roof(2.15, 2.15, 2.96, 1.75, g=9, lift=.42, corner=1.4, small=.85, wall_in=1.9), m)
 
 
 def striker():

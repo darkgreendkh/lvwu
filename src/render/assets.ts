@@ -1,3 +1,4 @@
+import { type MonkData, fetchMonk } from '../world/monkData';
 import { catLocks, type Locks } from '../world/catLocks';
 import * as THREE from 'three';
 import { OUTER, SWITCHES, expandHouse } from '../layout/house';
@@ -214,7 +215,7 @@ const LAMPLIT = ['shell', 'room', 'upper', 'suite'] as const;
 
 export interface Loaded { assets: Assets; scene: SceneAssets; /** Brings in what stands in the rooms. */ rest(): Promise<Rest> }
 /** The rooms' things, dressed but not yet standing in the house, and the materials that came with them. */
-export interface Rest { models: Record<(typeof LATER)[number], THREE.Group>; /** Kettle, pot and cup of the tea house (blender/hill.py). */ things: Record<string, THREE.Object3D>; materials: THREE.MeshStandardMaterial[]; textures: THREE.Texture[]; /** What is inside the fridge (blender/fridge.py), by name: lit by its own lamp, and shown only while its doors are open. */ fridge: Record<string, THREE.Object3D> }
+export interface Rest { /** The monk of the temple (blender/monk.py). */ monk: MonkData; models: Record<(typeof LATER)[number], THREE.Group>; /** Kettle, pot and cup of the tea house (blender/hill.py). */ things: Record<string, THREE.Object3D>; materials: THREE.MeshStandardMaterial[]; textures: THREE.Texture[]; /** What is inside the fridge (blender/fridge.py), by name: lit by its own lamp, and shown only while its doors are open. */ fridge: Record<string, THREE.Object3D> }
 
 /** Downloads the house, the grounds and one scene, all that is seen from the lake; `rest` then brings in the furniture. Rejects with a readable reason when something is missing.
  *  `apart`: items that stay objects of their own because the player can use them. */
@@ -274,7 +275,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const key = `${item}/${room}/${name}`;
       let m = cache.get(key);
       if (!m) {
-        const light: BakedLight | undefined = baked ? { map: baked, probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
+        const light: BakedLight | undefined = baked ? { map: baked, uphill: n === 'tea' || n === 'temple', probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? (room ? 'indoors' : undefined) : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;
@@ -310,8 +311,8 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const coat = async (pose: string): Promise<THREE.Texture> => { const t = await new THREE.TextureLoader(quiet).loadAsync(`/assets/house/coat-${pose}.webp?${manifest.extras}`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; };
     const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.bin?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.bin'); return r.arrayBuffer(); }), new THREE.TextureLoader(quiet).loadAsync(`/assets/house/cat-hair.webp?${manifest.extras}`)]); return catLocks(b, map); };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
-    const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake, locks] = await Promise.all([
-      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(),
+    const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake, locks, monk] = await Promise.all([
+      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(), fetchMonk(quiet),
       loadGlowing('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
@@ -326,9 +327,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const fridge = await unhurried(dressFridge(inside, surfaces, { map: asLight(cold), probe: { texture: blank, min: ROOMS.hall.min, max: ROOMS.hall.max } }, materials, result.reflecting.hall));
     await surfaces.arrived();
     complain();
-    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake, locks.map, cold);
+    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake, locks.map, cold, monk.skin, monk.relief, monk.eye);
     for (const t of [fire.room, lamps.room?.map, lamps.room?.spill, lamps.suite?.map, ...LATER.map((g) => scene.light[g])]) if (t) textures.push(t);
-    return { models: { room, suite, tea, temple }, things, materials, textures, fridge };
+    return { monk, models: { room, suite, tea, temple }, things, materials, textures, fridge };
   };
   return { assets: result, scene, rest };
 }

@@ -42,6 +42,7 @@ import { Halos } from './Halos';
 import { Household } from './Household';
 import { HILL_FROM, SPRING } from '../layout/hill';
 import { HillLife } from './HillLife';
+import { Monk } from './Monk';
 import { hillGarden } from '../layout/hillGarden';
 import { hillSeats } from '../layout/hill';
 import { hitbox } from './hitbox';
@@ -313,7 +314,8 @@ export class World {
     this.household = household; this.storeys.ground.push(household.fridge.group);
     household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
     for (const id of DOOR_IDS) this.door(id).heed = () => household.cat.spot.awake && household.cat.mind.between(id);
-    this.hill = new HillLife(rest.things); this.hill.bell.attach(models.temple.getObjectByName('temple-striker')); this.hill.enter(this.current!.spec);
+    this.hill = new HillLife(rest.things); const monk = new Monk(rest.monk, assets.surfaces, this.hill.bell, this.hill.incense, this.physics); for (const m of monk.body.materials) m.envMap = assets.blank;
+    this.hill.bell.attach(models.temple.getObjectByName('temple-striker')); this.hill.monk = monk; this.hill.group.add(monk.group); this.hill.enter(this.current!.spec);
     this.scene.add(household.group, this.hill.group);
     this.interactables.push(...household.interactables, ...this.hill.interactables);
     // Once more: the season may have changed while things were being put in place.

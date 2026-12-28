@@ -18,7 +18,7 @@ export const VIEWS: View[] = [
 /** Extra spots used only by `?view=`. */
 export const STILLS: View[] = [
   { id: 'bamboo', name: '竹林', feet: [-3.62, 6.42, -33.2], yaw: 12, pitch: 4 },
-  { id: 'tea', name: '竹里茶室', feet: [2.2, 6.3, -30.2], yaw: 316, pitch: -5 },
+  { id: 'tea', name: '竹里茶室', feet: [1.4, 6.3, -29.0], yaw: 314, pitch: -5 },
   { id: 'tea-in', name: '茶室里', feet: [7.0, 6.81, -36.0], yaw: 205, pitch: -14 },
   { id: 'spring', name: '林间温泉', feet: [-18.9, 8.86, -47.4], yaw: 106, pitch: -9 },
   { id: 'steps', name: '石阶', feet: [-6, 8.4, -47], yaw: 0, pitch: 13 },

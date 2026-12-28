@@ -8,6 +8,18 @@ weather = lambda: SCENES[NOW['scene']]
 to_sun = lambda: (lambda a, e: V(math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)))(math.radians(weather()['sun']['azimuthDeg']), math.radians(weather()['sun']['elevationDeg']))
 
 
+# Daylight through the paper of the temple's hall: a soft light behind it, as (centre, width, height), facing north. blender/bake.py names it.
+PAPER = []
+def through_paper(on, picture):
+    """Too little of the sky finds its way through lattice and paper for the path tracer to see it evenly: it is laid on just inside instead."""
+    for i, (at, wide, high) in enumerate(PAPER):
+        o = bpy.data.objects.get(f'Paper-{i}')
+        if not o:
+            px = np.empty(picture.size[0] * picture.size[1] * 4, np.float32); picture.pixels.foreach_get(px); px = np.minimum(px.reshape(picture.size[1], picture.size[0], 4)[picture.size[1] // 2:, :, :3], 6); up = np.sin(np.linspace(0, math.pi / 2, len(px)))[::1, None, None]; tone = (px * np.cos(np.arcsin(up))).sum((0, 1)) / (np.cos(np.arcsin(up)).sum() * px.shape[1])
+            d = bpy.data.lights.new(f'Paper-{i}', 'AREA'); d.shape = 'RECTANGLE'; d.size = wide; d.size_y = high; top = max(float(tone.max()), 1e-6); d.color = tuple(float(c) / top for c in tone); d['full'] = 0.30 * top * math.pi * wide * high; o = bpy.data.objects.new(f'Paper-{i}', d); bpy.context.scene.collection.objects.link(o); o.location = V(*at); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector((0, 1, -.12)).to_track_quat('-Z', 'Z'); print('paper lets in', round(d['full'], 1), [round(float(c), 3) for c in tone])
+        o.data.energy = o.data['full'] if on else 0.0
+
+
 def light(sky=True, sun=True):
     s = bpy.context.scene
     w = bpy.data.worlds.get('Sky')
@@ -23,6 +35,7 @@ def light(sky=True, sun=True):
     s.world = w
     w.node_tree.nodes['Background'].inputs[1].default_value = 1.0 if sky else 0.0
     bpy.data.lights['Sun'].energy = weather()['sun']['intensity'] if sun else 0.0
+    if PAPER: through_paper(sky, w.node_tree.nodes['Environment Texture'].image)
     # The light strips count once: with the sky.
     for m in bpy.data.materials:
         if MATS.get(m.name, {}).get('glow'): m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = GLOW if sky else 0.0

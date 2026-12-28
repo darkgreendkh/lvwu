@@ -35,6 +35,7 @@ SAMPLES = int(args[1]) if len(args) > 1 else 192
 SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048, 'glasshouse': 1024}
 if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
 HILLSIDE = len(args) > 2 and args[2].split(',')[0] in ('tea', 'temple', 'hill')
+if HILLSIDE: scene.PAPER = [((-6, 20.05, -91.6), 9.2, 1.7)]      # inside the hall's doors
 if HILLSIDE: SIZE = {'tea': 2048, 'temple': 2048}
 makes = lambda group: not LIGHT and not MEND and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'glasshouse', 'ground'] if SPILT else [*SIZE, 'ground']

@@ -3,6 +3,7 @@ import type { Cue, Sound } from '../audio/Sound';
 import type { Interactable } from '../interact/Interactable';
 import { HILL, SPRING, TEA, TEA_PLAN, TEMPLE } from '../layout/hill';
 import type { SceneSpec } from '../scenes';
+import type { Monk } from './Monk';
 import { Steam } from './Steam';
 import { hitbox } from './hitbox';
 
@@ -75,7 +76,8 @@ export class Bell {
   private node: THREE.Object3D | null = null; private clock = -1; private struck = false;
   onStrike?: () => void;
   constructor() { this.interactable = { object: hitbox([1.9, 1.3, 1.0], V(this.at.x + 0.75, TEMPLE.y + 1.7, this.at.z)), reach: 2.8, prompt: () => (this.busy ? null : '撞钟'), interact: () => this.swing() }; }
-  attach(node: THREE.Object3D | undefined): void { this.node = node ?? null; }
+  private readonly rest = new THREE.Matrix4();
+  attach(node: THREE.Object3D | undefined): void { this.node = node ?? null; if (node) { node.updateMatrix(); this.rest.copy(node.matrix); } }
   get busy(): boolean { return this.clock >= 0 && this.clock < 4; }
   swing(): void { if (this.busy) return; this.clock = 0; this.struck = false; }
   /** Returns whether the log has moved. */
@@ -84,7 +86,9 @@ export class Bell {
     if (t < 1.1) a = DRAWN * ease(t / 1.1); else if (t < 1.6) { const k = (t - 1.1) / 0.5; a = DRAWN + (MEETS - DRAWN) * k * k; }
     // It bounces off and swings itself out, short of the bronze.
     else { if (!this.struck) { this.struck = true; this.onStrike?.(); } const s = t - 1.6; a = Math.max(MEETS, MEETS * Math.cos(s * 2.9) * Math.exp(-s / 1.5)); }
-    if (t > 9) { this.clock = -1; a = 0; } this.node.rotation.z = a; return true;
+    if (t > 9) { this.clock = -1; a = 0; } 
+    // The log hangs by two ropes of one length: they lean, it stays level.
+    this.node.matrixAutoUpdate = false; const s = Math.sin(a); const c = Math.cos(a); this.node.matrix.set(1, -s, 0, 0, 0, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1).premultiply(this.rest); this.node.matrixWorldNeedsUpdate = true; return true;
   }
 }
 
@@ -111,11 +115,14 @@ export class Incense {
 /** What one can do behind the gate, and what stirs there by itself. */
 export class HillLife {
   readonly group = new THREE.Group(); readonly interactables: Interactable[];
+  monk: Monk | null = null;
   readonly tea: TeaTable; readonly bell = new Bell(); readonly incense = new Incense();
   /** Over the hot spring; most of it in the cold. */
   private readonly vapour = [[-1.7, -0.6], [0.2, 0.9], [1.6, -0.3], [-0.4, -1.4], [-2.8, 0.7], [2.6, 0.8]].map(([x, z], i) => { const s = new Steam({ count: 9, up: 1.5 + 0.2 * (i % 3), size: [0.28, 1.05], seconds: 7.5 + i, lean: [0.5 - 0.2 * (i % 3), 0.25], thick: 0.17, color: new THREE.Color() }); s.mesh.position.set(SPRING.at[0] + x, SPRING.y + 0.02, SPRING.at[1] + z); return s; });
   private cold = 0.6;
-  sound: Pick<Sound, 'play' | 'hold'> | null = null;
+  private heard: Pick<Sound, 'play' | 'hold'> | null = null;
+  get sound(): Pick<Sound, 'play' | 'hold'> | null { return this.heard; }
+  set sound(s: Pick<Sound, 'play' | 'hold'> | null) { this.heard = s; if (this.monk) this.monk.sound = s; }
 
   constructor(things: Record<string, THREE.Object3D>) {
     this.tea = new TeaTable(things); this.tea.play = (cue, at, gain, pitch) => this.sound?.play(cue, { at, gain, pitch }); this.group.name = 'hill-life';
@@ -123,7 +130,7 @@ export class HillLife {
     this.group.add(this.tea.group, this.incense.group, this.bell.interactable.object, ...this.vapour.map((s) => s.mesh)); this.interactables = [...this.tea.interactables, this.bell.interactable, this.incense.interactable];
   }
 
-  enter(spec: SceneSpec): void { this.cold = spec.plants === 'winter' ? 1 : spec.plants === 'summer' ? (spec.night || spec.fall ? 0.65 : 0.45) : 0.75; }
+  enter(spec: SceneSpec): void { this.monk?.enter(spec); this.cold = spec.plants === 'winter' ? 1 : spec.plants === 'summer' ? (spec.night || spec.fall ? 0.65 : 0.45) : 0.75; }
 
   /** `light`: how bright vapour looks out there. Returns whether shadows have changed. */
   update(dt: number, eye: THREE.Vector3, light: number, eyes: THREE.Camera | null): boolean {
@@ -131,7 +138,7 @@ export class HillLife {
     this.tea.group.visible = near; if (near) this.tea.update(dt, light * 0.8, eyes); this.incense.group.visible = high; if (high) this.incense.update(dt, light);
     for (const s of this.vapour) { s.tint(light, light * 1.01, light * 1.02); s.update(dt, hot ? this.cold : 0); }
     if (near && this.sound) this.sound.hold('kettle', this.tea.hum, this.kettleAt);
-    return this.bell.update(dt);
+    const walked = this.monk?.update(dt, eye, light) ?? false; return this.bell.update(dt) || walked;
   }
   private readonly kettleAt = inTea(1.55, 0.3, -0.95);
 }

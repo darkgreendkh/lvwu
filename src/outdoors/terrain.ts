@@ -95,6 +95,8 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
         vec3 leaf = mix(texture2D(woodsC, at / 3.0).rgb, texture2D(woodsC, turned / 4.7).rgb, 0.5) * (1.1 + 0.6 * big.b);
         // Moss and low plants among the leaves.
         leaf = mix(leaf * 0.8, lawn * 0.8, 0.35 + 0.15 * spring + 0.5 * smoothstep(0.3, 0.7, texture2D(patches, turned / 7.3).b));
+        // On the hill one looks down on it from afar, over low green that is not drawn there.
+        leaf = mix(leaf, lawn * 0.55, 0.65 * smoothstep(16.0, 40.0, length(vViewPosition)) * smoothstep(-18.0, -26.0, at.y) * (1.0 - snow) * (1.0 - 0.6 * autumn));
         vec3 path = texture2D(stonesC, at / 0.9).rgb * vec3(1.25, 1.18, 1.05);
         vec3 beach = texture2D(stonesC, turned / 1.7).rgb;
         float damp = 1.0 - smoothstep(${(GROUNDS.lake.waterY + 0.02).toFixed(2)}, ${(GROUNDS.lake.waterY + 0.2).toFixed(2)}, vAt.y);

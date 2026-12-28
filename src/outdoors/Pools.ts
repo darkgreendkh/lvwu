@@ -8,9 +8,9 @@ import { GROUND_LIGHT_GLSL, bindGround, type OutdoorUniforms } from './shared';
 
 interface Kind { at: readonly number[]; r: readonly number[]; y: number; /** What one looks into, where it is deep. */ body: string; /** How fast it swallows what lies on its bed, per metre. */ murk: number; hot: boolean }
 const KINDS: Record<'pond' | 'spring', Kind> = {
-  pond: { ...POND, body: 'vec3(0.020, 0.046, 0.026)', murk: 2.6, hot: false },
+  pond: { ...POND, body: 'vec3(0.026, 0.040, 0.022)', murk: 3.2, hot: false },
   // Milky with minerals.
-  spring: { ...SPRING, body: 'vec3(0.150, 0.235, 0.215)', murk: 2.1, hot: true },
+  spring: { ...SPRING, body: 'vec3(0.270, 0.375, 0.345)', murk: 2.1, hot: true },
 };
 
 /** The lily pond by the tea house and the hot spring. Too small for a live mirror: each carries a picture of all that stands round it, taken once for every scene. */
@@ -49,7 +49,7 @@ export class Pools {
             // The picture was taken from the middle; the woods stand some eleven metres round it.
             vec3 from = vAt - middle; float b = dot(from, ray); float t = -b + sqrt(max(b * b - dot(from, from) + 121.0, 0.0)); vec3 mirror = textureLod(around, from + ray * t, 0.6).rgb;
             float sunny = farSun(vAt, 1.0, 1.0); vec3 light = bakedSky(vAt) / PI + sunColor * max(toSun.y, 0.0) / PI * sunny;
-            float clear = exp(-max(vDepth, 0.0) * ${kind.murk.toFixed(2)}); vec3 body = ${kind.body} * light * 3.0;
+            float clear = exp(-max(vDepth, 0.0) * ${kind.murk.toFixed(2)}); vec3 body = ${kind.body} * light;
             float glint = pow(max(dot(reflect(-v, n), toSun), 0.0), 3000.0) * 90.0 * sunny;
             float alpha = 1.0 - (1.0 - f) * clear; vec3 c = f * (mirror + sunColor * glint) + (1.0 - f) * (1.0 - clear) * body;
             ${kind.hot ? '' : `if (snow > 0.5) {

@@ -151,7 +151,9 @@ def lattice(w, h, x, y, z, turn=0, solid=.30, cell=.125):
     y0, y1 = h * solid + .23, h - .06; nx, ny = max(2, round((w - .11) / cell)), max(3, round((y1 - y0) / cell))
     p += [box((.016, y1 - y0, .020), (.055 + (w - .11) * i / nx, (y0 + y1) / 2, .004), P, bevel=0, grain='y') for i in range(1, nx)] + [box((w - .11, .016, .018), (w / 2, y0 + (y1 - y0) * j / ny, .004), P, bevel=0, grain='x') for j in range(1, ny)]
     p.append(box((w - .10, y1 - y0, .003), (w / 2, (y0 + y1) / 2, -.012), 'paper-glow', bevel=0))
-    return set_down(one_light(p, (0, 0, .04), (w, 0, 0), (0, h, 0)) + [box((w - .02, h * solid + .2, .008), (w / 2, h * solid / 2 + .1, -.030), P, bevel=0, grain='y'), box((w - .02, h - h * solid - .22, .006), (w / 2, (h + h * solid + .2) / 2, -.029), 'paper-glow', bevel=0)], placed(x, y, z, math.radians(turn)))
+    # The card must not stand in the way of what light comes through the paper.
+    p = one_light(p, (0, 0, .04), (w, 0, 0), (0, h, 0)); p[-1].data.materials[0] = material('card-clear')
+    return set_down(p + [box((w - .02, h * solid + .2, .008), (w / 2, h * solid / 2 + .1, -.030), P, bevel=0, grain='y'), box((w - .02, h - h * solid - .22, .006), (w / 2, (h + h * solid + .2) / 2, -.029), 'paper-glow', bevel=0)], placed(x, y, z, math.radians(turn)))
 
 
 def stone_lantern(circuit, x, z, s=1.0, y=None, watts=10, turn=0.0, mat='old-stone'):

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { inGrove, onTemple } from '../layout/hill';
+import { GROUNDS, groundHeight, shoreDistance } from '../layout/grounds';
+import { HILL, TEMPLE, inGrove, onTemple } from '../layout/hill';
 import { groundCover } from '../outdoors/terrain';
 
 /** From how far off each piece of the hill is drawn, metres; the rest (roofs, walls) always. `above`: also from anywhere higher than this. */
@@ -24,8 +25,17 @@ export class Uphill {
   get nodes(): THREE.Object3D[] { return this.parts.map((p) => p.node); }
 }
 
+/** Deep in the great hall eyes open wide. */
+const inHall = (x: number, z: number): number => { const { hallZ } = HILL.temple; const d = Math.min(5.2 - Math.abs(x - TEMPLE.x), z - hallZ + 4, hallZ + 3 - z); return 1.6 * THREE.MathUtils.smoothstep(d, -0.5, 2); };
 /** 0..1: how much darker than the open lawn it is round somebody up there: under bamboo and trees, not in the temple's court. */
-export const shadeUphill = (p: THREE.Vector3): number => (onTemple(p.x, p.z) ? 0 : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
+export const shadeUphill = (p: THREE.Vector3): number => (onTemple(p.x, p.z) ? inHall(p.x, p.z) : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
 
+const last = { at: new THREE.Vector3(1e9, 0, 0), hidden: false };
 /** Whether the ground hides the lake from there. */
-export const lakeBehindBank = (eye: THREE.Vector3): boolean => eye.z < -14 && eye.y < 11;
+export function lakeBehindBank(feet: THREE.Vector3): boolean {
+  if (feet.z > -14) return false; if (last.at.distanceToSquared(feet) < 0.16) return last.hidden;
+  last.at.copy(feet); const [cx, cz] = GROUNDS.lake.center; const y = feet.y + 1.75; const w = GROUNDS.lake.waterY;
+  // Along lines of sight to spots all over the water: one that clears the ground is enough.
+  const clear = ([-20, -12, -5, 2, 9, 16, 24] as const).some((dx) => [-10, 0, 14].some((dz) => { const x1 = cx + dx; const z1 = cz + dz; for (let i = 1; i < 26; i++) { const t = (i / 26) ** 1.4; const x = feet.x + (x1 - feet.x) * t; const z = feet.z + (z1 - feet.z) * t; if (groundHeight(x, z) > y + (w - y) * t + 0.05 && shoreDistance(x, z) > 0.2) return false; } return true; }));
+  return last.hidden = !clear;
+}

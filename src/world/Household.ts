@@ -212,7 +212,7 @@ export class Household {
       sound.hold('fridge', fridge.openness, fridge.doors[0].object.position);
       sound.hold('kettle', kettle.hum, kettle.object.position);
       sound.hold('whistle', kettle.whistle, kettle.spout);
-      sound.hold('radio', radio.on ? 1 : 0, radio.object.position, radio.take);
+      sound.hold('radio', radio.on ? 1 : 0, radio.object.position);
       sound.hold('purr', cat.purr, cat.group.position);
     }
     return moved;

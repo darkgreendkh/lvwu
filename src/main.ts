@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FRAME, PLAYER } from './config';
 import { Input } from './core/Input';
+import type { Interactable } from './interact/Interactable';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
@@ -18,7 +19,10 @@ import { Finish } from './render/post';
 import { compileAll } from './render/twins';
 import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
-import { Sound, type Cue } from './audio/Sound';
+import { PIECES, Sound, type Cue } from './audio/Sound';
+import { Folder } from './audio/Folder';
+import { Programme } from './audio/Programme';
+import { notches } from './audio/songs';
 import { levelsAt, surfaceAt } from './audio/soundscape';
 import { QUALITY, loadSettings, saveSettings } from './settings';
 import { isMade, isSeason, isTime, isWeather, sceneId, sceneName, type Pick, type Season } from './scenes';
@@ -163,7 +167,27 @@ async function start(): Promise<void> {
   };
   const photo = new Photo(camera, hud, () => settings.fov);
   let shutter = false;
-  input.onWheel = (turns) => { if (photo.on) photo.zoom(turns); };
+  // The radio: the user's own folder of music, or the pieces it came with.
+  const folder = new Folder(); let aimed: Interactable | null = null; let told = false; const notch = notches();
+  const programme = new Programme(sound.deck, () => folder.look(), PIECES, (title, note) => {
+    const why = told ? '' : folder.state === 'ask' ? `“${folder.name}”要在暂停页重新允许一次。` : folder.state === 'lost' ? `“${folder.name}”找不到了，可以在暂停页重新选。` : '';
+    if (why) told = true;
+    hud.flash(why ? `${why}先放：${title}` : note + title, why ? 7 : 4);
+  });
+  if (Folder.possible) {
+    folder.onChange = () => hud.showShelf(folder); hud.showShelf(folder);
+    hud.onShelf = (wish) => void (async () => {
+      if (wish === 'forget') await folder.forget();
+      else if (!(await folder[wish]())) return;
+      told = false; await programme.reshelve(wish !== 'allow');
+    })();
+    void folder.recall().then(() => programme.reshelve());
+  }
+  addEventListener('pagehide', () => programme.keep());
+  input.onWheel = (turns) => {
+    if (photo.on) photo.zoom(turns);
+    else if (aimed && aimed === world.household?.radio) { const step = notch(turns, performance.now()); if (step) programme.turn(step); }
+  };
   input.onPress = (code) => {
     const home = world.household; const book = home?.reading;
     if (code === 'KeyV') { if (book && !walker.outside) facing = { yaw: player.yaw, pitch: player.pitch }; return walker.toggle(); }
@@ -303,7 +327,7 @@ async function start(): Promise<void> {
       sound.update(levelsAt(player.position, outside.map((d) => ({ ...d.threshold, open: d.openness })), world.airs), eyes,
         insideness(player.position) > 0.5 ? roomAt(player.position.x, player.position.y, player.position.z) : null);
       interaction.exposure = world.exposure;
-      interaction.update(camera, physics, player.sitting ? [acts.place] : world.interactables, input.consumeInteract(), active && (!player.sitting || drinks) && !reading && !photo.on, walker.outside ? eyes.position : undefined);
+      aimed = interaction.update(camera, physics, player.sitting ? [acts.place] : world.interactables, input.consumeInteract(), active && (!player.sitting || drinks) && !reading && !photo.on, walker.outside ? eyes.position : undefined);
     }
     expose(renderer, world.exposure, world.view, world.sceneAssets?.spec.night, world.sceneAssets?.spec.fog.low);
     if (world.shadowsStale) { renderer.shadowMap.needsUpdate = true; world.shadowsStale = false; }
@@ -335,7 +359,7 @@ async function start(): Promise<void> {
     try {
       await world.furnish(await bring(), renderer, camera);
       const home = world.household!;
-      home.sound = sound; acts.home = home; acts.topAt = (at) => home.topAt(at); world.interactables.push(acts.place);
+      home.sound = sound; home.radio.onSwitch = (on) => programme.switch(on); acts.home = home; acts.topAt = (at) => home.topAt(at); world.interactables.push(acts.place);
       home.onPush = (x, z) => player.nudge(x, z);
       home.onRead = () => hud.setHint(doing());
       home.onBoard = (seat) => { player.sit(seat); hud.setHint(doing()); };

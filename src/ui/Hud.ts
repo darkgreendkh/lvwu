@@ -3,6 +3,10 @@ import { NAMES, PEOPLE, type Who } from '../person/people';
 import { RANGES, type Quality, type Settings, type Slider } from '../settings';
 import { VIEWS } from '../views';
 
+/** What the pause page says of the folder of music. */
+export interface Shelf { state: 'none' | 'open' | 'ask' | 'lost'; name: string; found: { songs: number; odd: number } | null }
+export type ShelfWish = 'choose' | 'allow' | 'forget';
+
 const CSS = `
 #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; font: 15px/1.6 "Microsoft YaHei UI", system-ui, sans-serif; }
 #hud .dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; opacity: .75; box-shadow: 0 0 3px #0008; }
@@ -16,6 +20,8 @@ const CSS = `
 #hud .set > div { display: flex; align-items: center; gap: 10px; }
 #hud .set button { padding: 3px 14px; border: 1px solid #fff6; border-radius: 6px; background: none; color: #fff; font: inherit; cursor: pointer; }
 #hud .set button:disabled { opacity: .38; cursor: default; }
+#hud .set.shelf { padding-top: 0; }
+#hud .set.shelf[hidden] { display: none; }
 #hud .set.scene { padding-bottom: 0; pointer-events: auto; }
 #hud .set button[aria-pressed=true] { background: #f3e6cf; border-color: #f3e6cf; color: #2b2a27; }
 #hud .set :focus-visible { outline: 2px solid #ffc070; outline-offset: 2px; }
@@ -74,12 +80,27 @@ export class Hud {
     this.veil.innerHTML = `<h1>綠屋</h1><p class="enter">点击画面进入</p><div class="bar"><i></i></div>
       <p>WASD 或方向键走动　鼠标转视角　Shift 小跑　E 或左键 开关门、坐下、开灯　P 拍照　Esc 暂停</p><p>C 蹲下　空格 跳　Z 就地坐下　V 从身后看自己　H 挥手</p><p>数字键直接到达：${places}</p>
       <div class="set scene"><div role="group" aria-label="季节">季节 ${Object.entries(SEASONS).map(([id, name]) => `<button data-season="${id}">${name}</button>`).join('')}</div><div role="group" aria-label="天气">天气 <button data-weather="clear"></button><button data-weather="wet"></button></div><div role="group" aria-label="时间">时间 ${Object.entries(TIMES).map(([id, name]) => `<button data-time="${id}">${name}</button>`).join('')}</div></div>
-      <div class="set play"><div role="group" aria-label="人物">人物 ${PEOPLE.map((w) => `<button data-person="${w}">${NAMES[w]}</button>`).join('')}</div><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>`;
+      <div class="set play"><div role="group" aria-label="人物">人物 ${PEOPLE.map((w) => `<button data-person="${w}">${NAMES[w]}</button>`).join('')}</div><div role="group" aria-label="画质">画质 <button data-q="high">高</button><button data-q="medium">中</button></div>${([['volume', '音量'], ['look', '鼠标快慢'], ['fov', '视野']] as const).map(([id, name]) => `<div><label for="${id}">${name}</label><input id="${id}" type="range" min="${RANGES[id][0]}" max="${RANGES[id][1]}" step="${RANGES[id][2]}"></div>`).join('')}<div><button data-full>全屏</button></div></div>
+      <div class="set shelf" hidden><div role="group" aria-label="收音机">收音机 <span aria-live="polite"></span></div></div>`;
     this.wireScene(onChange);
+    this.veil.querySelector('.shelf')!.addEventListener('click', (e) => e.stopPropagation());
     this.wireSettings(settings, onChange);
     this.veil.addEventListener('click', onEnter);
     root.append(this.dot, this.prompt, this.camera, this.blink, this.hint, this.stats, this.veil, this.busy);
     document.body.append(root);
+  }
+
+  /** Told what is wanted of the folder of music. */
+  onShelf?: (wish: ShelfWish) => void;
+  /** The radio's row on the pause page. */
+  showShelf({ state, name, found }: Shelf): void {
+    const row = this.veil.querySelector<HTMLElement>('.shelf')!; const group = row.firstElementChild!; const quoted = `“${name.length > 24 ? `${name.slice(0, 23)}…` : name}”`;
+    row.hidden = false;
+    group.querySelector('span')!.textContent = state === 'none' ? '' : state === 'lost' ? `${quoted}找不到了` : state === 'ask' ? '' : !found ? `正在看${quoted}…`
+      : `${quoted} ${found.songs ? `${found.songs} 首` : '里没有能放的音频'}${found.odd ? `，另有 ${found.odd} 个放不了` : ''}`;
+    const wishes: [ShelfWish, string][] = state === 'none' ? [['choose', '选择音乐文件夹']] : [state === 'ask' ? ['allow', `继续用${quoted}`] : ['choose', state === 'lost' ? '重新选择' : '换一个'], ['forget', '不用了']];
+    group.querySelectorAll('button').forEach((b) => b.remove());
+    for (const [wish, text] of wishes) { const b = document.createElement('button'); b.textContent = text; b.addEventListener('click', () => this.onShelf?.(wish)); group.append(b); }
   }
 
   /** Marks the season, weather and time asked for, and greys out what has not been made yet. */

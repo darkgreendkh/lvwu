@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { ECHOES, clap } from './echo';
+import { Deck } from './Deck';
 import { glide, rampTo } from './ramp';
 import { roomAt } from '../world/rooms';
+import type { Song } from './songs';
 import { HEARTH, type Levels, type Surface } from './soundscape';
 
 const POOLS = {
@@ -50,9 +52,11 @@ const CUE_GAIN: Record<Cue, number> = {
 const HELD = {
   kettle: { files: ['made/kettle'], gain: 0.3 }, whistle: { files: ['made/whistle'], gain: 0.12 }, purr: { files: ['made/purr'], gain: 0.4 },
   fridge: { files: ['made/fridge-hum'], gain: 0.07 },
-  radio: { files: ['made/radio-lakeside', 'made/radio-after-rain', 'made/radio-by-the-fire'], gain: 0.55 },
+  /** What it plays comes from `deck`. */ radio: { files: [], gain: 0.55 },
 } as const;
 export type Held = keyof typeof HELD;
+/** The radio's own pieces. */
+export const PIECES: readonly Song[] = ([['lakeside', '湖边'], ['after-rain', '雨后'], ['by-the-fire', '炉火边']] as const).map(([id, title]) => ({ path: `made/radio-${id}`, title, open: async () => url(`made/radio-${id}`) }));
 const LOOP_RMS = 0.1;
 const CUE_PEAK = 0.8;
 const MASTER = 0.9;
@@ -69,6 +73,8 @@ const url = (name: string): string => `${import.meta.env.BASE_URL}audio/${name}.
  * that will not load. Outdoor sounds share one filter that closes as the player goes indoors.
  */
 export class Sound {
+  /** Plays what the radio plays. */
+  readonly deck = new Deck();
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private outside!: BiquadFilterNode;
@@ -156,8 +162,8 @@ export class Sound {
     this.hidden = hidden;
     if (!this.ctx) return;
     clearTimeout(this.suspend);
-    if (hidden) this.suspend = setTimeout(() => void this.ctx?.suspend().catch(() => {}), 1200);
-    else void this.ctx.resume().catch(() => {});
+    if (hidden) this.suspend = setTimeout(() => { this.deck.rest(true); void this.ctx?.suspend().catch(() => {}); }, 1200);
+    else { void this.ctx.resume().catch(() => {}); this.deck.rest(false); }
     this.level(1);
   }
 
@@ -257,12 +263,12 @@ export class Sound {
       const panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.4, rolloffFactor: 1 });
       let from: AudioNode = gain;
       // The radio's own small loudspeaker.
-      if (what === 'radio') for (const f of [{ type: 'highpass', frequency: 170 }, { type: 'lowpass', frequency: 5200 }, { type: 'peaking', frequency: 1100, gain: 3, Q: 0.8 }] as const) from = from.connect(new BiquadFilterNode(ctx, f));
+      if (what === 'radio') { this.deck.join(ctx, gain); for (const f of [{ type: 'highpass', frequency: 170 }, { type: 'lowpass', frequency: 5200 }, { type: 'peaking', frequency: 1100, gain: 3, Q: 0.8 }] as const) from = from.connect(new BiquadFilterNode(ctx, f)); }
       from.connect(tone).connect(panner); panner.connect(this.master); panner.connect(this.walls);
       this.held.set(what, h = { at: new THREE.Vector3(), level: 0, gain, tone, panner, take, src: null });
     }
     if (at) { h.at.copy(at); h.panner.positionX.value = at.x; h.panner.positionY.value = at.y; h.panner.positionZ.value = at.z; }
-    if (level > 0 && h.level <= 0) { h.take = take % files.length; void this.follow(what); }
+    if (level > 0 && h.level <= 0) { h.take = take; if (files.length) void this.follow(what); }
     h.level = level;
     if (level <= 0) { const { src } = h; h.src = null; if (src) { src.onended = null; try { src.stop(ctx.currentTime + 1.2); } catch { /* never started */ } } }
     glide(h.gain.gain, usual * level, ctx.currentTime, level > 0 ? 0.25 : 0.2);

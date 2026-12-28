@@ -24,7 +24,7 @@ describe('the bench on ropes', () => {
 
   it.each([1 / 60, 0.1])('lets one get up in mid-swing, or before one has quite sat down, onto the boards (%f)', async (dt) => {
     for (const after of [0.4, 1.2, 3.2]) {
-      const w = await makeWorld(true); const s = new Swing(); const { player } = w; s.onSit = (seat) => player.sit(seat); player.onDown = () => s.push();
+      const w = await makeWorld(true); const s = new Swing(); const { player } = w; s.onSit = (seat) => player.sit(seat); player.onSitChange = ({ sitting }) => { if (sitting) s.push(); };
       w.start(-3.2, 0.3, -7.2); s.interact(); let t = 0; for (; t < after; t += dt) { w.tick(0, false, dt); s.update(dt); }
       for (; t < after + 6; t += dt) { w.tick(1, false, dt); s.update(dt); if (!player.sitting) break; }
       expect(player.sitting, `after ${after}`).toBe(false); expect(player.position.y).toBeCloseTo(0.3, 1);

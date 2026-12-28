@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OUTER } from '../layout/house';
+import uphill from '../../layout/hill-lamps.json';
 
 /** Colour of every lamp, and of the hearth. */
 export const LAMP_COLOR = [1, 0.77, 0.54] as const;
@@ -21,8 +22,16 @@ export const SPOT_COUNT = SPOTS.length;
 /** xyz: where, w: how strongly it burns right now; 0 by day, when none of it shows. */
 export const NEAR_LAMPS = { value: SPOTS.map(({ at }) => new THREE.Vector4(...at, 0)) };
 
-/** `level`: 0..1 for every lamp. */
-export function setNearLamps(level: (id: string) => number): void {
+/** The lamps on the hill, too many for all to count: whoever is up there has the nearest. */
+const UPHILL = (['tea', 'temple'] as const).flatMap((id) => (uphill[id] as number[][]).map(([x, y, z, watts]) => ({ x, y, z, id, share: 0.055 * watts })));
+/** `level`: 0..1 for every lamp. `eye`: given while somebody is on the hill. */
+export function setNearLamps(level: (id: string) => number, eye: THREE.Vector3 | null = null): void {
+  if (eye) {
+    const near = UPHILL.map((l) => ({ l, d: (l.x - eye.x) ** 2 + (l.y - eye.y) ** 2 + (l.z - eye.z) ** 2 })).sort((a, b) => a.d - b.d).slice(0, SPOT_COUNT); const last = near[SPOT_COUNT - 1].d;
+    // The farthest of them fade out before others take their places.
+    SPOTS.forEach((_, i) => { const { l, d } = near[i]; NEAR_LAMPS.value[i].set(l.x, l.y, l.z, l.share * level(l.id) * Math.min(1, (last - d) / (0.25 * last))); }); return;
+  }
+  SPOTS.forEach(({ at }, i) => { NEAR_LAMPS.value[i].set(...at, 0); });
   SPOTS.forEach(({ from }, i) => { NEAR_LAMPS.value[i].w = 2 * Object.entries(from).reduce((sum, [id, share]) => sum + share * level(id), 0); });
 }
 
@@ -39,15 +48,4 @@ vec3 lampsNear(vec3 p, vec3 n) {
   float sum = 0.0;
   for (int i = 0; i < ${SPOT_COUNT}; i++) { vec3 d = nearLamps[i].xyz - p; float r2 = dot(d, d); sum += nearLamps[i].w / (1.0 + r2) * (0.22 + 0.95 * max(0.0, dot(n, d) / sqrt(r2 + 1e-6))); }
   return vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * sum;
-}`;
-
-/** So many lamps of the house light somebody at a time; closer than this to a bulb it gets no brighter, metres squared. */
-export const ROUND = 6; export const NEAR = 0.15;
-/** `lampsRoundAt(p, n)`: irradiance on a surface facing n, eased off close by as on the walls. */
-export const LAMPS_ROUND_GLSL = /* glsl */`
-uniform vec4 lampsRound[${ROUND}];
-float lampsRoundAt(vec3 p, vec3 n) {
-  float sum = 0.0;
-  for (int i = 0; i < ${ROUND}; i++) { vec3 d = lampsRound[i].xyz - p; float r2 = dot(d, d); sum += lampsRound[i].w / (${NEAR} + r2) * max(0.0, (dot(n, d) / sqrt(r2 + 1e-6) + 0.2) / 1.2); }
-  return sum / (1.0 + 1.6 * sum);
 }`;

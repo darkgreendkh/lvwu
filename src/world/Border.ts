@@ -58,6 +58,11 @@ class Leaves {
     const ring = ([[a, r0], [b, r1]] as const).map(([p, r]) => [0, 1, 2].map((k) => { const n = x.clone().multiplyScalar(Math.cos(k * 2.0944)).addScaledVector(y, Math.sin(k * 2.0944)); return this.put(p.clone().addScaledVector(n, r), n, c, 1); }));
     for (let k = 0; k < 3; k++) { const j = (k + 1) % 3; this.index.push(ring[0][k], ring[0][j], ring[1][j], ring[0][k], ring[1][j], ring[1][k]); }
   }
+  /** A round leaf lying on the water, cut in as far as its middle. */
+  pad(p: THREE.Vector3, r: number, turn: number, c: Colour): void {
+    const mid = this.put(p, UP, c, 1.25); const rim = Array.from({ length: 13 }, (_, i) => { const a = turn + 0.17 + (2 * Math.PI - 0.34) * i / 12; const up = 0.03 * r * Math.sin(3 * a + turn * 5); return this.put(V(p.x + r * Math.cos(a), p.y + 0.004 + up, p.z + r * Math.sin(a)), V(0.12 * Math.cos(a), 1, 0.12 * Math.sin(a)).normalize(), c, 0.82 + 0.1 * (i % 2)); });
+    for (let i = 0; i < 12; i++) this.index.push(mid, rim[i + 1], rim[i]);
+  }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(); for (const [name, list] of [['position', this.at], ['normal', this.normal], ['color', this.rgb]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
     g.setIndex(this.index); return g;
@@ -106,10 +111,34 @@ function hosta(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, look: Lo
   }
 }
 
+const PADS: Partial<Record<Plants, Colour[]>> = { spring: [[0.085, 0.120, 0.035], [0.110, 0.085, 0.035]], summer: [[0.050, 0.115, 0.032], [0.066, 0.138, 0.036], [0.042, 0.098, 0.034]], autumn: [[0.15, 0.135, 0.034], [0.20, 0.13, 0.03], [0.075, 0.105, 0.032]] };
+/** Lilies; every fourth one blooms in summer. */
+function lily(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, plants: Plants, fine: boolean): void {
+  const tones = PADS[plants]; if (!tones || plants !== 'summer' && i % 2) return;
+  const r = random(1200 + i); const c = tones[Math.floor(r() * tones.length)]; g.pad(V(x, y + 0.006 + 0.006 * r(), z), 0.155 * size, turn, c);
+  if (plants !== 'summer' || i % 4) return;
+  const at = V(x + 0.05, y + 0.03, z + 0.03); const pale: Colour = i % 8 ? [0.72, 0.42, 0.50] : [0.78, 0.76, 0.70];
+  for (const [n, long, up] of fine ? [[8, 0.095, 0.35], [7, 0.082, 0.8], [5, 0.062, 1.7]] : [[7, 0.09, 0.7]]) for (let k = 0; k < n; k++) { const a = turn + (k + up) / n * 2 * Math.PI; const out = V(Math.cos(a), up, Math.sin(a)).normalize(); g.leaf(at.clone().addScaledVector(out, 0.012), out, UP, long, long * 0.42, fine ? [0.8, 1, 0.75] : [1], pale, { fold: 0.3, droop: -0.25, rib: 0.95 }); }
+  g.floret(at.clone().add(V(0, 0.035, 0)), UP, 0.016, 0, [0.75, 0.50, 0.08], false);
+}
+
+/** Pak choi in rows, small in spring, full in autumn; the bed lies bare in winter. */
+function cabbage(g: Leaves, { x, y, z, size, turn }: BedPlant, i: number, plants: Plants, fine: boolean): void {
+  if (plants === 'winter') return; const s = size * ({ spring: 0.55, summer: 0.85, autumn: 1.05 } as const)[plants]; const r = random(1500 + i); const n = fine ? 13 : 8;
+  for (let k = 0; k < n; k++) { const t = k / (n - 1); const a = turn + k * 2.39996; const out = V(Math.cos(a), 0.55 + 1.6 * t, Math.sin(a)).normalize(); const long = (0.20 - 0.05 * t) * s * (0.85 + 0.3 * r()); const c: Colour = [0.075 + 0.05 * t, 0.165 + 0.05 * t, 0.040]; const foot = V(x + out.x * 0.02, y, z + out.z * 0.02); g.leaf(foot.clone().addScaledVector(out, long * 0.25), out, V(out.x * 0.4, 1, out.z * 0.4).normalize(), long, long * 0.62, fine ? [0.45, 0.95, 0.9, 0.55] : [1, 0.6], c, { fold: 0.22, droop: 0.35, rib: 1.7 }); g.stick(foot, foot.clone().addScaledVector(out, long * 0.32), 0.012 * s, 0.009 * s, [0.42, 0.50, 0.34]); }
+}
+
+/** Something evergreen, clipped round, in a tub. */
+function bush(g: Leaves, { x, y, z, size }: BedPlant, i: number, plants: Plants, fine: boolean): void {
+  const r = random(1700 + i); const n = Math.round((fine ? 900 : 420) * size); const c0 = plants === 'winter' ? [0.045, 0.072, 0.028] : [0.050, 0.098, 0.028];
+  g.stick(V(x, y - 0.05, z), V(x, y + 0.55 * size, z), 0.03, 0.02, WOOD);
+  for (let k = 0; k < n; k++) { const up = 1 - 1.75 * r(); const a = r() * 6.2832; const s = Math.sqrt(Math.max(0, 1 - up * up)); const o = V(s * Math.cos(a), up, s * Math.sin(a)); const d = 0.55 * size * (0.80 + 0.22 * r()); const k1 = (0.65 + 0.35 * (up + 1) / 2) * (0.8 + 0.4 * r()); const out = o.clone().add(V(r() - 0.5, r() - 0.3, r() - 0.5)).normalize(); const long = (fine ? 0.055 : 0.08) * size ** 0.4; g.leaf(V(x + o.x * d, y + 0.62 * size + o.y * d, z + o.z * d), out, o, long, long * 0.5, [1], [c0[0] * k1, c0[1] * k1, c0[2] * k1]); }
+}
+
 /** All of them in one piece: a single thing to draw. `fine`: for near by. */
-export function plantBeds(plants: Plants, fine: boolean): THREE.BufferGeometry {
+export function plantBeds(plants: Plants, fine: boolean, all: readonly BedPlant[] = border()): THREE.BufferGeometry {
   const g = new Leaves(); const look = LOOK[plants];
-  border().forEach((p, i) => (p.kind === 'hosta' ? hosta : hydrangea)(g, p, i, look, fine));
+  all.forEach((p, i) => { if (p.kind === 'lily') lily(g, p, i, plants, fine); else if (p.kind === 'cabbage') cabbage(g, p, i, plants, fine); else if (p.kind === 'bush') bush(g, p, i, plants, fine); else (p.kind === 'hosta' ? hosta : hydrangea)(g, p, i, look, fine); });
   return g.geometry();
 }
 
@@ -136,26 +165,26 @@ function leafMaterial(u: OutdoorUniforms): THREE.MeshStandardMaterial {
   return m;
 }
 
-/** Hydrangeas and hostas on the way to the front door. */
+/** Hydrangeas and hostas on the way to the front door, or what else is planted by hand. */
 export class Border {
   readonly group = new THREE.Group();
   private readonly mesh: THREE.Mesh;
   private both: [near: THREE.BufferGeometry, far: THREE.BufferGeometry] | null = null;
 
-  constructor(u: OutdoorUniforms) {
+  constructor(u: OutdoorUniforms, private readonly all: readonly BedPlant[] = border(), private readonly upTo = 44) {
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), leafMaterial(u)); this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.group.name = 'border'; this.group.add(this.mesh); this.wear('summer');
   }
 
   wear(plants: Plants): void {
     this.both?.forEach((g) => { g.dispose(); });
-    this.both = [plantBeds(plants, true), plantBeds(plants, false)]; this.mesh.geometry = this.both[0];
+    this.both = [plantBeds(plants, true, this.all), plantBeds(plants, false, this.all)]; this.mesh.geometry = this.both[0];
   }
 
   /** Coarser from afar; gone where the house hides them, or where they are too small to see. */
   thin(eye: THREE.Vector3, quality: Quality, looking: boolean, shut = false): void {
-    const all = border(); const far = Math.min(...all.map((p) => Math.hypot(p.x - eye.x, p.z - eye.z)));
+    const { all, upTo } = this; const far = Math.min(...all.map((p) => Math.hypot(p.x - eye.x, p.z - eye.z)));
     this.mesh.geometry = this.both![far < (quality === 'high' ? 8 : 4) ? 0 : 1];
-    this.group.visible = far < 44 && !(looking && all.every((p) => behindHouse(eye, p.x, p.z, REACH[p.kind].side * p.size, shut)));
+    this.group.visible = far < upTo && !(looking && all.every((p) => behindHouse(eye, p.x, p.z, REACH[p.kind].side * p.size, shut)));
   }
 }

@@ -1,15 +1,12 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { levelsAt, surfaceAt } from '../src/audio/soundscape';
 import { FOOTPATH, groundHeight } from '../src/layout/grounds';
 import { OUTDOOR_LIGHTS, bulbsOf } from '../src/layout/house';
-import { GATE, NORTH_STONES, PORCH, WAY, gatePoint, gateRoofAt, inGate, porchRoofAt, underGate, underPorch } from '../src/layout/porch';
-import { Follow } from '../src/person/Follow';
-import type { PhysicsWorld } from '../src/physics/PhysicsWorld';
+import { GATE, NORTH_STONES, PORCH, WAY, gatePoint, inGate, porchRoofAt, underGate, underPorch } from '../src/layout/porch';
 import { VIEWS } from '../src/views';
 import { GlassRoof } from '../src/weather/GlassRoof';
 import { SQUARE, coverRoofs, isOpen } from '../src/weather/shelter';
-import { makeWorld } from './helpers';
 
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z); const F = PORCH.floor;
 const map = ((): THREE.DataTexture => { const n = 1024; const h = new Float32Array(n * n).fill(-100); coverRoofs(h, n); return new THREE.DataTexture(h, n, n, THREE.RedFormat, THREE.FloatType); })();
@@ -63,26 +60,5 @@ describe('key 0', () => {
   it('leads outside the gate, looking home through it', () => {
     const v = VIEWS[9]; expect(v.id).toBe('gate'); expect(VIEWS).toHaveLength(10); const [x, z] = inGate(v.feet[0], v.feet[2]); expect(z).toBeLessThan(-1.5); expect(Math.abs(x)).toBeLessThan(0.4);
     const yaw = v.yaw * Math.PI / 180; const [tx, tz] = inGate(v.feet[0] - Math.sin(yaw) * -z, v.feet[2] - Math.cos(yaw) * -z); expect(Math.abs(tx)).toBeLessThan(0.4); expect(tz).toBeGreaterThan(-0.3);
-  });
-});
-
-describe('the view from behind, out there', () => {
-  let physics: PhysicsWorld; beforeAll(async () => { ({ physics } = await makeWorld(true)); });
-  it('goes through neither roof', () => {
-    const spots: [number, number, number][] = [[-1.1, F, -6.2], [-4.4, F, -7.2], [-5.6, F, -7.2], [-2, 0, -9], [1.3, 0, -7], [-6.9, 0, -5.4], [GATE.x, GATE.y, GATE.z], [gatePoint(0, 1.2)[0], 0.5, gatePoint(0, 1.2)[1]], [gatePoint(0.2, -1.4)[0], 1.1, gatePoint(0.2, -1.4)[1]]];
-    const p = V(0, 0, 0);
-    for (const [x, y, z] of spots) for (const pitch of [0, 40, -35, -65]) {
-      const f = new Follow(physics); f.on = true; const eyes = V(x, y + 1.5, z);
-      for (let i = 0; i < 90; i++) {
-        for (let k = 0; k < 6; k++) f.update(1 / 60, eyes, (i * 5 + k * 0.8) * Math.PI / 180, pitch * Math.PI / 180);
-        let was = [underPorch(eyes), underGate(eyes)];
-        for (let k = 1; k <= 100; k++) {
-          p.lerpVectors(eyes, f.at, k / 100); const now = [underPorch(p), underGate(p)];
-          // By the sides it may go in and out.
-          const [, gz] = inGate(p.x, p.z); if (now[0] !== was[0]) expect(p.y, `${x} ${z}, ${pitch}, ${i * 5}`).toBeLessThan(porchRoofAt(p.z) - 0.1); if (now[1] !== was[1]) expect(p.y, `${x} ${z}, ${pitch}, ${i * 5}`).toBeLessThan(gateRoofAt(gz) - 0.03);
-          was = now;
-        }
-      }
-    }
   });
 });

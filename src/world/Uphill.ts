@@ -1,0 +1,31 @@
+import * as THREE from 'three';
+import { inGrove, onTemple } from '../layout/hill';
+import { groundCover } from '../outdoors/terrain';
+
+/** From how far off each piece of the hill is drawn, metres; the rest (roofs, walls) always. `above`: also from anywhere higher than this. */
+const FAR: Record<string, [upTo: number, above?: number]> = {
+  'hill-ways': [55], 'hill-stair': [60], 'hill-tea': [48], 'hill-spring': [46], 'hill-lanterns': [60], 'tea-things': [16],
+  'temple-court': [42, 16], 'temple-gate': [75], 'temple-hall': [70], 'temple-bell': [60], 'temple-house': [60], 'temple-things': [40], 'temple-striker': [40],
+};
+
+/** All that is built on the hill behind the gate, and what of it is worth drawing. */
+export class Uphill {
+  private readonly parts: { node: THREE.Object3D; box: THREE.Box3; upTo: number; above: number }[] = [];
+
+  add(roots: THREE.Object3D[]): void {
+    for (const root of roots) for (const node of root.children) { const [upTo, above] = FAR[node.name] ?? [0]; if (upTo) this.parts.push({ node, box: new THREE.Box3().setFromObject(node), upTo, above: above ?? 1e9 }); }
+  }
+
+  show(eye: THREE.Vector3, looking: boolean): void {
+    for (const { node, box, upTo, above } of this.parts) node.visible = !looking || box.distanceToPoint(eye) < upTo || eye.y > above && eye.z < -40;
+  }
+
+  /** What the lake need not mirror. */
+  get nodes(): THREE.Object3D[] { return this.parts.map((p) => p.node); }
+}
+
+/** 0..1: how much darker than the open lawn it is round somebody up there: under bamboo and trees, not in the temple's court. */
+export const shadeUphill = (p: THREE.Vector3): number => (onTemple(p.x, p.z) ? 0 : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
+
+/** Whether the ground hides the lake from there. */
+export const lakeBehindBank = (eye: THREE.Vector3): boolean => eye.z < -14 && eye.y < 11;

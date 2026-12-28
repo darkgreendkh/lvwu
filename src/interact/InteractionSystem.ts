@@ -27,12 +27,6 @@ export class InteractionSystem {
     private readonly onInteract?: (item: Interactable, prompt: string | null) => void,
   ) {}
 
-  /** Has it used by somebody with hands: `then` is what happens when they get there. Without it, it happens at once. */
-  use?: (item: Interactable, spot: THREE.Vector3, then: () => void) => void;
-
-  /** Where on the thing one looks at the look falls. */
-  readonly spot = new THREE.Vector3();
-
   /** Picks, highlights, prompts; calls interact() when `pressed`. Returns the picked item. */
   update(
     camera: THREE.Camera,
@@ -40,8 +34,6 @@ export class InteractionSystem {
     items: readonly Interactable[],
     pressed: boolean,
     enabled: boolean,
-    /** The eyes of whoever reaches, where the camera is not theirs. */
-    from?: THREE.Vector3,
   ): Interactable | null {
     if (!enabled) {
       this.clear();
@@ -51,7 +43,6 @@ export class InteractionSystem {
     camera.updateMatrixWorld();
     this.raycaster.setFromCamera(CENTER, camera);
 
-    const behind = from ? from.distanceTo(this.raycaster.ray.origin) : 0;
     let bestItem: Interactable | null = null;
     let bestDist = Infinity;
     let bestPrompt: string | null = null;
@@ -62,13 +53,12 @@ export class InteractionSystem {
       if (text === null) continue;
       const reach = item.reach ?? INTERACT.reach;
       this.raycaster.near = 0;
-      this.raycaster.far = reach + behind;
+      this.raycaster.far = reach;
       this.hits.length = 0;
       this.raycaster.intersectObject(item.object, true, this.hits);
       for (let h = 0; h < this.hits.length; h++) {
         const hit = this.hits[h];
-        if ((from ? hit.point.distanceTo(from) : hit.distance) <= reach && hit.distance < bestDist) {
-          this.spot.copy(hit.point);
+        if (hit.distance <= reach && hit.distance < bestDist) {
           bestDist = hit.distance;
           bestItem = item;
           bestPrompt = text;
@@ -95,8 +85,8 @@ export class InteractionSystem {
     this.emitPrompt(bestPrompt);
 
     if (bestItem && pressed) {
-      const item = bestItem; const said = bestPrompt; const then = (): void => { item.interact(); this.onInteract?.(item, said); };
-      if (this.use) this.use(item, this.spot, then); else then();
+      bestItem.interact();
+      this.onInteract?.(bestItem, bestPrompt);
     }
     return bestItem;
   }

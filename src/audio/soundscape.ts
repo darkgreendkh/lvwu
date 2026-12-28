@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import { inGlasshouse, stoneDistance, underGlass } from '../layout/glasshouse';
 import { GROUNDS, beach, groundHeight, pathMask, shoreDistance, smoothstep } from '../layout/grounds';
+import { hillFloor } from '../layout/hill';
 import { OUTER } from '../layout/house';
 import { onFlags, underGate, underPorch } from '../layout/porch';
 import { groundCover } from '../outdoors/terrain';
@@ -17,6 +18,7 @@ export function surfaceAt(p: Vector3, rugs: readonly Rug[] = [], snowed = false)
   if (inGlasshouse(p) || (y < 0.32 && stoneDistance(x, z) < 0.05) || onFlags(p)) return { surface: 'stone', soft };
   // Decks, the porch and the jetty stand clear of the ground.
   if (GROUNDS.platforms.some((b) => x > b.min[0] - 0.1 && x < b.max[0] + 0.1 && z > b.min[2] - 0.1 && z < b.max[2] + 0.1 && y > b.max[1] - 0.12) && y > groundHeight(x, z) + 0.02) return { surface: 'wood', soft };
+  const hill = hillFloor(x, y, z); if (hill) return { surface: hill, soft };
   if (pathMask(x, z) > 0.45 || (shoreDistance(x, z) < 1 && beach(x, z) > 0.4)) return { surface: 'gravel', soft };
   return { surface: groundCover(x, z)[0] > 0.45 ? 'earth' : 'grass', soft };
 }

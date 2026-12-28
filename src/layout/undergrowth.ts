@@ -2,7 +2,7 @@ import { glasshouseDistance, stoneDistance } from './glasshouse';
 import { GROUNDS, JETTY, WATER_Y, beach, groundHeight, headland, houseDistance, pathMask, shoreDistance, shorePoint } from './grounds';
 import data from '../../layout/house.json';
 import { builtDistance } from './porch';
-import { HILL, HILL_FROM, TRAILS, hillBuilt, inGrove, onTemple, onWay, trailAway, underfoot } from './hill';
+import { HILL, HILL_FROM, POND, SPRING, TRAILS, hillBuilt, inGrove, onTemple, onWay, trailAway, underfoot } from './hill';
 import { chance, treeSpots } from './trees';
 
 export type PlantKind = 'shrub-a' | 'shrub-b' | 'fern' | 'reed' | 'rock-0' | 'rock-1' | 'rock-2' | 'log' | 'flower-0' | 'flower-1' | 'flower-2';
@@ -58,6 +58,8 @@ function layOut(): PlantSpot[] {
     }
   }
   onHill(put);
+  // Stones round the pond and the spring, half in the water.
+  for (const [i, x, z, s] of rimStones()) out.push({ kind: `rock-${i % 3}` as PlantKind, x, z, scale: s, yaw: chance(x, z, 9) * Math.PI * 2, byHand: true });
   for (let i = 0; i < 520; i++) {
     const along = chance(i, 1, 5); const a = along * Math.PI * 2;
     const [sx, sz] = shorePoint(along, 0);
@@ -93,6 +95,15 @@ function layOut(): PlantSpot[] {
     if (patch < 0.02 || shoreDistance(x, z) < 1 || Math.hypot(x - PX, z - PZ) > 41 || treeGap(x, z) < 1.2) continue;
     put(`flower-${kind}` as PlantKind, x, z, 0.75 + 0.55 * chance(i, 3, 7), 0.35, true);
   }
+  return out;
+}
+
+/** Open toward the veranda at the pond, and at the spring where one gets in from the platform; there bigger ones stand at the back. */
+function rimStones(): [i: number, x: number, z: number, scale: number][] {
+  const out: [number, number, number, number][] = [];
+  for (let i = 0; i < 36; i++) { const a = (i + 0.7 * chance(i, 1, 31)) / 36 * Math.PI * 2; if (Math.sin(a) < -0.86) continue; const p = 1.05 + 0.10 * chance(i, 2, 31); out.push([i, POND.at[0] + POND.r[0] * p * Math.cos(a), POND.at[1] + POND.r[1] * p * Math.sin(a), 0.42 + 0.75 * chance(i, 3, 31) ** 2]); }
+  for (let i = 0; i < 34; i++) { const a = (i + 0.6 * chance(i, 4, 31)) / 34 * Math.PI * 2; if (Math.cos(a) > 0.92) continue; const p = 1.04 + 0.08 * chance(i, 5, 31); out.push([i + 1, SPRING.at[0] + SPRING.r[0] * p * Math.cos(a), SPRING.at[1] + SPRING.r[1] * p * Math.sin(a), Math.sin(a) < -0.45 ? 0.45 + 0.14 * chance(i, 6, 31) : 0.55 + 0.75 * chance(i, 6, 31) ** 1.5]); }
+  for (let i = 0; i < 14; i++) { const a = Math.PI * (0.46 + 0.62 * (i + chance(i, 7, 31)) / 14); const p = 1.28 + 0.3 * chance(i, 8, 31); out.push([i, SPRING.at[0] + SPRING.r[0] * p * Math.cos(a), SPRING.at[1] + SPRING.r[1] * p * Math.sin(a), 0.9 + 1.0 * chance(i, 9, 31)]); }
   return out;
 }
 

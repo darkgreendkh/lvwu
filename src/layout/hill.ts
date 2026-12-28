@@ -220,5 +220,10 @@ export function hillSeats(): SeatPlace[] {
     // At the table, looking out over the veranda at the pond; and on the edge of the veranda.
     { id: 'tea-cushion', position: [cx, f0 + 0.12, cz], yaw: Math.PI + TEA.turn, stand: [sx, f0, sz], eyeOffset: 0.78 },
     { id: 'tea-veranda', position: [vx, f0 - 0.05, vz], yaw: Math.PI + TEA.turn, stand: [ux, f0, uz], eyeOffset: 0.78 },
+    // In the hot water up to the shoulders, by the platform, looking into the woods.
+    { id: 'spring-soak', position: [SPRING.at[0] + 3.0, SPRING.y - 0.62, SPRING.at[1] + 0.2], yaw: Math.PI / 2 - 0.1, stand: [PLATFORM.at[0] - 0.1, PLATFORM.top, PLATFORM.at[1]], eyeOffset: 1.0 },
+    // Under the ginkgo, over the rail at the lake; and on the cushion before the Buddha.
+    { id: 'temple-bench', position: [TEMPLE.west + 3, TEMPLE.y + 0.5, TEMPLE.front - 1.3], yaw: Math.PI - 0.12, stand: [TEMPLE.west + 3, TEMPLE.y + 0.02, TEMPLE.front - 2.0] },
+    { id: 'hall-cushion', position: [HALL.x, HALL.y + 0.12, HALL.z + 0.75], yaw: 0, stand: [HALL.x, HALL.y, HALL.z + 1.35], eyeOffset: 0.76 },
   ];
 }

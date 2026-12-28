@@ -3,9 +3,10 @@ import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Surfaces } from '../render/surfaces';
 import { GROUND_COVER, type SceneSpec } from '../scenes';
 import { Bamboo } from './Bamboo';
+import { Pools } from './Pools';
 import { Forest } from './forest';
 import { Grass } from './grass';
-import { buildWater, type Struck } from './lake';
+import { buildWater } from './lake';
 import { noiseTexture, viewWedge, type OutdoorUniforms } from './shared';
 import { Litter } from './litter';
 import { COVER, buildRidges, buildTerrain } from './terrain';
@@ -35,6 +36,7 @@ export class Outdoors {
   readonly group = new THREE.Group();
   readonly forest: Forest;
   readonly bamboo: Bamboo;
+  readonly pools: Pools;
   readonly grass: Grass;
   readonly undergrowth: Undergrowth;
   readonly litter: Litter;
@@ -55,12 +57,13 @@ export class Outdoors {
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);
     this.litter = new Litter(a.tex, surfaces, this.uniforms, toSun, sun);
     this.weed = buildWaterweed(this.uniforms);
-    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, ...hideInWater()]);
+    this.water = buildWater(this.uniforms, noise, toSun, sun, () => [this.grass.group, this.weed, this.pools.group, ...hideInWater()]);
+    this.pools = new Pools(this.uniforms, noise, toSun, sun);
     this.night = new NightSky(toSun, noise);
     // Where flowers and ferns grow, as far from the glasshouse as a firefly strays.
     const haunts = undergrowth().filter((p) => /flower|fern|reed/.test(p.kind) && Math.hypot(p.x - 1, p.z - 8) < 34 && glasshouseDistance(p.x, p.z) > 1.5 && porchDistance(p.x, p.z) > 1.5).filter((_, i) => i % 7 === 0);
     this.fireflies = buildFireflies(haunts.map((p) => ({ x: p.x, y: groundHeight(p.x, p.z), z: p.z })));
-    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.bamboo.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water);
+    this.group.add(this.night.group, this.fireflies, buildTerrain(surfaces, this.uniforms, noise), buildRidges(noise), this.forest.group, this.bamboo.group, this.undergrowth.group, this.grass.group, this.litter.group, this.weed, this.water, this.pools.group);
   }
 
   /** `gaps`: the windows grass can be seen through, or null outdoors. Without a camera everything round the player is kept, for pictures taken in all directions.
@@ -78,9 +81,6 @@ export class Outdoors {
     this.gaps = gaps;
     return sorted;
   }
-
-  /** Something strikes the lake there: rings spread. */
-  strike(x: number, z: number, force: number): void { (this.water.userData.struck as Struck).add(x, z, this.uniforms.time.value, force); }
 
   /** Whether the shadow picture is about to be drawn anew: the plants that are there only to throw shadows are left out of every other frame. */
   shade(on: boolean): void { this.forest.shading = this.bamboo.shading = this.undergrowth.shading = this.water.userData.busy = on; }

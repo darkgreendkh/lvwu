@@ -1,3 +1,4 @@
+import { catLocks, type Locks } from '../world/catLocks';
 import * as THREE from 'three';
 import { OUTER, SWITCHES, expandHouse } from '../layout/house';
 import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
@@ -49,6 +50,8 @@ export interface Assets {
   extras: Record<string, THREE.Object3D>;
   /** The painted coat of the cat, asleep and awake. */
   coats: { asleep: THREE.Texture; awake: THREE.Texture };
+  /** Its long hair. */
+  locks: Locks;
   /** Which build of the models this is; every scene's light must belong to the same one. */
   stamps: Record<string, number>;
 }
@@ -249,7 +252,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants, tex: scene.plants },
     models: { ...Object.fromEntries(soon.map((n, i) => [n, models[i]])), ...Object.fromEntries(LATER.map((n) => [n, new THREE.Group()])) } as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() }, locks: { asleep: new THREE.BufferGeometry(), awake: new THREE.BufferGeometry(), map: new THREE.Texture() },
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
   const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
@@ -305,13 +308,14 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const rest = async (): Promise<Rest> => {
     const seen = new Set(surfaces.all); const quiet = new THREE.LoadingManager();
     const coat = async (pose: string): Promise<THREE.Texture> => { const t = await new THREE.TextureLoader(quiet).loadAsync(`/assets/house/coat-${pose}.webp?${manifest.extras}`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; };
+    const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.bin?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.bin'); return r.arrayBuffer(); }), new THREE.TextureLoader(quiet).loadAsync(`/assets/house/cat-hair.webp?${manifest.extras}`)]); return catLocks(b, map); };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
-    const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake] = await Promise.all([
-      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'),
+    const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake, locks] = await Promise.all([
+      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(),
       loadGlowing('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
-    result.coats = { asleep, awake };
+    result.coats = { asleep, awake }; result.locks = locks;
     const materials: THREE.MeshStandardMaterial[] = [];
     // Each of these takes a while: not all in one frame.
     materials.push(...await unhurried(wear('room', room)), ...await unhurried(wear('suite', suite)), ...await unhurried(wear('tea', tea)), ...await unhurried(wear('temple', temple)));
@@ -322,7 +326,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const fridge = await unhurried(dressFridge(inside, surfaces, { map: asLight(cold), probe: { texture: blank, min: ROOMS.hall.min, max: ROOMS.hall.max } }, materials, result.reflecting.hall));
     await surfaces.arrived();
     complain();
-    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake, cold);
+    const textures = [...surfaces.all].filter((t) => !seen.has(t)); textures.push(asleep, awake, locks.map, cold);
     for (const t of [fire.room, lamps.room?.map, lamps.room?.spill, lamps.suite?.map, ...LATER.map((g) => scene.light[g])]) if (t) textures.push(t);
     return { models: { room, suite, tea, temple }, things, materials, textures, fridge };
   };

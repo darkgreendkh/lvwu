@@ -9,7 +9,7 @@ import { snowDepth } from '../src/outdoors/terrain';
 import { SQUARE, coverRoofs, isOpen } from '../src/weather/shelter';
 import { GlassRoof } from '../src/weather/GlassRoof';
 import { WEATHER } from '../src/weather/state';
-import { airAt, farFromHouse, insideness, mirrored } from '../src/world/rooms';
+import { farFromHouse, insideness, mirrored } from '../src/world/rooms';
 
 const house = expandHouse(); const step = (id: string) => STEPS.find((s) => s.id === id)!;
 /** Whether anything stands in the way at breast height. */
@@ -86,7 +86,6 @@ describe('the arbour', () => {
   it('is out of doors for the eyes, near the house for the shadows', () => {
     const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
     expect(insideness(at(-8, 0.3, 2.4))).toBe(0); expect(mirrored(at(-8.35, 0.3, 2.45))).toBeNull(); expect(mirrored(at(-3, 0.3, 2.45))).toBe('hall');
-    expect(airAt(at(-8, 0.3, 2.4))).toEqual({ out: 1, open: 0.62 });
     for (const x of [-10.5, -10.65, -11.1]) expect(farFromHouse(at(x, 0.3, 2.45)), `${x}`).toBe(false);
     expect(farFromHouse(at(-10.7, 0, 8.7))).toBe(true);
   });

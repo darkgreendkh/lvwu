@@ -1,6 +1,6 @@
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
-import { FENCES, HILL, TRAILS, hillRamps, hillSolids } from '../layout/hill';
+import { POND, SPRING, FENCES, HILL, TRAILS, hillRamps, hillSolids } from '../layout/hill';
 import { furnitureSolids } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import { solidRocks } from '../layout/undergrowth';
@@ -19,7 +19,7 @@ function addSolid(physics: PhysicsWorld, s: Solid): void {
     { x: s.center[0], y: s.center[1], z: s.center[2] },
     { x: s.size[0] / 2, y: s.size[1] / 2, z: s.size[2] / 2 }, s.rotY, 0,
     // A piece of furniture is one box around legs, arms and air, and so is a stair rail: it stops the player, not the crosshair.
-    { guard: s.kind === 'handrail', thing: s.kind === 'furniture' });
+    { guard: s.kind === 'furniture' || s.kind === 'handrail' });
 }
 
 function addRamp(physics: PhysicsWorld, r: Ramp): void {
@@ -80,6 +80,11 @@ function addHill(physics: PhysicsWorld): void {
   for (const line of FENCES) for (let i = 1; i < line.length; i++) {
     const [ax, az] = line[i - 1]; const [bx, bz] = line[i]; const long = Math.hypot(bx - ax, bz - az); const y = [groundHeight(ax, az), groundHeight(bx, bz), groundHeight((ax + bx) / 2, (az + bz) / 2)]; const low = Math.min(...y) - 2; const high = Math.max(...y) + 5;
     physics.addBox({ x: (ax + bx) / 2, y: (low + high) / 2, z: (az + bz) / 2 }, { x: long / 2 + 0.1, y: (high - low) / 2, z: 0.1 }, Math.atan2(-(bz - az), bx - ax), 0, { guard: true });
+  }
+  // Nobody wades into the pond or the spring; one gets into the hot water from its platform (hillSeats).
+  for (const { at: [cx, cz], r: [rx, rz], y } of [POND, SPRING]) for (let i = 0; i < 20; i++) {
+    const w = y < 7 ? 0.8 : 0.97; const p = (k: number): [number, number] => [cx + rx * w * Math.cos(k / 20 * Math.PI * 2), cz + rz * w * Math.sin(k / 20 * Math.PI * 2)]; const [ax, az] = p(i); const [bx, bz] = p(i + 1);
+    physics.addBox({ x: (ax + bx) / 2, y: y + 0.7, z: (az + bz) / 2 }, { x: Math.hypot(bx - ax, bz - az) / 2 + 0.03, y: 1.6, z: 0.06 }, Math.atan2(-(bz - az), bx - ax), 0, { guard: true });
   }
   // Nobody climbs over the temple's walls, nor over its rail.
   for (const s of hillSolids()) if (/^(yard|rail|temple-gate-wall)/.test(s.id)) physics.addBox({ x: s.center[0], y: s.center[1] + 3, z: s.center[2] }, { x: s.size[0] / 2, y: 4, z: 0.12 + (s.size[2] > 1 ? s.size[2] / 2 : 0) }, s.rotY, 0, { guard: true });

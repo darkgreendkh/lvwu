@@ -55,12 +55,6 @@ export function insideness(p: THREE.Vector3): number {
   return THREE.MathUtils.smoothstep(d, -0.4, 1.2);
 }
 
-/** 0 in the light of a room .. 1 in that of the open air, changing over in a doorway; and how much of the sky is seen there: little close under the walls, rather more under the arbour's glass. */
-export function airAt(p: THREE.Vector3Like): { out: number; open: number } {
-  const { smoothstep } = THREE.MathUtils; const deep = p.y > 5.9 ? depthIn(HUT, p.x, p.z) : depthIn(OUTER, p.x, p.z);
-  return { out: 1 - smoothstep(deep, -0.45, 0.6), open: p.y > 5.9 ? 0.8 : inGlasshouse(p) ? 0.62 : 0.42 + 0.44 * smoothstep(-deep, 0, 4) };
-}
-
 /** 0..1: how much of the view the house's shaded north side fills, near the front door. `south` as in `exposureAt`; `east`: how far the eyes look east, -1..1. */
 export function facingShade(p: THREE.Vector3, south: number, east = 0): number {
   const north = OUTER.z0 - p.z;

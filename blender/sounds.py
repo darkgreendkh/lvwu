@@ -271,7 +271,24 @@ def creak(seed, long, slow, quick):
     return out * np.minimum(1, np.arange(n) / 400) * np.minimum(1, (n - np.arange(n)) / 4000)
 
 
-MADE = {'rope-1': (lambda: creak(3, 0.55, 34, 74), 80), 'rope-2': (lambda: creak(8, 0.72, 28, 60), 80), 'fridge-open': (lambda: fridge(True), 80), 'fridge-close': (lambda: fridge(False), 80), 'fridge-hum': (hum, 64), 'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
+def bell():
+    """A temple bell of bronze struck with a log: a dull knock, a deep note that beats slowly, higher ones that die sooner."""
+    n = RATE * 14; t = np.arange(n) / RATE; out = np.zeros(n); f0 = 131.0
+    for k, g, die in ((0.5, 0.55, 9.0), (1.0, 1.0, 6.5), (1.19, 0.42, 4.2), (1.56, 0.30, 3.0), (2.0, 0.42, 3.2), (2.66, 0.20, 1.7), (3.01, 0.16, 1.3), (4.1, 0.10, 0.8), (5.3, 0.06, 0.5)):
+        # Never quite round, a bell sounds two notes close together for each: that is the slow beating.
+        for d, w in ((0.0, 0.6), (0.42 + 0.12 * k, 0.4)): out += g * w * np.sin(2 * np.pi * (f0 * k + d) * t + k) * np.exp(-t / die)
+    knock = band(rng.normal(size=n), 90, 700) * np.exp(-t / 0.045)
+    return (out * (1 - np.exp(-t / 0.006)) + 0.9 * knock / np.abs(knock).max()) * np.minimum(1, (n - np.arange(n)) / (RATE * 3))
+
+
+def sweep(seed):
+    """One stroke of a bamboo broom over stone: many thin twigs, louder in the middle."""
+    r = np.random.default_rng(seed); n = int(RATE * 0.75); t = np.arange(n) / n; y = band(r.normal(size=n), 1500, 7000)
+    grit = np.convolve((r.random(n) < 0.004) * r.uniform(0.3, 1, n), np.hanning(60), 'same')
+    return y * (0.35 + grit) * np.sin(np.pi * t ** 0.8) ** 1.6
+
+
+MADE = {'bell': (bell, 96), 'sweep-1': (lambda: sweep(4), 80), 'sweep-2': (lambda: sweep(9), 80), 'rope-1': (lambda: creak(3, 0.55, 34, 74), 80), 'rope-2': (lambda: creak(8, 0.72, 28, 60), 80), 'fridge-open': (lambda: fridge(True), 80), 'fridge-close': (lambda: fridge(False), 80), 'fridge-hum': (hum, 64), 'radio-lakeside': (lakeside, 96), 'radio-after-rain': (after_rain, 96), 'radio-by-the-fire': (by_the_fire, 96), 'kettle': (kettle, 80), 'whistle': (whistle, 64), 'pour': (pour, 80), 'purr': (purr, 64), 'meow': (meow, 64),
         'quack-1': (lambda: quack(1), 64), 'quack-2': (lambda: quack(5), 64), 'quack-3': (lambda: quack(8), 64), 'oar-1': (lambda: stroke(1), 80), 'oar-2': (lambda: stroke(2), 80), 'oar-3': (lambda: stroke(3), 80), 'page-1': (lambda: page(1), 80), 'page-2': (lambda: page(2), 80), 'knob': (knob, 64), 'shutter': (shutter, 64)}
 os.makedirs(OUT, exist_ok=True)
 wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else list(MADE)

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Interactable } from '../interact/Interactable';
 import { SWING } from '../layout/porch';
-import { onSofa, type Place } from '../player/Posture';
 import type { SeatSpec } from '../player/Seat';
 import { hitbox } from './hitbox';
 
@@ -22,7 +21,6 @@ export function sway(t: number): number {
 /** The bench that hangs in the porch, facing the garden and the gate. It is lit with the house (blender/porch.py) and takes that light along the few centimetres it moves. */
 export class Swing implements Interactable {
   readonly object = hitbox([SWING.width, 0.9, SWING.depth + 0.15], { x: SWING.x, y: SWING.y + 0.5, z: SWING.z });
-  readonly hands = 0;
   /** Goes along with the bench. */
   readonly seat: SeatSpec;
   private node: THREE.Object3D | null = null;
@@ -34,8 +32,7 @@ export class Swing implements Interactable {
 
   constructor(private readonly free: () => boolean = () => true) {
     const h = SWING.seat; const front = -(SWING.depth / 2 + 0.3);
-    const place: Place = { stand: new THREE.Vector3(0, -h, front), rests: [onSofa(h)] };
-    this.seat = { id: 'porch-swing', position: new THREE.Vector3(SWING.x + SWING.sit, SWING.y + h, SWING.z), yaw: 0, standPosition: new THREE.Vector3(SWING.x + SWING.sit, SWING.y, SWING.z + front - 0.1), place: () => place, half: [SWING.width / 2, SWING.depth / 2] };
+    this.seat = { id: 'porch-swing', position: new THREE.Vector3(SWING.x + SWING.sit, SWING.y + h, SWING.z), yaw: 0, standPosition: new THREE.Vector3(SWING.x + SWING.sit, SWING.y, SWING.z + front - 0.1) };
   }
 
   /** Where its ropes are tied. */

@@ -116,7 +116,7 @@ def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.
             t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized(); side = t.cross(Vector((0, 1, 0))).normalized(); up = Vector((0, 1, 0)); w2 = w / 2; run += (p - pts[i - 1]).length if i else 0
             half_ = [(1.25, -.05 / h), (1.25, .22), (.8, .24), (.8, .62), (1.12, .65), (.9, .86), (.4, 1)]; prof = half_ + [(-a, c) for a, c in half_[::-1]]
             rows.append([p + side * w2 * a + up * h * c for a, c in prof]); cut += [(k * .07 + 20, run) for k in range(len(prof))]
-        b.grid(rows, cut=cut); b.fan(rows[0]); b.fan(rows[-1], True); return b.object('ridge', 'tile-grey', smooth=False)
+        b.grid(rows, flip=True, cut=cut); b.fan(rows[0]); b.fan(rows[-1], True); return b.object('ridge', 'tile-grey', smooth=False)
     yt = ye + H
     if not hipped or g < B:
         n = 8; obs.append(spine([Vector((top * (2 * i / n - 1), yt + .10 * small + .16 * small * abs(2 * i / n - 1) ** 3, 0)) for i in range(n + 1)], .24 * small, ridge * small))
@@ -131,7 +131,7 @@ def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.
         for s in (-1, 1):
             x_ = s * (top - over); lo = g_ if hipped else 0; b = Bulk(); ds = np.linspace(lo, B, 7); b.fan([Vector((x_, y(d, 9) - .08, z_ * (B - d))) for z_, dd in ((-1, ds), (1, ds[::-1])) for d in dd], s > 0); b.fan([Vector((x_ - s * .02, y(d, 9) - .08, z_ * (B - d))) for z_, dd in ((-1, ds), (1, ds[::-1])) for d in dd], s < 0); obs.append(b.object('gable', W, smooth=False))
             for z_ in (-1, 1):
-                for d0, d1 in zip(ds, ds[1:]): wood.append(beam((s * (top - .03), y(d0, 9) - .16, z_ * (B - d0 + .02)), (s * (top - .03), y(d1, 9) - .16, z_ * (B - d1 - .02)), .035, .24 * small, W))
+                for d0, d1 in zip(ds, ds[1:]): wood.append(beam((s * (top - .03), y(d0, 9) - .12, z_ * (B - d0 + .02)), (s * (top - .03), y(d1, 9) - .12, z_ * (B - d1 - .02)), .035, .31 * small, W))
     return obs + wood + [tiles.object('tiles', 'tile-grey')]
 
 
@@ -193,7 +193,7 @@ def yard_wall(ax, az, bx, bz, y, h=2.05, t=.34):
     for sd in (-1, 1):
         us = [(-L_ / 2 - .03 + step * (i + du), e) for i in range(n) for du, e in ((0, .048), (.2, .03), (.35, 0), (.65, 0), (.8, .03))] + [(L_ / 2 + .03, .048)]
         rows = [[Vector((-sd * u if False else u, h + .30 + e - .30 * d / .36 * .7, sd * d)) for u, e in us] for d in (0, .18, .36)] + [[Vector((u, h + .05, sd * .36)) for u, _ in us]]
-        b.grid(rows, flip=sd < 0, cut=[(u + 20, d) for d in (0, .2, .4, .45) for u, _ in us])
+        b.grid(rows, flip=sd > 0, cut=[(u + 20, d) for d in (0, .2, .4, .45) for u, _ in us])
     b.grid([halves(Vector((x, h + .30, 0)), Vector((0, 0, 1)), Vector((0, 1, 0)), .085, 6) for x in (-L_ / 2 - .06, L_ / 2 + .06)], flip=True, cut=[(k * .06 + 20, v) for v in (0, L_) for k in range(6)]); out.append(b.object('wall-tiles', 'tile-grey')); return set_down(out, placed((ax + bx) / 2, y, (az + bz) / 2, turn))
 
 

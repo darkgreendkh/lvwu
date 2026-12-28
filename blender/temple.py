@@ -73,6 +73,8 @@ def hall():
         for z in (ZF, ZW, ZB): p += [tube([(x, F1 + .12, z), (x, F1 + CH, z)], [.165, .150], P, segs=14), lathe([(0, 0), (.25, 0), (.27, .07), (.21, .14), (0, .14)], (x, F1, z), ST, segs=14)]
     for z in (ZF, ZB): p += [box((10.5, .34, .20), (0, F1 + CH - .16, z), W, bevel=.016, grain='x'), box((11.0, .11, .34), (0, F1 + CH + .065, z), W, bevel=.012, grain='x')]; p += [q_ for x in XC + ((-2.27, 0, 2.27) if z == ZF else ()) for q_ in bracket(x, F1 + CH + .12, z, 1 if z > 0 else -1, .85)]
     for x in (-5.0, 5.0): p += [box((.20, .34, ZF - ZB + .3), (x, F1 + CH - .16, (ZF + ZB) / 2), W, bevel=.016, grain='z'), box((.34, .11, ZF - ZB + .7), (x, F1 + CH + .065, (ZF + ZB) / 2), W, bevel=.012, grain='z')]; p += [q_ for z in (ZW, -.6) for q_ in set_down(bracket(0, 0, 0, 1, .85), placed(x, F1 + CH + .12, z, math.pi / 2 * (1 if x > 0 else -1)))]
+    # Between the brackets the wall goes on up to the rafters.
+    p += [box((10.0, .92, .05), (0, F1 + CH + .56, z), 'ochre', bevel=0) for z in (ZF - .03, ZB + .03)] + [box((.05, .92, ZF - ZB), (x, F1 + CH + .56, (ZF + ZB) / 2), 'ochre', bevel=0) for x in (-4.97, 4.97)]
     for x in XC: p.append(box((.12, .24, ZF - ZW), (x, F1 + CH - .35, (ZF + ZW) / 2), W, bevel=.01, grain='z'))
     p += [box((.16, CH - .3, ZW - ZB - .3), (x, F1 + (CH - .3) / 2, (ZW + ZB) / 2), 'ochre', bevel=0) for x in (-5.0, 5.0)] + [box((9.8, CH - .3, .16), (0, F1 + (CH - .3) / 2, ZB), 'ochre', bevel=0)] + [box((10, .05, 5.3), (0, F1 + CH + .10, -.6), W, bevel=0, grain='x'), box((10, .16, .12), (0, F1 + CH - .42, ZW), W, bevel=.01, grain='x')]
     for a, b in zip(XC, XC[1:]):
@@ -115,6 +117,7 @@ def monk_house():
         x0 = -a + 2 * a / 3 * i + .07; w = (2 * a / 3 - .14) / 2
         if i == 1: p += lattice(w, 2.25, x0, .28, b - .02) + lattice(w, 2.25, x0 + w, .28, b - .02)
         else: p += [box((2 * w, .95, .12), (x0 + w, .26 + .47, b), 'ochre', bevel=0)] + lattice(w, 1.36, x0, 1.21, b - .02, solid=.02) + lattice(w, 1.36, x0 + w, 1.21, b - .02, solid=.02)
+    p += [box((2 * a, .46, .06), (0, 2.73, z), W, bevel=0, grain='x') for z in (b - .02, -b + .02)]
     p += cased('temple', m, 0, 2.2, b + .5, 10, .85); return set_down(p + roof(a + .55, b + 1.0, 2.52, 1.25, g=0, lift=.12, corner=1.2, small=.85, wall_in=.9), m)
 
 

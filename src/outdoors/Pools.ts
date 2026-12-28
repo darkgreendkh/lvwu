@@ -10,7 +10,7 @@ interface Kind { at: readonly number[]; r: readonly number[]; y: number; /** Wha
 const KINDS: Record<'pond' | 'spring', Kind> = {
   pond: { ...POND, body: 'vec3(0.026, 0.040, 0.022)', murk: 3.2, hot: false },
   // Milky with minerals.
-  spring: { ...SPRING, body: 'vec3(0.270, 0.375, 0.345)', murk: 2.1, hot: true },
+  spring: { ...SPRING, body: 'vec3(0.215, 0.335, 0.318)', murk: 1.9, hot: true },
 };
 
 /** The lily pond by the tea house and the hot spring. Too small for a live mirror: each carries a picture of all that stands round it, taken once for every scene. */

@@ -27,8 +27,8 @@ export class Uphill {
 
 /** Deep in the great hall eyes open wide. */
 const inHall = (x: number, z: number): number => { const { hallZ } = HILL.temple; const d = Math.min(5.2 - Math.abs(x - TEMPLE.x), z - hallZ + 4, hallZ + 3 - z); return 1.6 * THREE.MathUtils.smoothstep(d, -0.5, 2); };
-/** 0..1: how much darker than the open lawn it is round somebody up there: under bamboo and trees, not in the temple's court. */
-export const shadeUphill = (p: THREE.Vector3): number => (onTemple(p.x, p.z) ? inHall(p.x, p.z) : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
+/** 0..1: how much darker than the open lawn it is round somebody up there: under bamboo and trees, not in the temple's court. By lamplight (`lamps`: how much of it) the hall is the brighter place. */
+export const shadeUphill = (p: THREE.Vector3, lamps = 0): number => (onTemple(p.x, p.z) ? inHall(p.x, p.z) * (1 - lamps) - 0.35 * lamps * Math.min(1, inHall(p.x, p.z)) : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
 
 const last = { at: new THREE.Vector3(1e9, 0, 0), hidden: false };
 /** Whether the ground hides the lake from there. */

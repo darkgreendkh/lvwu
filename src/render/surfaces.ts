@@ -8,7 +8,7 @@ import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
 import { GLASS_LAMP } from '../world/Circuit';
 import { MOON_INDOORS, SHADOW_CENTRE, withDarkRooms } from './shadows';
-import { FRIDGE_COLOR, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
+import { FRIDGE_COLOR, GATE_LAMP, LAMP_COLOR, NEAR_LAMPS, NEAR_LAMPS_GLSL } from './warmth';
 
 interface SurfaceDef {
   tex?: string; color?: number[]; rough?: number; metal?: number; normal?: number;
@@ -134,6 +134,8 @@ export class Surfaces {
     m.envMapIntensity = d.sky ?? 1;
     m.vertexColors = d.vertexColor ?? false;
     if (d.glow) { m.emissive.setRGB(...(d.glow as [number, number, number])); m.emissiveIntensity = GLOW; }
+    // Paper doors, after dark: the lamps behind them shine through.
+    if (name.startsWith('paper-glow@')) { m.emissive.setRGB(0.21, 0.088, 0.022); m.emissiveIntensity = 0; }
     if (d.lamp) { m.emissive.setRGB(...(d.lamp as [number, number, number])); m.emissiveIntensity = 0; }
     if (d.glass) {
       m.transparent = true; m.opacity = 0.07; m.depthWrite = false; m.roughness = 0.03; m.premultipliedAlpha = true;
@@ -184,7 +186,7 @@ const TINT_MAX = 1.5;
  *  Null for those that shine, let light through or have rules of their own. */
 export function familyOf(name: string): string | null {
   const d = DEFS[name];
-  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur'].includes(name)) return null;
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow'].includes(name)) return null;
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
@@ -274,6 +276,8 @@ ${probe ? `
           if (eyesAt > 0.0) lightMapIrradiance *= pow(clamp(eyesAt / max(grey, 1e-6), 0.2, 12.0), ${LOCAL.toFixed(2)});` : ''}
 ${outdoors ? `
 ${uphill ? `
+          vec3 toGate = vec3(${GATE_LAMP.at.map((v) => v.toFixed(2)).join(', ')}) - vProbeWorld; float gateFar = dot(toGate, toGate);
+          if (gateLamp > 0.0 && gateFar < 144.0) lightMapIrradiance += vec3(${LAMP_COLOR.map((v) => v.toFixed(2)).join(', ')}) * gateLamp * (1.0 - gateFar / 144.0) / (1.0 + gateFar) * (0.22 + 0.95 * max(0.0, dot(inverseTransformDirection(nonPerturbedNormal, viewMatrix), toGate) / sqrt(gateFar + 1e-6)));
           // Under the roofs up there it is dark by day; eyes make up for much of it.
           float roofed = 1.0 - 0.75 * openSky(vProbeWorld + 0.25 * inverseTransformDirection(nonPerturbedNormal, viewMatrix));
           float dusky = dot(lightMapIrradiance, vec3(0.3, 0.6, 0.1));
@@ -398,7 +402,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
     if (uphill) {
-      s.uniforms.snow = WEATHER.snow;
+      s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', '#include <common>\nuniform float gateLamp;');
       // Snow on roofs, walls, steps and stones; the monk keeps the way up and across the court swept.
       f = f.replace('void main() {', `${SETTLE_GLSL}\nvoid main() {`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (snow > 0.5) {

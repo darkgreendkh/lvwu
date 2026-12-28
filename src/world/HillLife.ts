@@ -118,7 +118,7 @@ export class HillLife {
   monk: Monk | null = null;
   readonly tea: TeaTable; readonly bell = new Bell(); readonly incense = new Incense();
   /** Over the hot spring; most of it in the cold. */
-  private readonly vapour = [[-1.7, -0.6], [0.2, 0.9], [1.6, -0.3], [-0.4, -1.4], [-2.8, 0.7], [2.6, 0.8]].map(([x, z], i) => { const s = new Steam({ count: 9, up: 1.5 + 0.2 * (i % 3), size: [0.28, 1.05], seconds: 7.5 + i, lean: [0.5 - 0.2 * (i % 3), 0.25], thick: 0.17, color: new THREE.Color() }); s.mesh.position.set(SPRING.at[0] + x, SPRING.y + 0.02, SPRING.at[1] + z); return s; });
+  private readonly vapour = [[-1.7, -0.6], [0.2, 0.9], [1.6, -0.3], [-0.4, -1.4], [-2.8, 0.7], [2.6, 0.8]].map(([x, z], i) => { const s = new Steam({ count: 9, up: 1.9 + 0.25 * (i % 3), size: [0.28, 1.05], seconds: 7.5 + i, lean: [0.5 - 0.2 * (i % 3), 0.25], thick: 0.44, color: new THREE.Color() }); s.mesh.position.set(SPRING.at[0] + x, SPRING.y + 0.02, SPRING.at[1] + z); return s; });
   private cold = 0.6;
   private heard: Pick<Sound, 'play' | 'hold'> | null = null;
   get sound(): Pick<Sound, 'play' | 'hold'> | null { return this.heard; }

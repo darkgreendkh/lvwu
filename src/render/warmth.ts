@@ -19,6 +19,8 @@ const SPOTS: { at: [number, number, number]; from: Record<string, number> }[] = 
   { at: [-8.35, 2.5, 2.45], from: { glasshouse: 1.3, living: 0.1, fire: 0.06 } },
 ];
 export const SPOT_COUNT = SPOTS.length;
+/** The lamp in the garden gate, and how strongly it burns: the steps behind it are baked with the hill, which knows only its own lamps. */
+export const GATE_LAMP = { at: SPOTS[5].at, power: { value: 0 } };
 /** xyz: where, w: how strongly it burns right now; 0 by day, when none of it shows. */
 export const NEAR_LAMPS = { value: SPOTS.map(({ at }) => new THREE.Vector4(...at, 0)) };
 
@@ -26,6 +28,7 @@ export const NEAR_LAMPS = { value: SPOTS.map(({ at }) => new THREE.Vector4(...at
 const UPHILL = (['tea', 'temple'] as const).flatMap((id) => (uphill[id] as number[][]).map(([x, y, z, watts]) => ({ x, y, z, id, share: 0.055 * watts })));
 /** `level`: 0..1 for every lamp. `eye`: given while somebody is on the hill. */
 export function setNearLamps(level: (id: string) => number, eye: THREE.Vector3 | null = null): void {
+  GATE_LAMP.power.value = 8 * SPOTS[5].from.porch * level('porch');
   if (eye) {
     const near = UPHILL.map((l) => ({ l, d: (l.x - eye.x) ** 2 + (l.y - eye.y) ** 2 + (l.z - eye.z) ** 2 })).sort((a, b) => a.d - b.d).slice(0, SPOT_COUNT); const last = near[SPOT_COUNT - 1].d;
     // The farthest of them fade out before others take their places.

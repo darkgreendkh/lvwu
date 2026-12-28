@@ -593,7 +593,7 @@ export class World {
     if (!this.whitebox.visible) {
       const inside = insideness(feet);
       // Eyes open a little under the trees too.
-      const shade = feet.z < HILL_FROM ? shadeUphill(feet) : feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
+      const shade = feet.z < HILL_FROM ? shadeUphill(feet, this.circuits.get('temple').level) : feet.y < 5 ? groundCover(feet.x, feet.z)[0] : 0;
       const south = camera ? camera.getWorldDirection(this.gaze).z : 1;
       const eyes = this.current?.spec.exposure ?? { outside: 1, rooms: 1 };
       const { lerp } = THREE.MathUtils; const night = this.current?.spec.night ?? false;

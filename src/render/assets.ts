@@ -266,7 +266,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) continue;
       yield;
-      const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? made;
+      const made = (mesh.material as THREE.Material).name; const family = familyOf(made); const name = family ?? (made === 'paper-glow' && ON_HILL.has(n) ? `${made}@${n}` : made);
       if (family && !tinted.has(mesh.geometry)) { tint(mesh.geometry, made); tinted.add(mesh.geometry); }
       const top = topNode(mesh, root);
       const room: RoomId | null = n === 'lanterns' ? switchRoom(top.name) : n === 'shell' || n === 'room' ? 'hall' : n === 'doors' ? (top.name in DOOR_ROOM ? DOOR_ROOM[top.name] : 'hall') : (top.userData.room as RoomId | undefined) ?? null;

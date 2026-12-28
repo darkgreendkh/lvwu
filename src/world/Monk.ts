@@ -25,6 +25,7 @@ export class Monk {
   private readonly drops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0055, 5, 4).scale(0.7, 1.7, 0.7), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55 }), DROPS);
   private readonly flying = Array.from({ length: DROPS }, () => ({ at: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3() })); private next = 0; private due = 0;
 
+  private turn = false;
   constructor(data: MonkData, surfaces: Surfaces, bell: Bell, incense: Incense, physics: PhysicsWorld) {
     this.body = new MonkBody(data, surfaces); this.mind = new MonkMind(data.meta.clips); this.group.name = 'monk-and-things'; const { things } = this.body; this.group.add(this.body.group, ...Object.values(things), this.drops); this.drops.frustumCulled = false;
     this.mind.onPull = () => bell.swing(); this.mind.onPlaced = () => incense.offer(); this.mind.onStroke = () => this.sound?.play('sweep', { at: V.set(this.mind.at[0], this.mind.height, this.mind.at[1]).clone(), gain: 1, outdoors: true });
@@ -36,7 +37,9 @@ export class Monk {
   /** Returns whether he has moved, and his shadow with him. `light`: how bright water looks. */
   update(dt: number, feet: THREE.Vector3, light: number): boolean {
     const near = feet.z < -56 && Math.abs(feet.x - TEMPLE.x) < 28; this.group.visible = near; if (!near) { this.block.setNextKinematicTranslation({ x: 0, y: -1000, z: 0 }); return false; }
-    this.mind.update(Math.min(dt, 0.1), [feet.x, feet.y, feet.z]); this.show(dt); (this.drops.material as THREE.MeshBasicMaterial).color.setScalar(0.75 * light); return true;
+    this.mind.update(Math.min(dt, 0.1), [feet.x, feet.y, feet.z]); this.show(dt); (this.drops.material as THREE.MeshBasicMaterial).color.setScalar(0.75 * light);
+    // The map of shadows is the dearest thing to draw here: at every second picture is often enough for his.
+    this.turn = !this.turn; return this.turn;
   }
 
   private show(dt: number): void {

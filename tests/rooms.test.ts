@@ -40,6 +40,8 @@ describe('rooms', () => {
     expect(storeysInSight(spot('living'), shut)).toMatchObject({ ground: true, first: false });
     expect(storeysInSight(spot('bedroom'), shut)).toMatchObject({ ground: false, first: true });
     expect(storeysInSight(spot('terrace'), shut)).toMatchObject({ first: false, roof: true });
+    // From the hill behind the gate nothing in the rooms can be made out.
+    expect(storeysInSight(at(-6, 18, -80), shut)).toEqual({ ground: false, first: false, roof: false });
     // Down the stairwell shows the lower flight, also through an open door.
     expect(storeysInSight(at(6.3, 3.3, 0.1), shut)).toMatchObject({ ground: true, first: true });
     expect(storeysInSight(spot('bedroom'), () => false)).toMatchObject({ ground: true, first: true });

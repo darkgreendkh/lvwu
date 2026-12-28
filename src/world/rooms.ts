@@ -84,8 +84,10 @@ export function exposureAt(p: THREE.Vector3, south: number, eyes: number | Parti
   return wide * (night ? lerp(own, lerp(...LAMPS_AT_NIGHT[id], toward), lit) : lerp(own, Math.min(1, own), 0.8 * lit));
 }
 
-/** Storeys whose furniture can be in sight. From outdoors all of them; indoors a storey hides the others. */
+/** Storeys whose furniture can be in sight. From outdoors all of them, unless far up the hill; indoors a storey hides the others. */
 export function storeysInSight(p: THREE.Vector3, shut: (door: string) => boolean): { ground: boolean; first: boolean; roof: boolean } {
+  // From up the hill the windows are a few pixels wide.
+  if (p.z < -45) return { ground: false, first: false, roof: false };
   if (insideness(p) < 0.95 && p.y < 5.9) return { ground: true, first: true, roof: true };
   // On the stairs both ends stay drawn.
   // The lower flight belongs to the ground floor: whoever can look down the stairwell needs that drawn.

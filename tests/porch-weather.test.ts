@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hillFloor } from '../src/layout/hill';
 import { describe, expect, it } from 'vitest';
 import { levelsAt, surfaceAt } from '../src/audio/soundscape';
 import { FOOTPATH, groundHeight } from '../src/layout/grounds';
@@ -38,7 +39,7 @@ describe('what the feet meet out there', () => {
     for (const [x, z] of [[-1.1, -5.6], [-4.4, -7.3], [-5.8, -5.2]]) expect(on(x, z, F)).toBe('wood');
     expect(on(-1.1, -7.95, 0.15)).toBe('stone'); expect(on(-6.2, -6.3, 0.15)).toBe('stone');
     for (const [x, z] of WAY.slice(2, -4)) expect(on(x, z), `${x} ${z}`).toBe('stone'); for (const [x, z] of NORTH_STONES) expect(on(x, z, groundHeight(x, z) + 0.025)).toBe('stone');
-    for (const [x, z] of FOOTPATH.slice(6, -6)) expect(on(x, z), `${x} ${z}`).toBe('gravel');
+    for (const [x, z] of FOOTPATH.slice(6, -6)) expect(on(x, z), `${x} ${z}`).toBe(hillFloor(x, groundHeight(x, z), z) ?? 'gravel');
     expect(on(-3.5, -14)).not.toBe('stone');
   });
 });

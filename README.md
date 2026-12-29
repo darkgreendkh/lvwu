@@ -71,6 +71,8 @@ npm run assets layout bake   # 只重算房屋和每套天气的光照（二十�
 
 只重算某一套的光照、不动模型：`tools/blender/blender.exe -b --factory-startup -P blender/bake.py -- summer-rain 256 light`。
 
+42 米以外的树是平面图片，每季一张：`… -P blender/plants.py -- summer far`，再 `python scripts/pack_plants.py summer far`（一季一分多钟，和光照无关）。
+
 湖岸线、环湖小路、卵石滩和岬角都在 `layout/grounds.json`。只改了湖和树、没动房子时，先 `npm run assets layout`，再给每套天气只重算地面：`… -- summer-clear 256 ground light`（一套一分多钟；夜晚共用的灯光是 `… -- glow 192 ground light`）。
 
 冰箱里面由自己的灯照亮，和天气无关，单独算：`… -- fridge 2048`（`blender/fridge.py`）。它漏到屋里的光和别的灯一起算（`lamps`）。

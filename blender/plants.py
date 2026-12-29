@@ -483,8 +483,22 @@ def bough(mesh, pts, radii, segs, sway, kind=0.5):
             mesh.f.append((a, a + 1, a + segs + 2, a + segs + 1))
 
 
+FINE = {'on': False}     # for the flat pictures: every twig becomes a spray of smaller ones, or crowns look daubed from afar
+
+
 def card(mesh, at, along, normal, size, tile, centre, crown, r, sway, rows=2, curl=None):
     """One bent twig picture. Shading normals lean outward from the crown so the tree reads as a volume."""
+    if FINE['on']:
+        # The tree's own dice roll as often as for the model, so both have the same shape.
+        if curl is None: curl = r.uniform(0.1, 0.35)
+        own = random.Random(r.random()); FINE['on'] = False
+        loose = 0.8 if tile < 6 else 0.45      # needles keep to their bough
+        for k in range(4):
+            turn = Vector((own.uniform(-1, 1), own.uniform(-0.75, 0.75), own.uniform(-1, 1))) * loose
+            spot = at + along.normalized() * size * own.uniform(0.0, 0.62) + turn * size * 0.30
+            card(mesh, spot, along.normalized() + turn * 0.8, normal + turn * 0.5, size * own.uniform(0.38, 0.56), tile, centre, crown, own, sway, rows, curl)
+        FINE['on'] = True
+        return
     along = along.normalized(); side = along.cross(normal).normalized(); normal = side.cross(along)
     base = len(mesh.v)
     u0, v0 = (tile % SHEET) / SHEET, 1 - (tile // SHEET + 1) / SHEET
@@ -829,8 +843,8 @@ def build(lod=1, radius=75, field='ground'):
 
 
 def impostors():
-    """Flat pictures of each tree from two sides, colour and normals, for the far woods."""
-    src = models(0)
+    """Flat pictures of each tree from two sides for the far woods: colour, normals, and how open each spot is to the sky."""
+    FINE['on'] = True; src = models(0); FINE['on'] = False
     for i, (k, (bark, leaf, h)) in enumerate(src.items()):
         for o in (bark, leaf): o.hide_render = True
     size = PICTURE
@@ -842,7 +856,12 @@ def impostors():
         e, out, t = n.new('ShaderNodeEmission'), n['Material Output'], n.new('ShaderNodeTexImage')
         t.image = image(tex)
         vc = n.new('ShaderNodeVertexColor'); vc.layer_name = 'Color'
-        if kind == 'color':
+        if kind == 'open':
+            # White, lit from either side by the sky alone.
+            e, over, under = n.new('ShaderNodeMixShader'), n.new('ShaderNodeBsdfDiffuse'), n.new('ShaderNodeBsdfTranslucent')
+            for b in (over, under): b.inputs[0].default_value = (1, 1, 1, 1)
+            l.new(over.outputs[0], e.inputs[1]); l.new(under.outputs[0], e.inputs[2])
+        elif kind == 'color':
             sep, mul = n.new('ShaderNodeSeparateColor'), n.new('ShaderNodeVectorMath'); mul.operation = 'SCALE'
             l.new(vc.outputs[0], sep.inputs[0]); l.new(sep.outputs[2], mul.inputs[3]); l.new(mul.outputs[0], e.inputs[0])
             # Snow lies on top: from below a twig shows its dark underside, and wood is white where it faces up (as in src/weather/snow.ts).
@@ -858,7 +877,13 @@ def impostors():
             elif winter():
                 top.inputs[1].default_value, top.inputs[2].default_value = 0.25, 0.55
                 l.new(top.outputs[0], lay.inputs[0]); lay.inputs[7].default_value = (*SNOW, 1)
-            if alpha: l.new(t.outputs[0], lay.inputs[6]); l.new(lay.outputs[2], mul.inputs[0])
+            if alpha:
+                l.new(t.outputs[0], lay.inputs[6])
+                if winter(): l.new(lay.outputs[2], mul.inputs[0])
+                else:       # no two twigs of the same green, as in src/outdoors/shared.ts; shared out evenly round 1
+                    hue, each = n.new('ShaderNodeMix'), n.new('ShaderNodeVectorMath'); hue.data_type = 'RGBA'; each.operation = 'MULTIPLY'
+                    hue.inputs[6].default_value = (0.70, 0.80, 0.90, 1); hue.inputs[7].default_value = (1.30, 1.20, 1.10, 1)
+                    l.new(sep.outputs[1], hue.inputs[0]); l.new(lay.outputs[2], each.inputs[0]); l.new(hue.outputs[2], each.inputs[1]); l.new(each.outputs[0], mul.inputs[0])
             else:       # green channel: 0 reddish pine ... 1 white birch, as in src/outdoors/forest.ts
                 ramp, tint = n.new('ShaderNodeValToRGB'), n.new('ShaderNodeMix'); tint.data_type = 'RGBA'; tint.blend_type = 'MULTIPLY'; tint.inputs[0].default_value = 1
                 ramp.color_ramp.elements[0].color = (1.7, 1.05, 0.7, 1); ramp.color_ramp.elements[1].position = 0.5; ramp.color_ramp.elements[1].color = (1, 1, 1, 1)
@@ -877,8 +902,14 @@ def impostors():
             l.new(clear.outputs[0], ms.inputs[1]); l.new(e.outputs[0], ms.inputs[2]); l.new(ms.outputs[0], out.inputs[0])
         else: l.new(e.outputs[0], out.inputs[0])
         return m
-    mats = {(k, a): flat_mat(k, pictures('cards_color.webp') if a else path('public/assets/textures/bark_color.webp'), a) for k in ('color', 'normal') for a in (0, 1)}
+    mats = {(k, a): flat_mat(k, pictures('cards_color.webp') if a else path('public/assets/textures/bark_color.webp'), a) for k in ('color', 'normal', 'open') for a in (0, 1)}
     s = bpy.context.scene
+    # The sky is bright above and dim below, where the wood stands.
+    w = bpy.data.worlds.new('Open'); s.world = w; w.use_nodes = True; n, l = w.node_tree.nodes, w.node_tree.links
+    way, up, sky = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeMapRange')
+    sky.inputs[1].default_value, sky.inputs[2].default_value, sky.inputs[3].default_value, sky.inputs[4].default_value = -0.4, 0.8, 0.1, 1.0
+    l.new(way.outputs['Generated'], up.inputs[0]); l.new(up.outputs[2], sky.inputs[0]); l.new(sky.outputs[0], n['Background'].inputs[0])
+    s.cycles.max_bounces = 64; s.cycles.diffuse_bounces = s.cycles.transmission_bounces = s.cycles.glossy_bounces = 0
     for i, (k, (bark, leaf, h)) in enumerate(src.items()):
         for ob, m in ((bark, None), (leaf, None)):
             ob.hide_render = False
@@ -888,9 +919,9 @@ def impostors():
         for v in range(2):
             a = v * 1.9
             c.location = (math.sin(a) * 60, -math.cos(a) * 60, size / 2 - 0.15); c.rotation_euler = (math.radians(90), 0, a)
-            for kind in ('color', 'normal'):
+            for kind in ('color', 'normal', 'open'):
                 bark.data.materials[0], leaf.data.materials[0] = mats[(kind, 0)], mats[(kind, 1)]
-                shoot_picture(f'far{i * 2 + v}_{kind}.png', raw=kind == 'normal')
+                shoot_picture(f'far{i * 2 + v}_{kind}.png', raw=kind != 'color')
         bark.data.materials[0], leaf.data.materials[0] = material('bark'), foliage_material()
         bark.hide_render = leaf.hide_render = True
 

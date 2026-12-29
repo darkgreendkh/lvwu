@@ -90,6 +90,12 @@ export function installSkyFog(): void {
     #ifdef FOG_EXP2
       // Falling water thickens evenly with distance, sooner than haze does.
       if (fogDensity < 0.0) fogFactor = 1.0 - exp(fogDensity * vFogDepth);
+      // Reckoned by the square of the distance the farthest hills would be one flat colour. Out there haze thickens evenly, and turns bluer.
+      else if (vFogDepth > 350.0) {
+        float near = fogDensity * 350.0; float past = vFogDepth - 350.0;
+        fogFactor = 1.0 - exp(-near * near - 0.75 * fogDensity * past);
+        haze *= mix(vec3(1.0), vec3(0.90, 0.985, 1.08), smoothstep(0.0, 500.0, past));
+      }
     #endif
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);
     #if defined( TONE_MAPPING ) && defined( FOG_EXP2 )

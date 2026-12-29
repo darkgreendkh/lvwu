@@ -29,7 +29,13 @@ def load(job):
     i, ch = job
     file = f"build/plants/{season}/{'card' if cards else 'far'}{i}_{ch}.png"
     # Not every tile is used in every season.
-    return i, bleed(Image.open(file).convert('RGBA')) if os.path.exists(file) else 0
+    if not os.path.exists(file): return i, 0
+    im = bleed(Image.open(file).convert('RGBA'))
+    if ch == 'normal' and not cards:
+        # Which way a spot faces needs two numbers only; the third says how open it is to the sky, 1 for the tree's most open leaves.
+        o = bleed(Image.open(file.replace('normal', 'open')).convert('RGBA'))
+        im[..., 2] = o[..., 0] / np.percentile(o[..., 0][o[..., 3] > 0.5], 97)
+    return i, im
 
 
 os.makedirs(f'public/assets/plants/{season}', exist_ok=True)

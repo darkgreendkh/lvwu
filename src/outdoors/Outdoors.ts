@@ -51,7 +51,7 @@ export class Outdoors {
     this.uniforms = { time: WEATHER.clock, eye: { value: new THREE.Vector3() }, groundLight: { value: ground.light }, groundSun: { value: ground.sun }, shadowCentre: { value: shadowCentre } };
     const noise = noiseTexture(512, 5, 4242);
     WEATHER.patches.value = noise;
-    this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms);
+    this.forest = new Forest(a.plants, a.tex, surfaces, this.uniforms, noise, toSun);
     this.bamboo = new Bamboo(this.uniforms);
     this.grass = new Grass(this.uniforms, noise, surfaces);
     this.undergrowth = new Undergrowth(a.plants, a.tex, noise, surfaces, this.uniforms);

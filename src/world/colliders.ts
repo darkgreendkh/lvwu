@@ -1,7 +1,7 @@
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
 import { POND, SPRING, FENCES, HILL, TRAILS, hillRamps, hillSolids } from '../layout/hill';
-import { furnitureSolids } from '../layout/house';
+import { furnitureSolids, rotate } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import { solidRocks } from '../layout/undergrowth';
 import type { House, Ramp, Solid } from '../layout/types';
@@ -14,6 +14,10 @@ const SHORE_GUARD = 0.35;
 const GUARD_HEIGHT = 3;
 /** Furniture lower than this could be jumped onto. */
 const LOW = 1;
+/** Of the furniture that is flat enough to stand on, the part that is not, in its own axes [x0, z0, x1, z1]: the pillows, the folded blankets, the raised backs. */
+const TAKEN: Record<string, readonly [number, number, number, number]> = {
+  bed: [-0.9, 0.3, 0.9, 1.075], 'bed-bench': [-0.7, -0.2, -0.12, 0.2], 'lounger-w': [-0.35, 0.18, 0.35, 0.975], 'lounger-e': [-0.35, 0.18, 0.35, 0.975],
+};
 
 function addSolid(physics: PhysicsWorld, s: Solid): void {
   if (!s.collide) return;
@@ -22,8 +26,11 @@ function addSolid(physics: PhysicsWorld, s: Solid): void {
     { x: s.size[0] / 2, y: s.size[1] / 2, z: s.size[2] / 2 }, s.rotY, 0,
     // A piece of furniture is one box around legs, arms and air, and so is a stair rail: it stops the player, not the crosshair.
     { guard: s.kind === 'furniture' || s.kind === 'handrail' });
-  // For the same reason nobody jumps onto it: they would stand on air.
-  if (s.kind === 'furniture' && s.size[1] < LOW) physics.addBox({ x: s.center[0], y: s.center[1] + LOW / 2, z: s.center[2] }, { x: s.size[0] / 2, y: (s.size[1] + LOW) / 2, z: s.size[2] / 2 }, s.rotY, 0, { guard: true });
+  // For the same reason nobody jumps onto it: they would stand on air. A bed, a bench and a lounger do hold them.
+  if (s.kind === 'furniture' && s.size[1] < LOW) {
+    const [w, h, d] = s.size; const [x0, z0, x1, z1] = TAKEN[s.id] ?? [-w / 2, -d / 2, w / 2, d / 2]; const [dx, dz] = rotate((x0 + x1) / 2, (z0 + z1) / 2, s.rotY);
+    physics.addBox({ x: s.center[0] + dx, y: s.center[1] + LOW / 2, z: s.center[2] + dz }, { x: (x1 - x0) / 2, y: (h + LOW) / 2, z: (z1 - z0) / 2 }, s.rotY, 0, { guard: true });
+  }
 }
 
 function addRamp(physics: PhysicsWorld, r: Ramp): void {

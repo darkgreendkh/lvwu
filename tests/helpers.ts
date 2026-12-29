@@ -14,7 +14,7 @@ export async function makeWorld(doorsOpen = true) {
   const house = expandHouse();
   buildColliders(physics, house);
   const doors = house.doors.map((d) => new Door(d, physics, () => new THREE.Object3D(), doorsOpen));
-  const player = new PlayerController(new THREE.PerspectiveCamera());
+  const camera = new THREE.PerspectiveCamera(); const player = new PlayerController(camera);
   const start = (x: number, y: number, z: number): void => {
     player.attach(physics, { position: new THREE.Vector3(x, y, z), yaw: 0 });
     for (let i = 0; i < 20; i++) tick(0, false);
@@ -42,5 +42,13 @@ export async function makeWorld(doorsOpen = true) {
       if (y !== undefined && Math.abs(player.position.y - y) > 0.12) throw new Error(`at ${x}, ${z}: y ${player.position.y.toFixed(2)}, wanted ${y}`);
     }
   };
-  return { physics, house, doors, player, start, tick, face, route };
+  return { physics, house, doors, camera, player, start, tick, face, route };
 }
+
+export type World = Awaited<ReturnType<typeof makeWorld>>;
+/** Runs or walks from one spot toward another for a while, jumping whenever it can. */
+export const hop = (w: World, from: [number, number, number], to: [number, number], { run = false, dt = 1 / 60, time = 2.5, first = 0 } = {}): number => {
+  w.start(...from); w.face(...to); let high = -Infinity;
+  for (let t = 0; t < time; t += dt) { if (t >= first) w.player.jump(); w.tick(1, run, dt); high = Math.max(high, w.player.position.y); }
+  return high;
+};

@@ -91,6 +91,9 @@ export class Household {
     this.cat.onPet = (awake) => { if (awake) this.play('meow', this.cat.group.position, 0.8, this.cat.mind.out); };
     this.cat.mind.onMeow = () => this.play('meow', this.cat.group.position, 0.55, this.cat.mind.out);
     this.cat.onPaw = (at, yaw) => this.paws.lay(at.x, at.y + 0.006, at.z, yaw, onBoards(at.x, at.z) ? () => 0 : snowHeight);
+    // Nobody jumps onto the bench while the cat sleeps there.
+    const { at: [catX, catY, catZ] } = catSpot({ fire: false, night: true, fall: false, snow: false });
+    this.catsPlace = physics.addBox({ x: catX, y: catY + 0.4, z: catZ }, { x: 0.45, y: 0.45, z: 0.2 }, 0, 0, { guard: true }); this.catsPlace.setEnabled(false);
     this.boat = new Boat(extras.boat, extras.oar, extras['boat-cap'], surfaces.make('wicker'));
     this.boat.onStroke = () => this.play('oar', this.boat.seat.position, 0.8);
     this.boat.onBoard = (seat) => this.onBoard?.(seat);
@@ -116,6 +119,7 @@ export class Household {
     this.interactables.push({ object, prompt: () => (this.reading ? null : prompt), interact: () => { book.show(); this.play('page', undefined, 1); this.onRead?.(book); } });
   }
 
+  private readonly catsPlace: ReturnType<PhysicsWorld['addBox']>;
   private eyes = new THREE.PerspectiveCamera();
   /** 0..1: how far a book has come before the eyes; and the lens for it. */
   get held(): number { return Math.max(...this.books.map((b) => b.held)); }
@@ -182,6 +186,8 @@ export class Household {
     if (this.fridge.update(dt, o.feet, o.exposure)) moved = true;
     SPILL.value.x = this.fridge.spill * FRIDGE_SPILL;
     const upstairs = this.cat.spot.room !== 'hall';
+    // Whoever stands there already gets down first.
+    if (this.catsPlace.isEnabled() !== upstairs && (!upstairs || o.feet.distanceTo(this.cat.group.position) > 0.9)) this.catsPlace.setEnabled(upstairs);
     Object.assign(this.cat.mind.floor.open, o.ways);
     if (this.cat.update(dt, o.eye, upstairs ? o.seen.first : o.seen.ground)) moved = true;
     this.wildlife.group.visible = o.outside;

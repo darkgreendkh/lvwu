@@ -62,14 +62,14 @@ export class PhysicsWorld {
    * invisible guard: it blocks the player but never occludes interaction (see GROUP_GUARD).
    */
   addBox(center: THREE.Vector3Like, halfExtents: THREE.Vector3Like, rotationY = 0, tiltX = 0,
-    opts: { guard?: boolean } = {}): void {
+    opts: { guard?: boolean } = {}): RAPIER.Collider {
     _euler.set(tiltX, rotationY, 0, 'YXZ');
     _quat.setFromEuler(_euler);
     const desc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
       .setTranslation(center.x, center.y, center.z)
       .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w });
     if (opts.guard) desc.setCollisionGroups(GUARD_GROUPS);
-    this.addCollider(desc);
+    return this.addCollider(desc);
   }
 
   addCylinder(center: THREE.Vector3Like, radius: number, halfHeight: number): void {
@@ -139,6 +139,13 @@ export class PhysicsWorld {
     const groups = opts.throughGuards ? RAY_THROUGH_GUARDS : undefined;
     const hit = this.world.castRay(ray, maxDist, true, undefined, groups, this.rayExclude ?? undefined);
     return hit ? hit.timeOfImpact : null;
+  }
+
+  /** Whether an upright capsule standing with its foot at `foot` would touch nothing, guards included. */
+  hasRoom(foot: THREE.Vector3Like, halfHeight: number, radius: number): boolean {
+    this.syncBroadPhase();
+    const at = { x: foot.x, y: foot.y + halfHeight + radius, z: foot.z };
+    return !this.world.intersectionWithShape(at, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Capsule(halfHeight, radius), undefined, undefined, this.rayExclude ?? undefined);
   }
 
   /** The collider castRayDown skips (PlayerController registers its capsule); null clears it. */

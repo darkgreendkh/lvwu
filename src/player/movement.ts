@@ -67,3 +67,6 @@ export function applyLook(yaw: number, pitch: number, dx: number, dy: number): {
 export function integrateVertical(vy: number, grounded: boolean, dt: number): number {
   return grounded ? 0 : vy + PLAYER.gravity * dt;
 }
+
+/** How fast one leaves the ground to get PLAYER.jumpHeight high. */
+export const JUMP_SPEED = Math.sqrt(-2 * PLAYER.gravity * PLAYER.jumpHeight);

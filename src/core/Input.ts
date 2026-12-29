@@ -111,8 +111,8 @@ export class Input {
       for (const cb of this.lockCallbacks) cb(false);
       return;
     }
-    // Arrow keys walk here; they must not move a slider left in focus on the pause page.
-    if (this.active && e.code.startsWith('Arrow')) e.preventDefault();
+    // Arrow keys walk and the space bar jumps here; they must not move a slider or press a button left in focus on the pause page.
+    if (this.active && (e.code.startsWith('Arrow') || e.code === 'Space')) e.preventDefault();
     this.keys.add(e.code);
     if (e.repeat) return;
     if (this.active && this.onPress?.(e.code)) return;

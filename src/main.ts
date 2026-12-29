@@ -128,14 +128,18 @@ async function start(): Promise<void> {
   world.swing.onCreak = (gain) => sound.play('rope', { at: world.swing.ropes, gain, outdoors: true, pitch: 0.94 + 0.12 * Math.random() });
   const rugs = [
     ...expandHouse().furniture.filter((f) => f.type === 'rug').map((f) => ({ x: f.base[0], y: f.base[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
+    // Bedding and cushions are soft as well; the feet stand on top of them.
+    ...expandHouse().furniture.filter((f) => f.type === 'bed' || f.type === 'lounger').map((f) => ({ x: f.base[0], y: f.base[1] + f.size[1], z: f.base[2], w: f.size[0], d: f.size[2] })),
     // The study rug and the corridor runner belong to the fixed parts (blender/upstairs.py).
     { x: 3.7, y: 3.3, z: 2.35, w: 2.9, d: 1.7 }, { x: 2.8, y: 3.3, z: -0.16, w: 4.4, d: 0.8 },
   ];
   const steps = new Footsteps((weight) => {
     const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position));
-    sound.step(surface, soft, weight);
+    sound.step(surface, soft, player.crouching ? weight * 0.5 : weight);
     if (surface === 'snow') world.household?.step(player.position, player.yaw);
   });
+  // Pushing off sounds like a light step; landing is heard by `steps` itself.
+  player.onJump = () => { const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position)); sound.step(surface, soft, 0.6); };
   const photo = new Photo(camera, hud, () => settings.fov);
   let shutter = false;
   // The radio: the user's own folder of music, or the pieces it came with.
@@ -168,6 +172,8 @@ async function start(): Promise<void> {
       if (!book.open) hud.setHint(null);
       return true;
     }
+    if (code === 'Space') { player.jump(); return true; }
+    if (code === 'KeyC') { player.crouch(); return true; }
     if (code === 'KeyP') { photo.toggle(); return true; }
     if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
     if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {

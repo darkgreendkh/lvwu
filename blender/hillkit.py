@@ -46,7 +46,7 @@ def lamp(circuit, m, x, y, z, watts, r=.045): v = m @ Vector((x, y, z)); LAMPS[c
 class Bulk:
     """Many faces in one mesh; picture corners in metres. With `cut` it brings its own place in the baked light: whole sheets instead of a scrap for every tile."""
     def __init__(s): s.v, s.f, s.u, s.c, s.sheets = [], [], [], [], 0
-    def grid(s, rows, close=False, flip=False, cut=None):
+    def grid(s, rows, close=False, flip=False, cut=None, skip=None):
         n0 = len(s.v); m = len(rows[0])
         for r_ in rows: s.v.extend(tuple(p) for p in r_)
         us = [0.0]
@@ -58,7 +58,7 @@ class Bulk:
         for i in range(len(rows) - 1):
             for j in range(m if close else m - 1):
                 k = (j + 1) % m; f = (n0 + i * m + j, n0 + i * m + k, n0 + (i + 1) * m + k, n0 + (i + 1) * m + j)
-                if len({s.v[q_] for q_ in f}) < 3: continue
+                if len({s.v[q_] for q_ in f}) < 3 or skip and skip(i, j): continue
                 u = [(a + off[0], b + off[1]) for a, b in ((us[j], w[i]), (us[j + 1], w[i]), (us[j + 1], w[i + 1]), (us[j], w[i + 1]))]
                 c = [(cut[q_ - n0][0] + base, cut[q_ - n0][1] + 2) for q_ in f] if cut else [(0, 0)] * 4
                 s.f.append(f[::-1] if flip else f); s.u.append(u[::-1] if flip else u); s.c.append(c[::-1] if flip else c)
@@ -76,9 +76,9 @@ def halves(p, side, up, r, n=4):
     return [p + side * (r * math.cos(math.pi * i / (n - 1))) + up * (r * math.sin(math.pi * i / (n - 1))) for i in range(n)]
 
 
-def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.5, ridge=.36, small=1.0, course=.42, curl=True, gables=True):
+def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.5, ridge=.36, small=1.0, course=.42, curl=True, gables=True, close=None):
     """A tiled roof over a rectangle 2A by 2B (its eaves), ridge along x. g: how far in the gables stand (0: a plain gable roof; B or more: all four sides meet at the top).
-    Every side is one sheet, ribs and the step at each row of tiles in it. Without `curl` the ridge ends plainly; without `gables` whoever calls closes them."""
+    Every side is one sheet, ribs and the step at each row of tiles in it. Without `curl` the ridge ends plainly; without `gables` whoever calls closes them. close: (x, z, y) of the walls under a plain gable: it stands on them, half as wide as z, from y up."""
     curve = lambda d: H * (.60 * (d / B) + .40 * (d / B) ** 2); hipped = g > 0; g_ = min(g, B); rib *= small ** .5
     def y(d, s): return ye + curve(d) + lift * max(0.0, 1 - s / corner) ** 2.2 * max(0.0, 1 - d / (B * .75))          # d: in from the eave, s: along it from the nearest corner
     out = lambda d, s: .16 * max(0.0, 1 - s / corner) ** 2 * max(0.0, 1 - d / 1.2) if hipped else 0
@@ -88,42 +88,49 @@ def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.
         for i in range(n):          # one rib and one hollow
             u = -half + step * i
             for du, h in ((0, .062), (.17, .046), (.28, .004), (.5, -.012), (.72, .004), (.83, .046)): us.append(u + step * du); hs.append(h * small)
-        us.append(half); hs.append(.062 * small); R_ = max(reach(abs(u)) for u in us); k = max(2, round(R_ / course)); ds = [0.0]
+        us.append(half); hs.append(.062 * small)
+        if hipped and top < half and g < B:          # the sheet ends sharply at the gable
+            more = [e * (top + v) for e in (-1, 1) for v in (0, 1e-3)]; hs += [float(np.interp(u, us, hs)) for u in more]; us += more; at = sorted(range(len(us)), key=lambda i: us[i]); us, hs = [us[i] for i in at], [hs[i] for i in at]
+        R_ = max(reach(abs(u)) for u in us); k = max(2, round(R_ / course)); ds = [0.0]
         for j in range(k): ds += [R_ * j / k + (.0 if j else 1e-3), R_ * (j + 1) / k - 1e-3]
         rows, cut = [], []
         for j, d in enumerate(ds):
             row = []
             for u, h in zip(us, hs):
                 r_ = max(0.0, reach(abs(u))); e = min(d, r_); p = P_(u, e); lap = 0 if j == 0 else (.016 if j % 2 else 0.0) * small
-                row.append(p + Vector((0, (-.075 if j == 0 else h + lap), 0))); cut.append((u + 20, e + (0 if j else -.12)))
+                row.append(p + Vector((0, ((-.084 if curl else -.075) if j == 0 else h + lap), 0))); cut.append((u + 20, e + (0 if j else -.12)))
             rows.append(row)
-        tiles.grid(rows, cut=cut)
+        tiles.grid(rows, cut=cut, skip=lambda i, j: abs(reach(abs(us[j])) - reach(abs(us[j + 1]))) > .5 and ds[i + 1] > min(reach(abs(us[j])), reach(abs(us[j + 1]))) + .02)
         # From below: boards and rafters, which take their light from one card under the eave.
         # A deep one bends away from a flat card: it gets several, one behind the other.
-        vs = np.linspace(-half, half, max(5, round(half * 2 / .8)) + 1); deep = min(R_, wall_in + .3); m = max(2, round(2 * half / .42)); bands = 1 if curl else max(1, round(deep / .7))
+        vs = np.linspace(-half, half, max(5, round(half * 2 / (.2 if curl else .8))) + 1); deep = min(R_, wall_in + .3); m = max(2, round(2 * half / .42)); bands = 1 if curl and deep < 2.1 else max(1, round(deep / .7))
         for q in range(bands):
             d0, d1 = deep * q / bands, deep * (q + 1) / bands; under = Bulk()
-            under.grid([[P_(u, min(d0 + (d1 - d0) * t, max(0, reach(abs(u))))) - Vector((0, .085, 0)) for u in vs] for t in (0, .5, 1)], flip=True); parts = [under.object('under', W, smooth=False)]
+            rows = [[P_(u, min(d0 + (d1 - d0) * t, max(0, reach(abs(u))))) - Vector((0, .091 if curl else .085, 0)) for u in vs] for t in (0, .5, 1)]
+            if curl and not q: rows.insert(0, [p + Vector((0, .0075, 0)) for p in rows[0]])          # its edge meets the lip of the tiles
+            under.grid(rows, flip=True); parts = [under.object('under', W, smooth=False)]
             for i in range(m):
                 u = -half + 2 * half * (i + .5) / m; L_ = min(d1, reach(abs(u)))
                 if L_ < .5 and not q: continue
                 parts.append(beam(P_(u, max(d0, .05)) - Vector((0, .13, 0)), P_(u, L_) - Vector((0, .13, 0)), .07 * small, .08 * small, W))
             a, b, c = P_(-half, d0), P_(half, d0), P_(0, d1); mid = P_(0, d0); inn = c - mid; drop = Vector((0, -.20 * small - .02, 0)); a.y = b.y = mid.y
-            obs.extend(one_light(parts, a + drop, b - a, inn) if curl else one_light(parts, b + drop, a - b, inn))      # facing down, as it should (the temple's look up: turning them means lighting it anew)
+            obs.extend(one_light(parts, b + drop, a - b, inn))      # it looks down, as the boards do
     for s in (1, -1):
         slope(lambda u, d, s=s: Vector((s * (u + math.copysign(out(d, A - abs(u)), u)), y(d, max(0, A - abs(u))), s * (B - d + out(d, A - abs(u))))), A, (lambda u: B if u <= top else max(0, A - u)) if hipped else (lambda u: B))
         if hipped: slope(lambda u, d, s=s: Vector((s * (A - d + out(d, B - abs(u))), y(d, max(0, B - abs(u))), -s * (u + math.copysign(out(d, B - abs(u)), u)))), B, lambda u: min(g_, B - u))
-    def spine(pts, w, h):
-        """A ridge of stacked tiles with a round back."""
+    def spine(pts, w, h, foot=.05 if curl else .15):
+        """A ridge of stacked tiles with a round back; `foot`: how far it goes down into the hollows of the tiles."""
         b = Bulk(); rows, cut = [], []; run = 0.0
         for i, p in enumerate(pts):
             t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized(); side = t.cross(Vector((0, 1, 0))).normalized(); up = Vector((0, 1, 0)); w2 = w / 2; run += (p - pts[i - 1]).length if i else 0
-            half_ = [(1.25, (-.05 if curl else -.15) / h), (1.25, .22), (.8, .24), (.8, .62), (1.12, .65), (.9, .86), (.4, 1)]; prof = half_ + [(-a, c) for a, c in half_[::-1]]
+            half_ = [(1.25, -foot / h), (1.25, .22), (.8, .24), (.8, .62), (1.12, .65), (.9, .86), (.4, 1)]; prof = half_ + [(-a, c) for a, c in half_[::-1]]
             rows.append([p + side * w2 * a + up * h * c for a, c in prof]); cut += [(k * .07 + 20, run) for k in range(len(prof))]
-        b.grid(rows, flip=True, cut=cut); b.fan(rows[0]); b.fan(rows[-1], True); return b.object('ridge', 'tile-grey', smooth=False)
+        b.grid(rows, flip=True, cut=cut); b.fan(rows[0]); b.fan(rows[-1], True)
+        if curl: b.grid([[q[-1], q[0]] for q in rows], flip=True, cut=[(20 + u, c[1]) for c in cut[::len(prof)] for u in (0, w * 1.25)])      # from below
+        return b.object('ridge', 'tile-grey', smooth=False)
     yt = ye + H
     if not hipped or g < B:
-        n = 8; obs.append(spine([Vector((top * (2 * i / n - 1), yt + (.10 + .16 * abs(2 * i / n - 1) ** 3 if curl else .02 + .03 * abs(2 * i / n - 1) ** 3) * small, 0)) for i in range(n + 1)], .24 * small, ridge * small))
+        n = 8; obs.append(spine([Vector((top * (2 * i / n - 1), yt + (.10 + .16 * abs(2 * i / n - 1) ** 3 if curl else .02 + .03 * abs(2 * i / n - 1) ** 3) * small, 0)) for i in range(n + 1)], .24 * small, ridge * small, .30 if curl else .15))
         for s in (-1, 1):            # the curl at each end, then down along the gable
             if curl: obs.append(tube([(s * (top + .02 + .20 * small * math.sin(a_) - .10 * small), yt + ridge * small * .5 + .42 * small * (1 - math.cos(a_)) * .8, 0) for a_ in np.linspace(0, 2.5, 8)], [(.11 * (1 - i / 8) + .025) * small for i in range(8)], 'tile-grey', segs=8))
             for z_ in (-1, 1): obs.append(spine([Vector((s * (top - .06), y(d, 9 if hipped else 0) + .05, z_ * (B - d))) for d in np.linspace(g_ if hipped else .02, B, 7)], .17 * small, .20 * small))
@@ -133,10 +140,15 @@ def roof(A, B, ye, H, g=9.0, lift=.35, corner=2.2, over=.25, rib=.25, wall_in=1.
         if g >= B: obs.append(lathe([(0, .52), (.05, .46), (.10, .36), (.07, .25), (.13, .16), (.17, .06), (.15, 0)], (0, yt, 0), 'tile-grey', segs=16))
     if not hipped or g < B:          # gable walls and barge boards
         for s in (-1, 1):
-            x_ = s * (top - over); lo = g_ if hipped else 0; b = Bulk(); ds = np.linspace(lo, B, 7)
-            if gables: b.fan([Vector((x_, y(d, 9) - .08, z_ * (B - d))) for z_, dd in ((-1, ds), (1, ds[::-1])) for d in dd], s > 0); b.fan([Vector((x_ - s * .02, y(d, 9) - .08, z_ * (B - d))) for z_, dd in ((-1, ds), (1, ds[::-1])) for d in dd], s < 0); obs.append(b.object('gable', W, smooth=False))
-            for z_ in (-1, 1) if gables else ():
-                for d0, d1 in zip(ds, ds[1:]): wood.append(beam((s * (top - .03), y(d0, 9) - .12, z_ * (B - d0 + .02)), (s * (top - .03), y(d1, 9) - .12, z_ * (B - d1 - .02)), .035, .31 * small, W))
+            if not gables: continue
+            lo = g_ if hipped else 0; b = Bulk(); ds = np.linspace(lo, B, 13); x_, z1, foot = close or (top - over, B - lo, None); x_ *= s; e_ = 9 if hipped else top - abs(x_); up = [(z, y(B - abs(z), e_) - .073) for z in np.linspace(-z1, z1, 25)]
+            wall = lambda x: [Vector((x, h, z)) for z, h in ([(-z1, foot)] if close else []) + up + ([(z1, foot)] if close else [])]
+            b.fan(wall(x_), s < 0); b.fan(wall(x_ - s * .02), s > 0); b.grid([wall(x_ - s * .02), wall(x_)], close=True, flip=s < 0); obs.append(b.object('gable', W, smooth=False))
+            if hipped: b = Bulk(); b.grid([[Vector((s * x, h - .012, z)) for z, h in up] for x in (top - over - .02, top)], flip=s > 0); obs.append(b.object('under', W, smooth=False))
+            # The board along the slope is one piece over the top; a thinner one on it carries the last tiles.
+            line = [(-(B - d + (.02 if d == lo else 0)), y(d, 9 if hipped else 0)) for d in ds]; line += [(-z, h) for z, h in line[-2::-1]]
+            for x0, x1, up, dn in ((top - .048, top + .004, -.03, -.12 - .155 * small), (top - .044, top - .058 + .106 * small, .012, -.045)):
+                b = Bulk(); rows = [[Vector((s * u, h + v, z)) for u, v in ((x0, up), (x1, up), (x1, dn), (x0, dn))] for z, h in line]; b.grid(rows, close=True, flip=s > 0); b.fan(rows[0], s < 0); b.fan(rows[-1], s > 0); wood.append(b.object('barge', W, smooth=False))
     return obs + wood + [tiles.object('tiles', 'tile-grey')]
 
 
@@ -196,12 +208,15 @@ def round_wall(w, h, cx, cy, R0, n=40, t=.07):
 
 def yard_wall(ax, az, bx, bz, y, h=2.05, t=.34):
     """A wall washed in ochre under a small roof of tiles."""
-    L_ = math.hypot(bx - ax, bz - az); turn = math.atan2(-(bz - az) / L_, (bx - ax) / L_); out = [box((L_, h - .35, t), (0, .35 + (h - .35) / 2, 0), 'ochre', bevel=0), box((L_ + .02, .40, t + .08), (0, .18, 0), 'stone', bevel=.01, grain='y'), box((L_ + .05, .10, t + .16), (0, h + .04, 0), 'tile-grey', bevel=.01)]; b = Bulk(); n = round(L_ / .25); step = (L_ + .06) / n
+    L_ = math.hypot(bx - ax, bz - az); turn = math.atan2(-(bz - az) / L_, (bx - ax) / L_); out = [box((L_, h - .35, t), (0, .35 + (h - .35) / 2, 0), 'ochre', bevel=0), box((L_ + .02, .40, t + .08), (0, .18, 0), 'stone', bevel=.01, grain='y'), box((L_ + .05, .10, t + .16), (0, h + .04, 0), 'tile-grey', bevel=.01), box((L_ + .05, .03, .70), (0, h + .069, 0), 'tile-grey', bevel=0)]; b = Bulk(); n = round(L_ / .25); step = (L_ + .06) / n
     for sd in (-1, 1):
         us = [(-L_ / 2 - .03 + step * (i + du), e) for i in range(n) for du, e in ((0, .048), (.2, .03), (.35, 0), (.65, 0), (.8, .03))] + [(L_ / 2 + .03, .048)]
         rows = [[Vector((-sd * u if False else u, h + .30 + e - .30 * d / .36 * .7, sd * d)) for u, e in us] for d in (0, .18, .36)] + [[Vector((u, h + .05, sd * .36)) for u, _ in us]]
         b.grid(rows, flip=sd > 0, cut=[(u + 20, d) for d in (0, .2, .4, .45) for u, _ in us])
-    b.grid([halves(Vector((x, h + .30, 0)), Vector((0, 0, 1)), Vector((0, 1, 0)), .085, 6) for x in (-L_ / 2 - .06, L_ / 2 + .06)], flip=True, cut=[(k * .06 + 20, v) for v in (0, L_) for k in range(6)]); out.append(b.object('wall-tiles', 'tile-grey')); return set_down(out, placed((ax + bx) / 2, y, (az + bz) / 2, turn))
+    # Its ridge reaches down into the hollows; both ends are closed.
+    back = [[Vector((x, h + .20, .085)), *halves(Vector((x, h + .30, 0)), Vector((0, 0, 1)), Vector((0, 1, 0)), .085, 6), Vector((x, h + .20, -.085))] for x in (-L_ / 2 - .06, L_ / 2 + .06)]; b.grid(back, flip=True, cut=[(k * .06 + 20, v) for v in (0, L_) for k in range(8)])
+    for row, e in zip(back, (-1, 1)): x = e * (L_ / 2 + .028); b.fan(row, e > 0); b.fan([Vector((x, h + .05, -.355)), Vector((x, h + .10, -.355)), Vector((x, h + .33, 0)), Vector((x, h + .10, .355)), Vector((x, h + .05, .355))], e < 0)
+    out.append(b.object('wall-tiles', 'tile-grey')); return set_down(out, placed((ax + bx) / 2, y, (az + bz) / 2, turn))
 
 
 def words(text, tall, mat, m, down=False):

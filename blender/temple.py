@@ -59,7 +59,7 @@ def gate():
     for s in (-1, 1):
         leaf = [box((1.33, 2.38, .06), (.665, 1.34, 0), P, bevel=.006, grain='y')] + one_light([lathe([(0, 0), (.028, 0), (.022, .018), (0, .026)], (.18 + i * .245, .42 + j * .46, s * -.03), 'bronze', segs=8, rot=(s * -90, 0, 0)) for i in range(5) for j in range(5)], (0.02, .2, s * -.07), (1.29, 0, 0), (0, 2.3, 0))
         p += set_down(leaf, placed(s * 1.34, 0, -.10, math.radians(83 if s < 0 else 97)))
-    p += plaque('望湖寺', 1.55, .56, 3.02, 1.17); p += cased('temple', m, -1.05, 2.40, 1.05, 12) + cased('temple', m, 1.05, 2.40, 1.05, 12); p += roof(2.75, 2.15, 3.52, 1.45, g=0, lift=.26, corner=1.5, small=.9, wall_in=1.15) + ceiling(2.46, 1.13, 3.60, 3.96, sides=False); set_down(p, m)
+    p += plaque('望湖寺', 1.55, .56, 3.02, 1.17); p += cased('temple', m, -1.05, 2.40, 1.05, 12) + cased('temple', m, 1.05, 2.40, 1.05, 12); p += roof(2.75, 2.15, 3.52, 1.45, g=0, lift=.26, corner=1.5, small=.9, wall_in=9, close=(2.47, 1.14, 3.60)) + ceiling(2.46, 1.13, 3.60, 4.01, sides=False); set_down(p, m)
     for s in (-1, 1): x0, x1 = TX + s * 1.95, TX + s * 4.3; p += yard_wall(min(x0, x1), T['gateZ'], max(x0, x1), T['gateZ'], TY, 1.95)
     return p
 
@@ -72,9 +72,9 @@ def hall():
     for z in (ZF, ZB): p += [box((10.5, .34, .20), (0, F1 + CH - .16, z), W, bevel=.016, grain='x'), box((11.0, .11, .34), (0, F1 + CH + .065, z), W, bevel=.012, grain='x')]; p += [q_ for x in XC + ((-2.27, 0, 2.27) if z == ZF else ()) for q_ in bracket(x, F1 + CH + .12, z, 1 if z > 0 else -1, .85)]
     for x in (-5.0, 5.0): p += [box((.20, .34, ZF - ZB + .3), (x, F1 + CH - .16, (ZF + ZB) / 2), W, bevel=.016, grain='z'), box((.34, .11, ZF - ZB + .7), (x, F1 + CH + .065, (ZF + ZB) / 2), W, bevel=.012, grain='z')]; p += [q_ for z in (ZW, -.6) for q_ in set_down(bracket(0, 0, 0, 1, .85), placed(x, F1 + CH + .12, z, math.pi / 2 * (1 if x > 0 else -1)))]
     # Between the brackets the wall goes on up to the rafters.
-    p += [box((10.0, .92, .05), (0, F1 + CH + .56, z), 'ochre', bevel=0) for z in (ZF - .03, ZB + .03)] + [box((.05, .92, ZF - ZB), (x, F1 + CH + .56, (ZF + ZB) / 2), 'ochre', bevel=0) for x in (-4.97, 4.97)]
+    p += [box((10.0, .97, .05), (0, F1 + CH + .585, z), 'ochre', bevel=0) for z in (ZF - .03, ZB + .03)] + [box((.05, 1.02, ZF - ZB), (x, F1 + CH + .60, (ZF + ZB) / 2), 'ochre', bevel=0) for x in (-4.97, 4.97)]
     for x in XC: p.append(box((.12, .24, ZF - ZW), (x, F1 + CH - .35, (ZF + ZW) / 2), W, bevel=.01, grain='z'))
-    p += [box((.16, CH - .3, ZW - ZB - .3), (x, F1 + (CH - .3) / 2, (ZW + ZB) / 2), 'ochre', bevel=0) for x in (-5.0, 5.0)] + [box((9.8, CH - .3, .16), (0, F1 + (CH - .3) / 2, ZB), 'ochre', bevel=0)] + [box((10, .05, 5.3), (0, F1 + CH + .10, -.6), W, bevel=0, grain='x'), box((10, .16, .12), (0, F1 + CH - .42, ZW), W, bevel=.01, grain='x')]
+    p += [box((.16, CH - .3, ZW - ZB - .3), (x, F1 + (CH - .3) / 2, (ZW + ZB) / 2), 'ochre', bevel=0) for x in (-5.0, 5.0)] + [box((9.8, CH - .3, .16), (0, F1 + (CH - .3) / 2, ZB), 'ochre', bevel=0)] + [box((10, .05, 5.3), (0, F1 + CH + .10, -.6), W, bevel=0, grain='x'), box((10, .16, .12), (0, F1 + CH - .42, ZW), W, bevel=.01, grain='x')] + one_light([box((10 / 42 + .006, .025, ZF - ZW - .1), (-5 + 10 / 42 * (i + .5), F1 + CH + .02 + .004 * (i % 2), (ZF + ZW) / 2), W, bevel=.002, grain='z') for i in range(42)], (-4.95, F1 + CH - .01, ZW + .07), (9.9, 0, 0), (0, 0, ZF - ZW - .18))      # over the porch
     for a, b in zip(XC, XC[1:]):
         k = 4 if b - a > 2 else 2; w = (b - a - .32) / k
         for i in range(k):
@@ -98,7 +98,7 @@ def bell():
     for s in (-1.05, 1.05): p += [box((2.6, .20, .13), (0, 2.86, s), W, bevel=.012, grain='x'), box((.13, .20, 2.6), (s, 2.70, 0), W, bevel=.012, grain='z')]
     p += [box((2.3, .20, .20), (0, 2.80, 0), W, bevel=.014, grain='x'), lathe([(0, 1.02), (.10, 1.01), (.24, .96), (.33, .84), (.365, .60), (.385, .30), (.43, .04), (.45, 0), (.41, 0), (.35, .30), (.32, .6), (.2, .86), (0, .9)], (0, 1.42, 0), 'bronze', segs=40), tube([(-.10, 2.42, 0), (-.08, 2.56, 0), (.08, 2.56, 0), (.10, 2.42, 0)], .035, 'bronze', segs=8), tube([(0, 2.55, 0), (0, 2.75, 0)], .03, 'black-metal', segs=6)]
     for h, a in ((1.55, .444), (1.86, .398), (2.12, .375), (2.28, .345)): p.append(lathe([(a - .02, 0), (a + .008, .004), (a + .008, .022), (a - .02, .026)], (0, h, 0), 'bronze', segs=40))
-    return set_down(p + roof(2.15, 2.15, 2.96, 1.75, g=9, lift=.42, corner=1.4, small=.85, wall_in=1.0) + ceiling(1.10, 1.10, 3.02, 3.52), m)
+    return set_down(p + roof(2.15, 2.15, 2.96, 1.75, g=9, lift=.42, corner=1.4, small=.85, wall_in=1.0) + ceiling(1.10, 1.10, 3.02, 3.59), m)
 
 
 def striker():
@@ -115,7 +115,7 @@ def monk_house():
         if i == 1: p += lattice(w, 2.25, x0, .28, b - .02) + lattice(w, 2.25, x0 + w, .28, b - .02)
         else: p += [box((2 * w, .95, .12), (x0 + w, .26 + .47, b), 'ochre', bevel=0)] + lattice(w, 1.36, x0, 1.21, b - .02, solid=.02) + lattice(w, 1.36, x0 + w, 1.21, b - .02, solid=.02)
     p += [box((2 * a, .36, .06), (0, 2.66, z), W, bevel=0, grain='x') for z in (b - .02, -b + .02)]
-    p += cased('temple', m, 0, 2.2, b + .5, 10, .85); return set_down(p + roof(a + .55, b + 1.0, 2.52, 1.25, g=0, lift=.12, corner=1.2, small=.85, wall_in=.9), m)
+    p += cased('temple', m, 0, 2.2, b + .5, 10, .85); return set_down(p + roof(a + .55, b + 1.0, 2.52, 1.25, g=0, lift=.12, corner=1.2, small=.85, wall_in=9, close=(a + .03, b + .06, 2.50)), m)
 
 
 def things():

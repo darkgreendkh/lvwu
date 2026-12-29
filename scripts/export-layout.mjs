@@ -28,7 +28,7 @@ await writeFile('build/layout.json', JSON.stringify({
   house: expandHouse(), decks: g.groundSolids(), waterY: g.WATER_Y, shoreline: g.SHORELINE,
   ground: { center: [cx, cz], size, samples: n, heights }, trees: treeSpots(),
   hill: { center: hillCentre, size, samples: n, heights: hillHeights }, hillLanterns: hill.LANTERNS.map((l) => ({ ...l, y: g.groundHeight(l.x, l.z) })), hillSolids: hill.hillSolids(),
-  hillWays: Object.entries(hill.TRAILS).map(([name, t]) => [t.points.map(([x, z]) => [x, z]), { main: 0.62, tea: 0.42, spring: 0.42, stair: 1.95 }[name]]), bamboo: JSON.parse(JSON.stringify(bamboo(), fine)), border: border(), creeper: JSON.parse(JSON.stringify(creeper(), fine)), wisteria: JSON.parse(JSON.stringify({ ...wisteria(), bloom: BLOOM, foliage: FOLIAGE }, fine)),
+  hillWays: Object.entries(hill.TRAILS).map(([name, t]) => [t.points.map(([x, z]) => [x, z]), { main: 0.62, tea: 0.42, spring: 0.42, hut: 0.4, stair: 1.95 }[name]]), bamboo: JSON.parse(JSON.stringify(bamboo(), fine)), border: border(), creeper: JSON.parse(JSON.stringify(creeper(), fine)), wisteria: JSON.parse(JSON.stringify({ ...wisteria(), bloom: BLOOM, foliage: FOLIAGE }, fine)),
 }));
 await vite.close();
 console.log('build/layout.json');

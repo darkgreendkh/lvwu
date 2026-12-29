@@ -720,19 +720,63 @@ def rock(seed):
 
 
 def log(seed):
-    r, bark = random.Random(seed), Mesh()
-    pts = [Vector((x, 0.13 + 0.03 * math.sin(x * 2 + seed), 0.05 * math.sin(x * 1.3))) for x in np.linspace(-1.5, 1.5, 9)]
-    bough(bark, pts, [0.175 - 0.012 * i + 0.01 * r.random() for i in range(9)], 12, lambda p: 0, 0.35)
-    for x, a, l in ((-0.4, 0.9, 0.35), (0.6, -0.7, 0.28), (1.0, 1.4, 0.5)):
-        p = Vector((x, 0.16, 0)); bough(bark, [p, p + Vector((0.3 * l, math.cos(a) * l, math.sin(a) * l))], [0.035, 0.015], 6, lambda p: 0, 0.35)
-    for x, s in ((-1.5, -1), (1.5, 1)):         # the sawn ends
-        rr = 0.175 if s < 0 else 0.085
-        c = pts[0 if s < 0 else -1]; b = len(bark.v); n = Vector((s, 0, 0))
-        for k in range(12):
-            a = 2 * math.pi * k / 12
-            bark.v.append(c + Vector((0, math.cos(a) * rr, math.sin(a) * rr))); bark.n.append(n); bark.uv.append((0.1 * math.cos(a), 0.1 * math.sin(a))); bark.c.append((0, 1.0, 1))
-        for k in range(1, 11): bark.f.append((b, b + k, b + k + 1) if s > 0 else (b, b + k + 1, b + k))
-    return bark, None
+    """A trunk that fell years ago: sunk into the ground, snapped off in splinters at both ends, the bark gone in places, stubs of branches, a fungus on its flank.
+    Corner colours, read by `logMaterial` in src/outdoors/undergrowth.ts: red fungus, green bare wood, blue how deep in a crack."""
+    r, m = random.Random(seed), Mesh(); rows, segs = 44, 22; L_ = 1.62; lump = lambda *q: noise.noise(Vector(q) + Vector((seed * 5.1, 0, 0)))
+    mid = lambda x: Vector((x, 0.075 - 0.012 * x - 0.030 * x * x + 0.02 * math.sin(x * 1.7 + 1), 0.10 * math.sin(x * 0.9 + 0.4)))
+    girth = lambda x: 0.182 - 0.022 * x + 0.05 * max(0.0, -x - 1.05) + 0.016 * math.sin(x * 3.1 + 2)
+    bare = lambda x, a: max(0.0, min(1.0, 2.2 * lump(x * 1.1, math.cos(a) * .8, math.sin(a) * .8) - 0.05)) if abs(x) < 1.35 else 0.0
+    def skin(x, a, k=1.0): return mid(x) + Vector((0, math.sin(a), math.cos(a))) * girth(x) * k * (1 + 0.10 * lump(x * 1.6, math.cos(a), math.sin(a)) + 0.05 * lump(x * 5, 3 * math.cos(a), 3 * math.sin(a)) - 0.05 * bare(x, a))
+    # How far each splinter of the ends reaches.
+    ends = {s: [0.09 * max(-.5, lump(9 * s, 1.6 * math.cos(q), 1.6 * math.sin(q)) * 1.9) + 0.07 * r.random() ** 2 + (0.08 if s < 0 else 0.03) * math.sin(q) for q in (2 * math.pi * k / segs for k in range(segs))] for s in (-1, 1)}
+    def put(p, n, uv, c): m.v.append(p); m.n.append(n); m.uv.append(uv); m.c.append(c); return len(m.v) - 1
+    grid = []
+    for i in range(rows + 1):
+        t = 2 * i / rows - 1; row = []
+        for k in range(segs + 1):
+            a = 2 * math.pi * k / segs; s = -1 if t < 0 else 1; x = L_ * t + s * ends[s][k % segs] * max(0.0, abs(t) * 4 - 3) ** 1.5; p = skin(x, a)
+            n = (skin(x, a + .05) - skin(x, a - .05)).cross(skin(x + .02, a) - skin(x - .02, a)).normalized(); n = n if n.dot(p - mid(x)) > 0 else -n
+            row.append(put(p, n, (k / segs, x), (0, bare(x, a), 0.72 + 0.28 * min(1, 1 + 1.6 * lump(x * 5, 3 * math.cos(a), 3 * math.sin(a))))))
+        grid.append(row)
+    for i in range(rows):
+        for k in range(segs): m.f.append((grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1]))
+    # Within the splinters the wood is rotten: a ragged hollow, dark toward the middle.
+    for s, row in ((-1, 0), (1, rows)):
+        rim = []
+        for depth, k_, dark in ((0.0, .93, .95), (.03, .74, .85), (.08, .50, .60), (.13, .22, .30)):
+            ring = []
+            for k in range(segs + 1):
+                a = 2 * math.pi * k / segs; x = L_ * s + s * (ends[s][k % segs] * (1 - depth * 3.4) - depth * (1 + .8 * lump(4 * k_, a, s))); p = skin(x, a, k_ * (1 + .12 * lump(a * 2, k_ * 5, s)))
+                ring.append(put(p, (Vector((s, 0, 0)) * .8 - Vector((0, math.sin(a), math.cos(a))) * .5).normalized(), (k / segs, depth), (0, 1, dark)))
+            rim.append(ring)
+        edge = [put(m.v[v].copy(), Vector((s, 0, 0)), (0, 0), (0, 1, .95)) for v in grid[row]]
+        for a_, b_ in zip([edge] + rim, rim):
+            for k in range(segs): q = (a_[k], b_[k], b_[k + 1], a_[k + 1]); m.f.append(q if s > 0 else q[::-1])
+        c = put(sum((m.v[v] for v in rim[-1][:-1]), Vector()) / segs - Vector((s * .03, 0, 0)), Vector((s, 0, 0)), (0, 0), (0, 1, .2))
+        for k in range(segs): q = (rim[-1][k], c, rim[-1][k + 1]); m.f.append(q if s > 0 else q[::-1])
+    # Stubs snapped off short, and one bough that still lies beside it.
+    for x, a, long, thick in ((-0.62, 1.05, .13, .042), (0.36, 2.35, .20, .036), (0.95, .75, .10, .030), (0.70, -.12, .62, .030)):
+        p = mid(x) + Vector((0, math.sin(a), math.cos(a))) * girth(x) * .8; d = Vector((.55, math.sin(a), math.cos(a))).normalized(); n0 = len(m.v)
+        way = [p + d * long * t + Vector((0, -.10 * t * t if long > .5 else .01 * t, .0)) for t in (0, .3, .6, .85, 1)]
+        if long > .5:
+            for i_, q in enumerate(way): q.y = max(.018, q.y - .05 * i_)
+        bough(m, way, [thick * 1.7, thick * 1.1, thick, thick * .86, thick * .60], 9, lambda p: 0, 0.0); tip = way[-1]; c = put(tip + d * thick * .9, d, (0, 0), (0, 1, .8)); last = c - 10
+        for k in range(9): m.c[last + k] = (0, 1, .9); m.f.append((last + k, last + k + 1, c))
+        for k in range(n0, c): m.c[k] = (0, m.c[k][1], .85)
+    # Brackets of a fungus, one above the other on the shady side.
+    for x, a, w in ((-.95, -.45 + math.pi, .075), (-.84, -.15 + math.pi, .055), (-1.03, .05 + math.pi, .045), (.12, .5, .06), (.22, .28, .045)):
+        o = mid(x) + Vector((0, math.sin(a), math.cos(a))) * girth(x) * .90; out = Vector((0, 0, math.copysign(1, math.cos(a)))); n = 10; top, low = [], []
+        for ring, k_, y, shade in ((top, 0, .012, .75), (top, .6, .010, .85), (top, 1, .0, 1.25), (low, 1, -.004, 1.2), (low, .4, -.022, .7)):
+            ring.append([put(o + (Vector((1, 0, 0)) * math.cos(q) + out * math.sin(q)) * w * k_ * (1 + .08 * math.sin(q * 5)) + Vector((0, y, 0)), Vector((0, 1 if ring is top else -1, 0)), (0, 0), (1, 0, shade)) for q in (math.pi * k / n * 1.10 - .16 for k in range(n + 1))])
+        for rings in (top, low):
+            for a_, b_ in zip(rings, rings[1:]):
+                for k in range(n):
+                    q = (a_[k], b_[k], b_[k + 1], a_[k + 1]); g = (m.v[q[1]] - m.v[q[0]]).cross(m.v[q[2]] - m.v[q[1]]); up = g.y > 0; m.f.append(q if up == (rings is top) else q[::-1])
+    # Faces look the way their corners' normals do.
+    for i, f in enumerate(m.f):
+        g = (m.v[f[1]] - m.v[f[0]]).cross(m.v[f[2]] - m.v[f[0]])
+        if g.dot(sum((m.n[v] for v in f), Vector())) < 0: m.f[i] = f[::-1]
+    return m, None
 
 
 def to_object(name, m, mat):

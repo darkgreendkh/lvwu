@@ -1,10 +1,11 @@
-"""Behind the gate, up to the temple's door: rough steps up the bank, flags through the bamboo, the tea house by its pond, the hot spring with the hut one changes in, and the long stairs. Light-map group `tea`.
+"""Behind the gate, up to the temple's door: rough steps up the bank, flags through the bamboo, the hot spring and the long stairs; the tea house by its pond and the hut one changes in are blender/huts.py. Light-map group `tea`.
 Places come from layout/hill.json, as in src/layout/hill.ts; what grows, the water and the rocks round it are drawn by the page."""
 from hillkit import *
+from huts import hut, ladle, tea_house
 
 r = random.Random(5)
-SPRING, POND, TEA, HUT = HILL['spring'], HILL['pond'], HILL['tea'], HILL['hut']
-main, to_tea, to_spring = (smooth_line(HILL[k], 24) for k in ('main', 'toTea', 'toSpring'))
+SPRING = HILL['spring']
+main, to_tea, to_spring, to_hut = (smooth_line(HILL[k], 24) for k in ('main', 'toTea', 'toSpring', 'toHut'))
 
 
 def bank():
@@ -21,7 +22,7 @@ def bank():
 
 def paths():
     i0 = next(i for i, q_ in enumerate(main) if q_[2] > 6.1); p = flags([(a[0], a[1]) for a in main[i0::14]] + [(-6.0, -49.2)], 1.25, .46, 3)
-    return p + flags([(a[0], a[1]) for a in to_tea[18:-6:12]], .85, .46, 5) + flags([(a[0], a[1]) for a in to_spring[14::12]], .85, .46, 7)
+    return p + flags([(a[0], a[1]) for a in to_tea[18:-6:12]], .85, .46, 5) + flags([(a[0], a[1]) for a in to_spring[14::12]], .85, .46, 7) + flags([(a[0], a[1]) for a in to_hut[4:-8:12]], .80, .44, 9)
 
 
 def stair():
@@ -39,34 +40,10 @@ def stair():
     return p
 
 
-def tea_house():
-    """Open to the south and the west; a round window in its back wall looks into the bamboo."""
-    (X, Z), Y, F0, (HW, HD) = TEA['at'], TEA['y'], TEA['floor'], TEA['half']; m = placed(X, Y, Z, TEA['turn']); p = []
-    for x in (-HW, -HW / 3, HW / 3, HW):
-        for z in (-HD, HD): p += [box((.13, 2.45, .13), (x, F0 + 1.2, z), W, bevel=.008, grain='y'), box((.24, .30, .24), (x, .10, z), 'old-stone', bevel=.03)]
-    p += planks(-HW - .1, HW + .1, -HD, HD, F0, W, .16) + planks(-HW - .1, HW + .1, HD, HD + 1.15, F0 - .03, 'teak', .135) + [box((2 * HW + .2, .16, .05), (0, F0 - .13, HD + 1.10), W, bevel=0, grain='x'), box((.05, .16, 2 * HD + 1.1), (-HW - .06, F0 - .13, .55), W, bevel=0, grain='z')]
-    for x in (-HW, 0, HW): p.append(box((.12, .5, .12), (x, .15, HD + 1.0), W, bevel=.006))
-    for z in (-HD, HD): p.append(beam((-HW - .35, F0 + 2.42, z), (HW + .35, F0 + 2.42, z), .11, .17, W))
-    for x in (-HW, HW): p.append(beam((x, F0 + 2.34, -HD - .2), (x, F0 + 2.34, HD + .2), .11, .15, W))
-    p += set_down(round_wall(2 * HW - .13, 2.3, .55, 1.22, .78), placed(0, F0, -HD)) + [box((.07, 2.3, 2 * HD - .13), (HW, F0 + 1.15, 0), 'lime', bevel=0), box((2 * HW, .03, 2 * HD), (0, F0 + 2.52, 0), W, bevel=0, grain='x')]
-    for i in range(3): x = -HW + (i + .5) * 2 * HW / 3; p += [tube([(x - .85, F0 + 2.12, HD + .02), (x + .85, F0 + 2.12, HD + .02)], .075, 'rattan', segs=10), box((1.70, .26, .010), (x, F0 + 2.24, HD + .02), 'rattan', bevel=0)]
-    for i in range(2):
-        for j in range(2): p += [box((1.72, .045, .92), (-.95 + 1.76 * i, F0 + .010, -.55 + .96 * j), 'linen-sand', bevel=0), *[box((1.72, .05, .035), (-.95 + 1.76 * i, F0 + .011, -.55 + .96 * j + s * .45), 'linen-green', bevel=0) for s in (-1, 1)]]
-    p += [box((1.35, .05, .70), (-.05, F0 + .36, -.05), 'walnut', bevel=.012, grain='x')] + [box((.07, .32, .55), (-.05 + s * .52, F0 + .18, -.05), 'walnut', bevel=.008, grain='y') for s in (-1, 1)]
-    for x, z in ((-.95, -.05), (.85, -.05), (-.05, .62)): p += soft_box(.52, .09, .52, (x, F0 + .085, z), 'linen-rust' if x > 0 else 'linen-green', r=.035, step=.07, seed=int(90 + 10 * x))
-    # The hearth in its box; the kettle on it, the pot and the cups are apart (blender/hill.py `loose`).
-    p += [box((.46, .03, .46), (1.55, F0 + .045, -.95), 'old-stone', bevel=.006)] + [box((.46, .20, .04), (1.55, F0 + .13, -.95 + s * .21), W, bevel=.008) for s in (-1, 1)] + [box((.04, .20, .38), (1.55 + s * .21, F0 + .13, -.95), W, bevel=0) for s in (-1, 1)] + [lathe([(0, .06), (.12, .07), (.15, .15), (.165, .20), (.15, .20), (.13, .12), (0, .10)], (1.55, F0 + .02, -.95), 'bronze', segs=20)]
-    p += [box((.50, 1.25, .012), (-1.85, F0 + 1.35, -HD + .06), 'paper', bevel=0), tube([(-2.13, F0 + 1.99, -HD + .065), (-1.57, F0 + 1.99, -HD + .065)], .014, W, segs=6), tube([(-2.13, F0 + .72, -HD + .065), (-1.57, F0 + .72, -HD + .065)], .018, W, segs=6)] + words('静聽竹', .30, 'soot', placed(-1.85, F0 + 1.36, -HD + .072), down=True)
-    p += [box((1.0, .34, .32), (-1.85, F0 + .19, -HD + .24), 'walnut', bevel=.008, grain='x'), lathe([(0, 0), (.05, 0), (.075, .08), (.055, .17), (.022, .22), (.028, .25), (.020, .25), (0, .20)], (-2.05, F0 + .36, -HD + .24), 'celadon', segs=20)]
-    p += cased('tea', m, 0, F0 + 1.95, .1, 14) + cased('tea', m, -HW + .1, F0 + 1.95, HD + .55, 9, .9)
-    p += [chunk((1.5, .44, .56), (-HW - .42, .02, -.1), (0, 0, 1), r, 'old-stone')]
-    return set_down(p, m), set_down(roof(HW + 1.0, HD + 1.35, F0 + 2.28, 1.55, g=0, lift=.16, corner=1.6, small=.85, wall_in=1.3), m)
-
-
 def basin():
     """Water runs from a bamboo spout into a bowl of stone."""
     x, z = 4.1, -33.35; y = ground(x, z)
-    return [lathe([(0, 0), (.30, 0), (.36, .10), (.37, .34), (.33, .36), (.28, .34), (.24, .22), (0, .20)], (x, y - .05, z), 'old-stone', segs=20), tube([(x - .75, y + .72, z + .1), (x - .02, y + .60, z)], .030, 'bamboo-pole', segs=8), tube([(x - .62, y - .1, z + .08), (x - .62, y + .86, z + .08)], .034, 'bamboo-pole', segs=8)]
+    return [lathe([(0, 0), (.30, 0), (.36, .10), (.37, .34), (.33, .36), (.28, .34), (.24, .22), (0, .20)], (x, y - .05, z), 'old-stone', segs=20), tube([(x - .75, y + .72, z + .1), (x - .02, y + .60, z)], .030, 'bamboo-pole', segs=8), tube([(x - .62, y - .1, z + .08), (x - .62, y + .86, z + .08)], .034, 'bamboo-pole', segs=8)] + ladle((x + .10, y + .315, z + .16), (x + .44, y + .36, z - .14))
 
 
 def spring():
@@ -77,18 +54,6 @@ def spring():
     for i in range(2): p.append(chunk((1.0, .16, .42), (SPRING['at'][0] + 3.95 - .32 * i, Y + .10 - .20 * i, z0 - .1), (0, 0, 1), r, 'old-stone'))
     f = Y + .355; bucket = [lathe([(0, .02), (.11, .02), (.12, .17), (.132, .17), (.122, 0), (0, 0)], (x0 - .55, f, z0 - .72), 'teak', segs=20)] + [lathe([(a, y), (a + .004, y), (a + .005, y + .013), (a + .001, y + .013)], (x0 - .55, f, z0 - .72), 'copper', segs=20) for a, y in ((.1265, .045), (.1295, .125))]
     return p + bucket + [box((.40, .055, .26), (x0 + .05, f + .03, z0 - .70), 'towel', bevel=.022, seg=2), box((.38, .055, .25), (x0 + .05, f + .085, z0 - .70), 'towel', bevel=.022, seg=2), box((.30, .02, .20), (x0 - .55, f + .01, z0 + .72), 'walnut', bevel=0), lathe([(0, 0), (.028, 0), (.034, .06), (.018, .10), (.018, .12), (0, .12)], (x0 - .60, f + .02, z0 + .72), 'celadon', segs=14), lathe([(0, 0), (.016, 0), (.024, .03), (.021, .03), (0, .008)], (x0 - .49, f + .02, z0 + .74), 'celadon', segs=12)]
-
-
-def hut():
-    (X, Z), (a, b) = HUT['at'], HUT['half']; m = placed(X, SPRING['y'] + .16, Z, HUT['turn']); p = []
-    p += [box((2 * a + .3, .5, 2 * b + 1.2), (0, .02, .45), 'old-stone', bevel=.02), box((1.6, .30, .55), (0, .02, b + 1.15), 'old-stone', bevel=.02)] + planks(-a, a, -b, b + .95, .36, 'teak', .15)
-    for x in (-a, a): p += [box((.12, 2.3, .12), (x, .3 + 1.15, z), W, bevel=.006, grain='y') for z in (-b, b, b + .85)] + [box((.06, 2.1, 2 * b), (x, .36 + 1.05, 0), W, bevel=0, grain='y')]
-    p += [box((2 * a, 2.1, .06), (0, .36 + 1.05, -b), W, bevel=0, grain='y')] + [box((.98, 2.1, .06), (s * (a - .49), .36 + 1.05, b), W, bevel=0, grain='y') for s in (-1, 1)] + [box((2 * a, .04, 2 * b), (0, 2.50, 0), W, bevel=0, grain='x')]
-    p += [box((.49, .72, .012), (-.51 + .51 * i, .36 + 1.78, b + .02), 'linen-green', bevel=0) for i in range(3)] + [beam((-a - .2, 2.62, z), (a + .2, 2.62, z), .10, .14, W) for z in (-b, b + .85)]
-    p += cased('tea', m, a - .1, 2.12, b + 1.0, 11, .9) + cased('tea', m, 0, 2.15, -.1, 9, .8) + [box((1.0, .05, .36), (-1.05, .78, b + .42), 'teak', bevel=.006, grain='x'), box((.06, .42, .3), (-1.45, .56, b + .42), 'teak', bevel=0), box((.06, .42, .3), (-.65, .56, b + .42), 'teak', bevel=0)]
-    # Within: a shelf with towels, and hooks.
-    p += [box((2 * a - .2, .04, .34), (0, 1.12, -b + .22), 'teak', bevel=0, grain='x')] + [box((.36, .07, .24), (x, 1.175 + .072 * k, -b + .22), 'towel', bevel=.02) for x in (-1.0, -.4, .7) for k in range(2)] + [tube([(x, 1.75, -b + .03), (x, 1.75, -b + .11), (x, 1.79, -b + .12)], .009, 'bronze', segs=6) for x in (-1.1, -.55, 0, .55, 1.1)]
-    return set_down(p, m), set_down(roof(a + .65, b + 1.25, 2.38, 1.15, g=0, lift=.10, corner=1.2, small=.8, wall_in=1.1), m)
 
 
 def loose():

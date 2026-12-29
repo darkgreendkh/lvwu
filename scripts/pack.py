@@ -1,6 +1,7 @@
 """Packs models (.glb -> .glbz) and skies (.hdr -> .hdrz) for the way to the browser, without losing a bit: neighbours are written as differences, bytes of a kind side by side, then deflated.
 src/render/unpack.ts takes them apart again. A packed model takes the plain one's place; a sky build/sky/<name>.hdr goes to public/assets/sky/<name>.hdrz.
-usage: python scripts/pack.py <file.glb|file.hdr>...   |   python scripts/pack.py --open <file.hdrz> <file.hdr>"""
+usage: python scripts/pack.py <file.glb|file.hdr>...   |   python scripts/pack.py --open <file.hdrz> <file.hdr>
+       python scripts/pack.py --round <file.glbz>...: takes the noise out of the picture coordinates of models packed before slim_glb.py did so"""
 import json, os, struct, sys, zlib
 import numpy as np
 
@@ -33,6 +34,28 @@ def pack_model(file):
     with open(file + 'z', 'wb') as f: f.write(packed)
     os.remove(file)
     return len(data), len(packed)
+
+
+def _from_columns(b, stride, width):
+    """What `_columns` was given."""
+    plain = {1: np.uint8, 2: np.uint16, 4: np.uint32}[width]; z = np.frombuffer(b, np.uint8).reshape(width, -1).T.copy().view(plain).reshape(stride // width, -1)
+    return np.ascontiguousarray(np.cumsum((z >> 1) ^ (0 - (z & 1)).astype(plain), axis=1, dtype=plain).T).tobytes()
+
+
+def round_model(file):
+    from slim_glb import rounded
+    old = open(file, 'rb').read(); raw = zlib.decompress(old); n = struct.unpack('<I', raw[4:8])[0]; head = json.loads(raw[8:8 + n]); doc = head['doc']; at = 8 + n; out = [raw[:at]]
+    flat = {doc['accessors'][p['attributes']['TEXCOORD_0']]['bufferView'] for m in doc['meshes'] for p in m['primitives'] if 'TEXCOORD_0' in p['attributes'] and doc['accessors'][p['attributes']['TEXCOORD_0']]['componentType'] == 5126}
+    for i, (v, (width, stride)) in enumerate(zip(doc['bufferViews'], head['how'])):
+        b = raw[at:at + v['byteLength']]; at += v['byteLength']
+        if i in flat:
+            plain = _from_columns(b, stride, width)
+            if _columns(plain, stride, width) != b: raise SystemExit(f'{file}: does not open as it was closed')
+            b = _columns(rounded(plain, 'TEXCOORD_0'), stride, width)
+        out.append(b)
+    packed = zlib.compress(b''.join(out), 9)
+    with open(file, 'wb') as f: f.write(packed)
+    return len(old), len(packed)
 
 
 def read_hdr(file):
@@ -90,4 +113,4 @@ def open_sky(file):
 
 if __name__ == '__main__':
     if sys.argv[1] == '--open': write_hdr(sys.argv[3], open_sky(sys.argv[2])); sys.exit()
-    for f in sys.argv[1:]: print(f, *(round(b / 1e6, 2) for b in (pack_model if f.endswith('.glb') else pack_sky)(f)), flush=True)
+    for f in sys.argv[2 if sys.argv[1] == '--round' else 1:]: print(f, *(round(b / 1e6, 2) for b in (round_model if sys.argv[1] == '--round' else pack_model if f.endswith('.glb') else pack_sky)(f)), flush=True)

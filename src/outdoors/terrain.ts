@@ -157,6 +157,8 @@ export function buildTerrain(surfaces: Surfaces, u: OutdoorUniforms, noise: THRE
           float facing = (mist > 0.0 ? 0.85 : 0.3) * dot(inverseTransformDirection(normal - nonPerturbedNormal, viewMatrix) * length(normal - nonPerturbedNormal), skyGlow);
           relief = mix(1.0, 1.0 + facing / (1.0 + 1.6 * abs(facing)), lies);
         }`)
+      // The far slopes lie under trees: without this they mirror the sky and stand behind the trunks like a grey wall.
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= inField(vAt); material.specularF90 *= inField(vAt);')
       .replace('#include <lights_fragment_begin>', withFarSun('vAt'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
         'iblIrradiance += getIBLIrradiance( geometryNormal );',
@@ -183,12 +185,10 @@ const RIDGES = [[430, 96, 30], [720, 186, 62], [1060, 300, 112]] as const;
 /** What stands above the treetops (this rise per metre of distance, seen from the lake) is pressed down to this share: low hills, with dips that still show above the woods. */
 const TREETOPS = 0.17; const LOW = 0.6;
 
-export function buildRidges(noise: THREE.Texture): THREE.Mesh {
-  const rings = 64; const seg = 560;
-  const pos: number[] = []; const index: number[] = [];
-  const wave = (x: number, z: number, f: number, o: number): number => Math.sin(x * f + o * 1.7) * Math.cos(z * f * 1.13 + o * 2.3) + 0.5 * Math.sin((x - z) * f * 0.63 + o);
-  const height = (x: number, z: number, r: number): number => {
-    let best = 8 + 0.02 * r;
+const wave = (x: number, z: number, f: number, o: number): number => Math.sin(x * f + o * 1.7) * Math.cos(z * f * 1.13 + o * 2.3) + 0.5 * Math.sin((x - z) * f * 0.63 + o);
+/** How high the ridges stand, by metres east and south of the middle of the grounds. */
+export function ridgeHeight(x: number, z: number): number {
+  const r = Math.hypot(x, z); let best = 8 + 0.02 * r;
     RIDGES.forEach(([at, crest, vary], k) => {
       // Crest line: long swells, then shoulders; spurs and gullies run down its side.
       const top = crest + vary * (0.62 * wave(x, z, 2.6 / at, k + 1) + 0.33 * wave(x, z, 6.8 / at, k + 4) + 0.12 * wave(x, z, 17 / at, k + 7));
@@ -198,13 +198,17 @@ export function buildRidges(noise: THREE.Texture): THREE.Mesh {
     });
     const treetops = TREETOPS * r;
     if (best > treetops) best = treetops + (best - treetops) * LOW;
-    return best + 2.2 * wave(x, z, 0.11, 3);
-  };
+  return best + 2.2 * wave(x, z, 0.11, 3);
+}
+
+export function buildRidges(noise: THREE.Texture): THREE.Mesh {
+  const rings = 64; const seg = 560;
+  const pos: number[] = []; const index: number[] = [];
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= seg; i++) {
     const r = 292 * Math.pow(1170 / 292, j / rings);
     const a = (i / seg) * Math.PI * 2;
     const x = Math.cos(a) * r; const z = Math.sin(a) * r;
-    pos.push(x, height(x, z, r), z);
+    pos.push(x, ridgeHeight(x, z), z);
     if (i < seg && j < rings) { const k = j * (seg + 1) + i; index.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
   }
   const g = new THREE.BufferGeometry();
@@ -225,10 +229,13 @@ export function buildRidges(noise: THREE.Texture): THREE.Mesh {
         // Autumn: each crown at its own stage between green, gold and rust.
         broad = mix(broad, mix(mix(vec3(0.075, 0.080, 0.022), vec3(0.135, 0.080, 0.016), smoothstep(0.35, 0.55, crowns.r)), vec3(0.150, 0.058, 0.016), smoothstep(0.50, 0.68, crowns.g)), autumn);
         diffuseColor.rgb = mix(vec3(0.022, 0.042, 0.020), broad, smoothstep(0.35, 0.65, stands)) * (0.35 + 1.3 * crowns.b);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.36, 0.39), snow * (0.35 + 0.65 * smoothstep(0.4, 0.75, crowns.b)));`)
+        // Broad folds in the slopes, darker where they turn in; and shade under the single trees of the first ridge (src/outdoors/forest.ts).
+        diffuseColor.rgb *= mix(0.62, 1.30, smoothstep(0.30, 0.68, texture2D(patches, vAt.zx / 1150.0).b));
+        diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(440.0, 475.0, length(vAt.xz)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.36, 0.39), snow * (0.52 + 0.30 * smoothstep(0.25, 0.8, crowns.b)) * (0.72 + 0.28 * smoothstep(0.35, 0.65, stands)));`)
       // Woods have no sheen; without this every crest gets a white rim against the sun.
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.0); material.specularF90 = 0.0;')
-      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(crowns.r - 0.5, 0.0, crowns.g - 0.5, 0.0)).xyz * 0.7);');
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(crowns.r - 0.5, 0.0, crowns.g - 0.5, 0.0)).xyz * (0.32 - 0.16 * snow));');
   };
   const mesh = new THREE.Mesh(g, m);
   mesh.position.set(PX, 0, PZ);

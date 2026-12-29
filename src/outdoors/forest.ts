@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { rectAway } from '../layout/hill';
-import { blossoming, clearOfTemple, speciesAt, treeSpots, type Species } from '../layout/trees';
+import { blossoming, chance, clearOfTemple, speciesAt, treeSpots, type Species } from '../layout/trees';
 import type { Surfaces } from '../render/surfaces';
 import { SEASON, THROUGH_GLSL, TREE_TONE_GLSL, bindSeason } from '../weather/season';
 import { TWIG_GLSL } from '../weather/snow';
 import { WEATHER } from '../weather/state';
 import { placesOf, send } from './undergrowth';
+import { ridgeHeight } from './terrain';
 import { WET_LEAVES, DITHER, SHARE, leafy, softGloss, wedgeSees, type OutdoorUniforms, type Wedge, thinned } from './shared';
 
 /** Species in the order of the picture sheet's rows, with the height of their models (blender/plants.py). */
@@ -29,6 +30,8 @@ const NEARBY = 31;
 const PICTURE = 14.6; const PICTURE_LOW = -0.15;
 /** The empty top of each picture is cut off, or the trunks of the row above would show as specks in the sky. */
 const CROP = 0.93;
+/** The first ridge wears single trees up to here, a little past its crest (metres from the middle of the grounds). */
+const RIDGE_WOODS = 455;
 
 interface Tree { x: number; y: number; z: number; scale: number; yaw: number; kind: number; tint: number; index: number;
   /** 1: a wild cherry, white in spring. */
@@ -37,10 +40,10 @@ interface Tree { x: number; y: number; z: number; scale: number; yaw: number; ki
   full: number; flat: number;
 }
 
-function woods(): Tree[] {
+export function woods(): Tree[] {
   const out: Tree[] = [];
-  const add = (x: number, z: number, height: number, species: Species, variant: number, bloom: 0 | 1 = 0): void => {
-    out.push({ x, z, bloom, index: out.length, full: 0, flat: 1, y: groundHeight(x, z), scale: height / HEIGHT[species], yaw: x * 13.7, kind: SPECIES.indexOf(species) * 3 + variant, tint: 0.5 + 0.5 * Math.sin(x * 5.1 + z * 3.3) });
+  const add = (x: number, z: number, height: number, species: Species, variant: number, bloom: 0 | 1 = 0, y = groundHeight(x, z)): void => {
+    out.push({ x, z, bloom, index: out.length, full: 0, flat: 1, y, scale: height / HEIGHT[species], yaw: x * 13.7, kind: SPECIES.indexOf(species) * 3 + variant, tint: 0.5 + 0.5 * Math.sin(x * 5.1 + z * 3.3) });
   };
   const spots = treeSpots(); const cherries = blossoming(spots);
   for (const t of spots) add(t.x, t.z, t.height, t.species, t.variant, cherries.has(t) ? 1 : 0);
@@ -57,6 +60,18 @@ function woods(): Tree[] {
     const { species, variant } = speciesAt(x, z, (m * 5.3) % 1 < 0.2 + 0.45 * stand + 0.25 * ((r - 118) / 167));
     const luck = (n * 7.7) % 1;
     add(x, z, 7.5 + 5.5 * luck + (luck > 0.93 ? 4 : 0) + 2 * stand, species, variant);
+    // Young growth under and between them, sunk to its crown, or bare ground shows through the whole slope.
+    if ((n * 3.3) % 1 < 0.75) { const [ux, uz] = [x + 2.6, z + 2.4 * (m - 0.5)]; const small = 3.6 + 2.2 * ((m * 9.1) % 1); if (clearOfTemple(ux, uz)) add(ux, uz, small, luck < 0.5 ? 'oak' : 'beech', variant, 0, groundHeight(ux, uz) - 0.2 * small); }
+  }
+  // The near side of the first ridge, or it looks like modelling clay above the woods. Rows wider apart the farther they are: there they cover each other.
+  for (let r = 296; r < RIDGE_WOODS; r += 5.6 + (r - 296) * 0.012) for (let a = 0, n = Math.round(r * 2 * Math.PI / 6.6); a < n; a++) {
+    const p = chance(r, a, 5); const q = chance(r, a, 6);
+    const angle = ((a + 0.9 * p) / n) * Math.PI * 2; const far = r + 5.5 * (q - 0.5);
+    const dx = Math.cos(angle) * far; const dz = Math.sin(angle) * far; const x = cx + dx; const z = cz + dz;
+    const stand = 0.5 + 0.5 * Math.sin(x * 0.031 + 2) * Math.cos(z * 0.027 + 1);
+    const { species, variant } = speciesAt(x, z, chance(r, a, 7) < 0.3 + 0.5 * stand);
+    const y = Math.max(ridgeHeight(dx, dz), far < 330 ? groundHeight(x, z) : 0);
+    add(x, z, 8 + 5 * p + (q > 0.95 ? 3 : 0) + 2 * stand, species, variant, 0, y - 0.8);
   }
   return out;
 }
@@ -93,7 +108,7 @@ export class Forest {
   /** Whether the shadow picture is about to be drawn anew. The trees that only throw shadows are left out of every other frame. */
   set shading(on: boolean) { for (const { meshes } of this.casters) for (const m of meshes) m.visible = on && (m.userData.shadows as number) > 0; }
 
-  constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>, surfaces: Surfaces, private readonly u: OutdoorUniforms) {
+  constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal' | 'farColor' | 'farNormal', THREE.Texture>, surfaces: Surfaces, private readonly u: OutdoorUniforms, noise: THREE.Texture, toSun: THREE.Vector3) {
     const reach = GROUNDS.play.radius + MID + 2;
     // Round the lake, and round the ways and clearings on the hill.
     const close = (t: Tree): boolean => Math.hypot(t.x - GROUNDS.play.center[0], t.z - GROUNDS.play.center[1]) < reach || rectAway(t.x, t.z, -10, -56, 27, 43) < MID + 2;
@@ -133,11 +148,11 @@ export class Forest {
       }
       this.casters.push({ kind, meshes });
     }
-    this.far = this.pictures(tex.farColor, tex.farNormal);
+    this.far = this.pictures(tex.farColor, tex.farNormal, noise, toSun);
     this.group.add(this.far);
   }
 
-  private pictures(color: THREE.Texture, normal: THREE.Texture): THREE.InstancedMesh {
+  private pictures(color: THREE.Texture, normal: THREE.Texture, noise: THREE.Texture, toSun: THREE.Vector3): THREE.InstancedMesh {
     const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     const m = new THREE.MeshStandardMaterial({ map: color, normalMap: normal, roughness: 0.9, alphaTest: 0.35, alphaToCoverage: true, envMapIntensity: 0.16 });
     m.userData.wears = 'far';
@@ -151,30 +166,41 @@ export class Forest {
     });
     g.setAttribute('tile', new THREE.InstancedBufferAttribute(tile, 4));
     m.onBeforeCompile = (s) => {
-      s.uniforms.wet = WEATHER.wet;
+      s.uniforms.wet = WEATHER.wet; s.uniforms.patches = { value: noise }; s.uniforms.toSun = { value: toSun };
       bindSeason(s);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 tile; varying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone;\n${TREE_TONE_GLSL}`)
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvec2 cell = (uv * vec2(1.0, ${CROP}) + tile.xy) / vec2(6.0, ${SPECIES.length}.0);\nvMapUv = cell; vNormalMapUv = cell; vTint = tile.z;`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 tile; varying vec3 vAt; varying float vRise; varying float vMirror; varying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone;\n${TREE_TONE_GLSL}`)
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\n// Every other tree is seen mirrored: twice as many shapes.
+          vMirror = fract(tile.z * 7.31) < 0.5 ? -1.0 : 1.0;
+          vec2 cell = (vec2(0.5 + (uv.x - 0.5) * vMirror, uv.y * ${CROP}) + tile.xy) / vec2(6.0, ${SPECIES.length}.0);\nvMapUv = cell; vNormalMapUv = cell; vTint = tile.z;`)
         .replace('#include <begin_vertex>', `
           vec3 stem = instanceMatrix[3].xyz;
           vec3 toEye = normalize(vec3(cameraPosition.x - stem.x, 0.0, cameraPosition.z - stem.z));
           vec3 right = vec3(toEye.z, 0.0, -toEye.x);
           vec3 transformed = right * position.x * ${PICTURE.toFixed(1)} + vec3(0.0, ${PICTURE_LOW.toFixed(2)} + position.y * ${(PICTURE * CROP).toFixed(3)}, 0.0);
-          vRight = right; vToEye = toEye;
+          vRight = right * vMirror; vToEye = toEye; vRise = position.y; vAt = stem + transformed * instanceMatrix[1][1];
           vShare = tile.w;
           // The upper three rows are broadleaf trees.
           vTone = tile.y > 1.5 ? treeTone(stem.xz) : vec3(1.0);
           if (vShare <= 10.0) transformed *= 0.0;`);
-      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone; uniform float wet, autumn;\n${DITHER}\n${TWIG_GLSL}`)
+      s.fragmentShader = softGloss(s.fragmentShader).replace('#include <common>', `#include <common>\nvarying float vShare; varying vec3 vRight; varying vec3 vToEye; varying float vTint; varying vec3 vTone; varying vec3 vAt; varying float vRise; uniform float wet, autumn; uniform sampler2D patches; uniform vec3 toSun; float sunHere;\n${DITHER}\n${TWIG_GLSL}`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SHARE}`)
-        .replace('#include <color_fragment>', 'diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint) * vTone, 1.0) * mix(vec3(1.0), ' + WET_LEAVES + ', wet);')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = winterTwig(diffuseColor.rgb, mix(vec3(0.58, 0.72, 0.48), vec3(0.82, 0.83, 0.50), vTint) * vTone, 1.0) * mix(vec3(1.0), ' + WET_LEAVES + `, wet);
+          // Between its twigs a crown is dark, and low down, where it stands among others, darker still.
+          float open = texture2D(normalMap, vNormalMapUv).b;
+          float above = smoothstep(0.08, 0.62, vRise);
+          diffuseColor.rgb *= mix(0.55, 1.50, smoothstep(0.05, 0.85, open)) * mix(0.70, 1.0, above);
+          // Neighbours stand in each other's sun: tops are lit, the rest in patches that lie along the sun's way.
+          vec2 way = vAt.xz - toSun.xz / max(toSun.y, 0.2) * (vRise * 9.0);
+          float gaps = texture2D(patches, way / 47.0).b * 0.7 + texture2D(patches, way.yx / 131.0).b * 0.3;
+          sunHere = smoothstep(0.16, 0.62, open) * smoothstep(0.34, 0.62, gaps + 0.55 * (vRise - 0.42));`)
         .replace('#include <normal_fragment_maps>', `
           vec3 np = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+          np.z = sqrt(max(0.05, 1.0 - dot(np.xy, np.xy)));
           normal = normalize((viewMatrix * vec4(vRight * np.x + vec3(0.0, np.y, 0.0) + vToEye * np.z, 0.0)).xyz);`)
         .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
           'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', `
-          float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * 0.34;
-          float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.12;
+          float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.9 + 0.1 ) * 0.64 * sunHere;
+          float through = pow(saturate(dot(-geometryViewDir, directLight.direction)), 3.0) * 0.16 * sunHere;
           reflectedLight.directDiffuse += through * directLight.color * BRDF_Lambert(material.diffuseContribution * ${THROUGH_GLSL});`));
     };
     mesh.frustumCulled = false;

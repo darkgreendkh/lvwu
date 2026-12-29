@@ -30,6 +30,9 @@ const inHall = (x: number, z: number): number => { const { hallZ } = HILL.temple
 /** 0..1: how much darker than the open lawn it is round somebody up there: under bamboo and trees, not in the temple's court. By lamplight (`lamps`: how much of it) the hall is the brighter place. */
 export const shadeUphill = (p: THREE.Vector3, lamps = 0): number => (onTemple(p.x, p.z) ? inHall(p.x, p.z) * (1 - lamps) - 0.35 * lamps * Math.min(1, inHall(p.x, p.z)) : Math.max(groundCover(p.x, p.z)[0], inGrove(p.x, p.z) ? 1 : 0));
 
+/** 0..1: how far somebody stands within the lamplight of the great hall. */
+export const byHallLamps = (p: THREE.Vector3, lamps: number): number => (onTemple(p.x, p.z) ? lamps * Math.min(1, inHall(p.x, p.z)) : 0);
+
 const last = { at: new THREE.Vector3(1e9, 0, 0), hidden: false };
 /** Whether the ground hides the lake from there. */
 export function lakeBehindBank(feet: THREE.Vector3): boolean {

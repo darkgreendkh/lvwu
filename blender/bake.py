@@ -81,6 +81,12 @@ def unwrap(obs, size):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.average_islands_scale()
+    # Carved things may ask for more light than their size gives them.
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for o in obs:
+        if not (fine := o.data.attributes.get('Fine')): continue
+        a = np.empty(len(o.data.polygons), np.float32); fine.data.foreach_get('value', a); k = np.repeat(np.where(a > 0, a, 1), [p.loop_total for p in o.data.polygons]); t = np.empty(len(o.data.loops) * 2, np.float32); uv = o.data.uv_layers['Lightmap'].data; uv.foreach_get('uv', t); uv.foreach_set('uv', (t.reshape(-1, 2) * k[:, None]).ravel()); o.data.attributes.remove(fine)
+    bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='CARDINAL', scale=True, margin_method='FRACTION', margin=(6 if len(obs) == 1 else 2.5) / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
     for o in obs: o.data.polygons.foreach_set('hide', np.zeros(len(o.data.polygons), bool))

@@ -15,8 +15,6 @@ import { DEFAULT_SEAT_EYE_OFFSET, type SeatSpec } from './Seat';
 
 export interface SpawnPoint { position: THREE.Vector3; yaw: number }
 
-/** Distance from the capsule centre to the feet. */
-const CENTER_OFFSET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
 const SIT_TRANSITION_TIME = 0.65;
 const STAND_TRANSITION_TIME = 0.5;
 /** Seconds a jump may be asked for before the feet touch down, and after they have left an edge. */
@@ -66,6 +64,13 @@ export class PlayerController {
   /** Seconds since landing from a jump, and how hard it was. */
   private landed = LAND_TIME;
   private blow = 0;
+  /** Squatting; and wanting up again, which has to wait where something is overhead. */
+  private squat = false;
+  private rises = false;
+  /** How far down the eyes are by now, 0..1. */
+  private low = 0;
+  /** Distance from the capsule centre to the feet. */
+  private middle = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
   /** How far the eyes still lag behind feet that an edge has lifted. */
   private lag = 0;
   private readonly foot = new THREE.Vector3();
@@ -129,7 +134,19 @@ export class PlayerController {
   nudge(x: number, z: number): void { this.pushed.x = x; this.pushed.z = z; }
 
   /** Both feet off the ground, now or as soon as they are on it again. */
-  jump(): void { if (this.sitPhase === 'standing') this.wish = EARLY; }
+  jump(): void {
+    if (this.sitPhase !== 'standing') return;
+    // Whoever squats gets up first.
+    if (this.squat) this.rises = true; else this.wish = EARLY;
+  }
+
+  get crouching(): boolean { return this.squat; }
+  /** Down on one's heels, or up again as soon as there is room. */
+  crouch(): void {
+    if (this.sitPhase !== 'standing' || this.leaping) return;
+    if (this.squat) this.rises = !this.rises;
+    else { this.squat = true; this.wish = 0; this.reach(PLAYER.crouchHalfHeight); }
+  }
 
   /** Gently lowers the player onto `seat`. Moving stands back up. */
   sit(seat: SeatSpec): void {
@@ -141,6 +158,7 @@ export class PlayerController {
     this.vz = 0;
     this.vy = 0;
     this.settle();
+    this.straighten();
 
     this.fromEye.copy(this.camera.position);
     const eyeOff = seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET;
@@ -216,6 +234,13 @@ export class PlayerController {
       return;
     }
 
+    // Measured a little slimmer and higher, so that the ground and a wall one leans on do not count.
+    if (this.rises && this.physics?.hasRoom({ x: this.foot.x, y: this.foot.y + 0.04, z: this.foot.z }, PLAYER.capsuleHalfHeight, PLAYER.capsuleRadius - 0.02)) {
+      this.squat = this.rises = false;
+      this.reach(PLAYER.capsuleHalfHeight);
+    }
+    this.low = smoothAngle(this.low, this.squat ? 1 : 0, dt, 0.3);
+
     let desiredX = 0;
     let desiredZ = 0;
     if (enabled) {
@@ -225,8 +250,9 @@ export class PlayerController {
       this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
       this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       const v = desiredHorizontalVelocity(input, this.yawRad);
-      desiredX = v.x * speedScale;
-      desiredZ = v.z * speedScale;
+      const share = this.squat ? PLAYER.crouchSpeed / (input.run ? PLAYER.runSpeed : PLAYER.walkSpeed) : 1;
+      desiredX = v.x * share * speedScale;
+      desiredZ = v.z * share * speedScale;
     }
 
     if (enabled) {
@@ -273,7 +299,7 @@ export class PlayerController {
     this.foot.x += m.x;
     this.foot.y += m.y;
     this.foot.z += m.z;
-    body.setNextKinematicTranslation({ x: this.foot.x, y: this.foot.y + CENTER_OFFSET, z: this.foot.z });
+    body.setNextKinematicTranslation({ x: this.foot.x, y: this.foot.y + this.middle, z: this.foot.z });
 
     if (this.foot.y < PLAYER.fallResetY) this.respawn();
     this.syncCamera();
@@ -301,6 +327,24 @@ export class PlayerController {
   private gait(controller: RAPIER.KinematicCharacterController): void {
     controller.enableAutostep(PLAYER.stepHeight, 0.2, true);
     controller.enableSnapToGround(0.3);
+  }
+
+  /** Makes the capsule as tall as this, with the feet where they are. */
+  private reach(half: number): void {
+    this.middle = half + PLAYER.capsuleRadius;
+    this.collider?.setHalfHeight(half);
+    const c = { x: this.foot.x, y: this.foot.y + this.middle, z: this.foot.z };
+    this.body?.setTranslation(c, true);
+    this.body?.setNextKinematicTranslation(c);
+    // Otherwise it would reach into the ground until the next step of the world.
+    this.physics?.world.propagateModifiedBodyPositionsToColliders();
+  }
+
+  /** Not squatting any more, at once: seats and jumps from place to place see to the room there. */
+  private straighten(): void {
+    if (this.squat) this.reach(PLAYER.capsuleHalfHeight);
+    this.squat = this.rises = false;
+    this.low = 0;
   }
 
   /** Whatever is left of a jump is over. */
@@ -405,14 +449,15 @@ export class PlayerController {
     this.vy = 0;
     this.grounded = false;
     this.settle();
-    const c = { x: p.x, y: p.y + CENTER_OFFSET, z: p.z };
+    this.straighten();
+    const c = { x: p.x, y: p.y + this.middle, z: p.z };
     this.body?.setTranslation(c, true);
     this.body?.setNextKinematicTranslation(c);
   }
 
   private syncCamera(): void {
     const dip = this.landed < LAND_TIME ? LAND_DIP * this.blow * Math.sin(Math.PI * Math.sqrt(this.landed / LAND_TIME)) : 0;
-    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight - dip - this.lag, this.foot.z);
+    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight + (PLAYER.crouchEye - PLAYER.eyeHeight) * this.low - dip - this.lag, this.foot.z);
     this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
   }
 }

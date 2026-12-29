@@ -1,7 +1,9 @@
 export const PLAYER = {
   walkSpeed: 2.1, runSpeed: 4.6, gravity: -18, eyeHeight: 1.5,
   /** How high the feet get in a jump: enough for one step twice as high as usual. In the air one still gets over an edge this much higher, and turns only slowly. */
-  jumpHeight: 0.45, airStep: 0.08, airTime: 0.7,
+  jumpHeight: 0.45, airStep: 0.14, airTime: 0.7,
+  /** Squatting: how high the eyes are, how fast one creeps, half the straight part of the capsule. */
+  crouchEye: 0.95, crouchSpeed: 0.9, crouchHalfHeight: 0.3,
   accelTime: 0.24, decelTime: 0.22, lookSmooth: 0.04,
   capsuleRadius: 0.25, capsuleHalfHeight: 0.6, stepHeight: 0.25, maxSlopeDeg: 40,
   mouseSensitivity: 0.002, pitchLimitDeg: 85, fovDeg: 65, fallResetY: -20,

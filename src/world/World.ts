@@ -46,7 +46,7 @@ import { Monk } from './Monk';
 import { hillGarden } from '../layout/hillGarden';
 import { hillSeats } from '../layout/hill';
 import { hitbox } from './hitbox';
-import { Uphill, lakeBehindBank, shadeUphill } from './Uphill';
+import { Uphill, byHallLamps, lakeBehindBank, shadeUphill } from './Uphill';
 import { Border } from './Border';
 import { Creeper } from './Creeper';
 import { Wisteria } from './Wisteria';
@@ -607,7 +607,8 @@ export class World {
       const porch = camera && !night ? 1.1 * inPorchShade(feet, south) : 0;
       // Away from the lamps eyes open to the night, most of all under rain clouds.
       const dark = night ? (this.current?.spec.fall ? 1.3 : 0.35) * awayFromHouse(feet) : 0;
-      const open = EXPOSURE.outside * eyes.outside * (1 + 0.9 * shade + Math.max(dim, porch) + dark);
+      // The lamps in the great hall are the same in every night, however wide the clouds had opened the eyes outside.
+      const open = EXPOSURE.outside * lerp(eyes.outside * (1 + 0.9 * shade + Math.max(dim, porch) + dark), 4.8, night ? byHallLamps(feet, this.circuits.get('temple').level) : 0);
       const here = roomAt(feet.x, feet.y, feet.z);
       // From a lamp-lit room the night outside looks darker than to eyes used to it.
       MOON_INDOORS.value = night ? 1 - Math.max(0.92 * this.circuits.lampLit(here), 0.2 + (here === 'hall' ? 0.4 * this.fire.glow : 0)) * inside : 1;

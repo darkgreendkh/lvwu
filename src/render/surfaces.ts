@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
 import { WEATHER } from '../weather/state';
-import { TEMPLE } from '../layout/hill';
+import { HALL, TEMPLE } from '../layout/hill';
 import { SETTLE_GLSL, SNOW_COLOR, sparkle } from '../weather/snow';
 import { AWNING, AWNING_GLSL } from '../weather/awning';
 import { bindWet, wetSurface } from '../weather/wet';
@@ -250,6 +250,14 @@ export function roams(m: THREE.MeshStandardMaterial, u: { out: { value: number }
 /** What a thing of the house needs before it can roam: light from the pictures of the rooms, never baked. */
 export function housed(m: THREE.MeshStandardMaterial): void { patch(m, undefined, 0, false, 'indoors'); }
 
+/** In the temple's hall gold and bronze mirror the door and the paper beside it, warm walls behind, dark boards overhead; never the open sky. */
+const HALL_GLSL = /* glsl */`
+vec3 inTheHall(vec3 at, vec3 ray, vec3 seen) {
+  if (abs(at.x - ${TEMPLE.x.toFixed(2)}) > 4.95 || at.z > ${(HALL.z + 1.9).toFixed(2)} || at.z < ${(HALL.z - 3.1).toFixed(2)} || at.y < ${TEMPLE.y.toFixed(2)}) return vec3(1.0);
+  float door = smoothstep(-0.1, 0.7, ray.z) * (1.0 - smoothstep(0.25, 0.75, ray.y));
+  return dot(seen, vec3(0.3, 0.6, 0.1)) / max(seen, vec3(1e-4)) * mix(vec3(0.30, 0.21, 0.12), vec3(2.1, 1.8, 1.4), door);
+}`;
+
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
 function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
   const baked = light !== undefined;
@@ -306,7 +314,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
         .replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '')
         .replace('radiance += iblRadiance;', `
           float around = dot(lightMapTexel.rgb, vec3(0.3, 0.6, 0.1))${lamps ? ' + lampGlow.g * 0.318' : ''};
-          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around))${outdoors ? ' * skyUnderPorch(vProbeWorld, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix))' : ''};`));
+          radiance += iblRadiance * mix(0.25, 1.0, smoothstep(0.0, ${probe ? '0.09' : '0.25'}, around))${outdoors ? ' * skyUnderPorch(vProbeWorld, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix))' : ''}${uphill ? ' * inTheHall(vProbeWorld, inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix), iblRadiance)' : ''};`));
     }
     if (fire) {
       s.uniforms.fireMap = { value: fire };
@@ -402,7 +410,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
     if (uphill) {
-      s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', '#include <common>\nuniform float gateLamp;');
+      s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', `#include <common>\nuniform float gateLamp;\n${HALL_GLSL}`);
       // Snow on roofs, walls, steps and stones; the monk keeps the way up and across the court swept.
       f = f.replace('void main() {', `${SETTLE_GLSL}\nvoid main() {`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (snow > 0.5) {

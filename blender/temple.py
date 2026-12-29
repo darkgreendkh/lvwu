@@ -1,5 +1,6 @@
 """The temple on the hill: a court on a wall of stone, the gate, the hall with its gilded figure, the bell, the house of the old monk, a bed of greens. Light-map group `temple`; places from layout/hill.json."""
 from hillkit import *
+import shrine
 
 r = random.Random(9)
 T = HILL['temple']; TX, TZ = T['at']; TY = T['y']; HWID, HDEP = T['half']; WEST, EAST, FR, BACK = TX - HWID, TX + HWID, TZ + HDEP, TZ - HDEP
@@ -63,18 +64,6 @@ def gate():
     return p
 
 
-def figure():
-    """The one who sits in the half-dark."""
-    bm = bmesh.new()
-    for c, s in (((0, .16, .05), (.62, .16, .36)), ((-.40, .17, .12), (.24, .14, .22)), ((.40, .17, .12), (.24, .14, .22)), ((0, .48, -.04), (.27, .38, .20)), ((0, .74, -.03), (.33, .15, .18)), ((-.33, .55, .02), (.11, .27, .13)), ((.33, .55, .02), (.11, .27, .13)), ((-.19, .30, .19), (.22, .08, .10)), ((.19, .30, .19), (.22, .08, .10)), ((0, .93, 0), (.09, .14, .09)), ((0, 1.10, .02), (.145, .185, .16)), ((0, 1.27, 0), (.075, .075, .08)), ((-.145, 1.07, .0), (.025, .085, .04)), ((.145, 1.07, .0), (.025, .085, .04)), ((0, 1.075, .175), (.022, .035, .02))): bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1, matrix=Matrix.Translation(V(*c)) @ Matrix.Diagonal((s[0], s[2], s[1], 1)))
-    me = bpy.data.meshes.new('figure'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('figure', me); bpy.context.scene.collection.objects.link(o)
-    a = o.modifiers.new('R', 'REMESH'); a.mode = 'VOXEL'; a.voxel_size = .018; o.modifiers.new('S', 'SMOOTH').iterations = 5; d = o.modifiers.new('D', 'DECIMATE'); d.ratio = .22; apply_modifiers(o); me = o.data; me.materials.clear(); me.materials.append(material('gilt'))
-    for l in list(me.uv_layers): me.uv_layers.remove(l)
-    uv = me.uv_layers.new(name='UVMap'); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-    for lp in me.loops: c = me.vertices[lp.vertex_index].co; uv.data[lp.index].uv = (c.x, c.z)
-    return [o]
-
-
 def hall():
     m = placed(TX, TY, HZ); p = []; XC = (-5.0, -3.15, -1.4, 1.4, 3.15, 5.0); ZF, ZW, ZB = 3.3, 1.95, -3.1
     p += [box((12.2, F1 - .08, 8.9), (0, (F1 - .08) / 2 - .02, .15), 'stone', bevel=0, grain='y'), box((12.4, .11, 9.1), (0, F1 - .055, .15), ST, bevel=.014, grain='x')] + [box((3.4, .195, .36), (0, .195 * (3 - i) - .0975, 4.70 + .18 + .34 * i), ST, bevel=.012, grain='x') for i in range(3)] + [box((3.4, .10, .36), (0, -.02, 5.90), ST, bevel=0, grain='x')] + [beam((s * 1.86, F1 - .02, 4.55), (s * 1.86, .10, 6.05), .30, .26, ST, .05) for s in (-1, 1)]
@@ -96,10 +85,9 @@ def hall():
             else: p += lattice(w, 2.72, x, F1 + .02, ZW)
     p += plaque('大雄寶殿', 2.05, .62, F1 + CH - .12, ZF + .26, 14)
     for s in (-1, 1): p += [box((.27, 2.05, .035), (s * 1.4, F1 + 1.82, ZF + .185), W, bevel=0, grain='y')]; p += words('山靜松聲遠' if s > 0 else '湖平月色寬', .27, 'gilt', placed(s * 1.4, F1 + 1.82, ZF + .205), down=True)
-    p += [box((2.6, .09, .75), (0, F1 + .98, -.7), P, bevel=.012, grain='x'), box((2.4, .93, .55), (0, F1 + .47, -.7), 'linen-rust', bevel=.01), box((3.2, .85, 1.5), (0, F1 + .42, -2.1), W, bevel=.015, grain='x')]
-    for s in (-1, 1): p += [lathe([(0, 0), (.07, 0), (.03, .05), (.025, .16), (.06, .19), (0, .19)], (s * .95, F1 + 1.02, -.7), 'brass', segs=16), lathe([(0, 0), (.026, 0), (.024, .16), (0, .165)], (s * .95, F1 + 1.21, -.7), 'wax', segs=10), lathe([(0, 0), (.012, .015), (0, .055)], (s * .95, F1 + 1.39, -.7), 'lamp@temple', segs=8)]; lamp('temple', m, s * .95, F1 + 1.50, -.62, 9, .03); p += cased('temple', m, s * 1.7, F1 + 2.35, .8, 16, 1.1)
-    p += [lathe([(0, 0), (.13, 0), (.16, .08), (.13, .15), (.10, .15), (.11, .08), (0, .06)], (0, F1 + 1.02, -.62), 'bronze', segs=20), box((.62, .10, .62), (0, F1 + .07, .75), 'linen-rust', bevel=.04, seg=2)]
-    p += set_down(figure(), placed(0, F1 + 1.10, -2.05) @ Matrix.Scale(1.12, 4)) + [lathe([(0, 0), (.62, 0), (.70, .05), (.52, .12), (.62, .22), (.72, .27), (0, .27)], (0, F1 + .84, -2.05), 'gilt', segs=32), lathe([(0, 0), (.78, 0), (.80, .02), (.78, .045), (0, .03)], (0, F1 + 1.95, -2.62), 'gilt', segs=36, rot=(90, 0, 0))]
+    p += set_down(shrine.build(), placed(0, F1, 0))
+    for s in (-1, 1): lamp('temple', m, s * .95, F1 + 1.455, -.70, 4.5, .03); p += cased('temple', m, s * 1.7, F1 + 2.35, .8, 9, 1.1)
+    p += [box((.62, .10, .62), (0, F1 + .07, .75), 'linen-rust', bevel=.04, seg=2)]
     return set_down(p, m), set_down(roof(6.75, 5.0, F1 + CH + .22, 3.5, g=2.0, lift=.55, corner=2.8, wall_in=1.7, ridge=.52), m)
 
 

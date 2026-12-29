@@ -48,7 +48,7 @@ class Trail {
 }
 const SX = data.stair.x;
 export const TRAILS = {
-  main: new Trail(smooth(data.main, 8), 0.95, 2.2), tea: new Trail(smooth(data.toTea, 8), 0.7, 1.6), spring: new Trail(smooth(data.toSpring, 8), 0.7, 1.8),
+  main: new Trail(smooth(data.main, 8), 0.95, 2.2), tea: new Trail(smooth(data.toTea, 8), 0.7, 1.6), spring: new Trail(smooth(data.toSpring, 8), 0.7, 1.8), hut: new Trail(smooth(data.toHut, 8), 0.5, 0.9),
   stair: new Trail(data.flights.flatMap(([z0, z1, y0, y1]) => [[SX, z0, y0], [SX, z1, y1]] as [number, number, number][]), 1.9, 2.6),
 } as const;
 type TrailName = keyof typeof TRAILS;
@@ -58,6 +58,9 @@ const { temple: T, pond: POND, spring: SPRING, tea: TEA, hut: HUT, platform: PLA
 export const TEMPLE = { x: T.at[0], z: T.at[1], hw: T.half[0], hd: T.half[1], y: T.y, front: T.at[1] + T.half[1], back: T.at[1] - T.half[1], west: T.at[0] - T.half[0], east: T.at[0] + T.half[0] };
 export { POND, SPRING, TEA };
 
+/** Metres from the hut by the spring, its veranda and its step included. */
+const hutAway = (x: number, z: number): number => { const { at, turn, half } = HUT; const s = 0.5; return rectAway(x, z, at[0] + s * Math.sin(turn), at[1] + s * Math.cos(turn), half[0] + 0.25, half[1] + 0.85, turn); };
+
 /** The land begins to rise into the hill here; south of it nothing of this counts. */
 export const HILL_FROM = -13;
 /** The hill's shape over the land as it was. */
@@ -66,6 +69,8 @@ export function hillHeight(x: number, z: number, natural: number): number {
   let h = natural + 0.05 * wob(x, z, 0.6);
   h = mix(h, TEA.y, rectAway(x, z, 5.8, -34, 6.5, 6.2), 5);
   h = mix(h, SPRING.y + 0.16, Math.max(0, Math.hypot(x - SPRING.at[0], z - SPRING.at[1]) - 6.6), 5);
+  // The hut stands level, its back cut a little into the slope.
+  h = mix(h, SPRING.y + 0.14, hutAway(x, z), 3.4);
   // The temple's terrace: cut into the slope behind, standing on a wall in front.
   const d = rectAway(x, z, TEMPLE.x, TEMPLE.z, TEMPLE.hw, TEMPLE.hd); h = mix(h, 16.3 + 1.7 * step(75.5, 82, -z), d, 7);
   for (const t of Object.values(TRAILS)) { const { d: e, y } = t.at(x, z); if (e < t.half + t.soft) h = mix(h, y - 0.02, Math.max(0, e - t.half), t.soft); }
@@ -86,7 +91,7 @@ export const onTemple = (x: number, z: number, m = 0): boolean => Math.abs(x - T
 const teaPad = (x: number, z: number, m = 0): boolean => Math.abs(x - 7) < 6.6 + m && Math.abs(z + 34.4) < 6 + m;
 const nearSpring = (x: number, z: number, m = 0): boolean => Math.hypot(x - SPRING.at[0], z - SPRING.at[1]) < 6.6 + m;
 /** On one of the paths, or closer than `m` to it. */
-export const onWay = (x: number, z: number, m = 0): boolean => trailAway('main', x, z) < 0.85 + m || trailAway('tea', x, z) < 0.65 + m || trailAway('spring', x, z) < 0.65 + m || trailAway('stair', x, z) < 1.75 + m;
+export const onWay = (x: number, z: number, m = 0): boolean => trailAway('main', x, z) < 0.85 + m || trailAway('tea', x, z) < 0.65 + m || trailAway('spring', x, z) < 0.65 + m || trailAway('hut', x, z) < 0.45 + m || trailAway('stair', x, z) < 1.75 + m;
 
 /** From a building's own axes to the ground plan, and back. */
 const turned = ({ at, turn }: { at: number[]; turn: number }): { out: (u: number, v: number) => [number, number]; into: (x: number, z: number) => [number, number] } => {
@@ -99,7 +104,7 @@ const [TW, TD] = TEA.half; const [KW, KD] = HUT.half;
 /** Whether trees may stand there, and how tall: none on the paths and in the clearings, low ones where the temple looks out on the house and the lake. */
 export function roomForTree(x: number, z: number, ground: number): number {
   if (z >= HILL_FROM) return Infinity;
-  if (onWay(x, z, 1.5) || inGrove(x, z, 1) || teaPad(x, z, 1.8) || nearSpring(x, z, 1.4) || onTemple(x, z, 3) || trailAway('stair', x, z) < 4.2) return 0;
+  if (onWay(x, z, 1.5) || inGrove(x, z, 1) || teaPad(x, z, 1.8) || nearSpring(x, z, 1.4) || hutAway(x, z) < 1.7 || onTemple(x, z, 3) || trailAway('stair', x, z) < 4.2) return 0;
   if (z > -74 && z < -14 && x > -7.5 - (z + 74) * 0.1 && x < 6 + (z + 74) * 0.3) {
     let room = 18.7 - (z + 74) * 0.172 - ground; if (x > -2 && x < 5 + (z + 74) * 0.24) room = Math.min(room, 18.9 - (z + 74) * 0.232 - ground);
     return room < 4.2 ? 0 : room;
@@ -145,14 +150,15 @@ export function hillSolids(): Solid[] {
   tea('tea-wall-n', 0, f0, f0 + 2.4, -TD, 2 * TW, 0.12); tea('tea-wall-e', TW, f0, f0 + 2.4, 0, 0.12, 2 * TD);
   for (const u of [-TW, -TW / 3, TW / 3, TW]) tea(`tea-post-${u.toFixed(1)}`, u, f0, f0 + 2.4, TD, 0.15, 0.15);
   tea('tea-post-w', -TW, f0, f0 + 2.4, -TD, 0.15, 0.15);
-  tea('tea-table', -0.05, f0, f0 + 0.4, -0.05, 1.35, 0.7, 'furniture'); tea('tea-hearth', 1.55, f0, f0 + 0.5, -0.95, 0.46, 0.46, 'furniture'); tea('tea-chest', -1.85, f0, f0 + 0.6, -TD + 0.24, 1.0, 0.34, 'furniture');
+  tea('tea-table', -0.05, f0, f0 + 0.4, -0.05, 1.35, 0.7, 'furniture'); tea('tea-hearth', 1.55, f0, f0 + 0.5, -0.95, 0.46, 0.46, 'furniture'); tea('tea-alcove', -TW * 2 / 3, f0, f0 + 0.6, -TD + 0.31, 2 * TW / 3, 0.58, 'furniture'); tea('tea-chest', TW * 2 / 3, f0, f0 + 0.6, -TD + 0.21, 1.62, 0.35, 'furniture');
   for (const u of [-0.95, 0.85]) tea(`tea-cushion-${u}`, u, f0, f0 + 0.12, -0.05, 0.5, 0.5); tea('tea-cushion-s', -0.05, f0, f0 + 0.12, 0.62, 0.5, 0.5);
   tea('tea-step', -3.32, TEA.y - 0.2, TEA.y + 0.24, -0.1, 0.56, 1.5);
   // The basin the bamboo runs into.
   out.push(box('tea-basin', [4.1, 6.45, -33.35], [0.68, 0.7, 0.68], 0, 'furniture'));
-  const hut = (id: string, u: number, y0: number, y1: number, v: number, w: number, d: number): void => { const [x, z] = HUT_PLAN.out(u, v); const g = SPRING.y + 0.16; out.push(box(id, [x, g + (y0 + y1) / 2, z], [w, y1 - y0, d], HUT.turn)); };
+  const hut = (id: string, u: number, y0: number, y1: number, v: number, w: number, d: number, kind?: 'furniture'): void => { const [x, z] = HUT_PLAN.out(u, v); const g = SPRING.y + 0.16; out.push(box(id, [x, g + (y0 + y1) / 2, z], [w, y1 - y0, d], HUT.turn, kind)); };
   hut('hut-floor', 0, -0.3, 0.36, 0, 2 * KW + 0.1, 2 * KD); hut('hut-veranda', 0, -0.3, 0.36, KD + 0.45, 2 * KW + 0.1, 0.9); hut('hut-wall-n', 0, 0.36, 2.5, -KD, 2 * KW, 0.1); for (const u of [-KW, KW]) hut(`hut-wall-${u}`, u, 0.36, 2.5, 0, 0.1, 2 * KD);
-  hut('hut-front-w', -KW + 0.49, 0.36, 2.5, KD, 0.98, 0.1); hut('hut-front-e', KW - 0.49, 0.36, 2.5, KD, 0.98, 0.1); hut('hut-step', 0, -0.3, 0.17, KD + 1.15, 1.6, 0.55);
+  hut('hut-front-w', -KW + 0.49, 0.36, 2.5, KD, 0.98, 0.1); hut('hut-front-e', KW - 0.49, 0.36, 2.5, KD, 0.98, 0.1); hut('hut-shelf', 0, 0.36, 1.4, -KD + 0.23, 2 * KW - 0.2, 0.4, 'furniture'); hut('hut-seat', KW - 0.29, 0.36, 0.8, 0.3, 0.36, 1.3, 'furniture'); hut('hut-bench', -1.12, 0.36, 0.8, KD + 0.3, 1.02, 0.34, 'furniture');
+  hut('hut-step', 0, -0.3, 0.17, KD + 1.15, 1.6, 0.55);
   out.push(box('spring-platform', [PLATFORM.at[0], (PLATFORM.top + SPRING.y) / 2 - 0.1, PLATFORM.at[1]], [PLATFORM.size[0], PLATFORM.top - SPRING.y + 0.2, PLATFORM.size[1]]));
   // The temple: court, wall and rail in front, walls round it, gate.
   out.push(box('court', [TEMPLE.x, Y - 0.24, TEMPLE.z], [2 * TEMPLE.hw + 0.4, 0.52, 2 * TEMPLE.hd]));
@@ -208,7 +214,7 @@ export function hillFloor(x: number, y: number, z: number): 'wood' | 'stone' | n
   const [tu, tv] = TEA_PLAN.into(x, z); if (y > TEA.y + 0.3 && Math.abs(tu) < TW + 0.15 && tv > -TD - 0.1 && tv < TD + 1.25) return 'wood';
   const [hu, hv] = HUT_PLAN.into(x, z); if (y > SPRING.y + 0.35 && Math.abs(hu) < KW + 0.1 && hv > -KD - 0.1 && hv < KD + 0.95) return 'wood';
   if (Math.abs(x - PLATFORM.at[0]) < PLATFORM.size[0] / 2 && Math.abs(z - PLATFORM.at[1]) < PLATFORM.size[1] / 2) return 'wood';
-  if (onTemple(x, z, 0.3) || trailAway('stair', x, z) < 1.95 || trailAway('main', x, z) < 0.62 || trailAway('tea', x, z) < 0.42 || trailAway('spring', x, z) < 0.42) return 'stone';
+  if (onTemple(x, z, 0.3) || trailAway('stair', x, z) < 1.95 || trailAway('main', x, z) < 0.62 || trailAway('tea', x, z) < 0.42 || trailAway('spring', x, z) < 0.42 || trailAway('hut', x, z) < 0.4) return 'stone';
   return null;
 }
 

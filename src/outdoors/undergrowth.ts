@@ -29,7 +29,7 @@ export class Undergrowth {
 
   constructor(plants: THREE.Group, tex: Record<'cardsColor' | 'cardsNormal', THREE.Texture>, noise: THREE.Texture, surfaces: Surfaces, u: OutdoorUniforms) {
     const all = undergrowth();
-    const stone = rockMaterial(u, noise);
+    const stone = rockMaterial(u, noise); const fallen = logMaterial(u, noise, surfaces);
     for (const kind of new Set(all.map((p) => p.kind))) {
       const family = kind.split('-')[0];
       const reach = REACH[family];
@@ -38,7 +38,7 @@ export class Undergrowth {
       const meshes = (['bark', 'leaf'] as const).flatMap((part) => {
         const source = plants.getObjectByName(`${kind}-${part}`) as THREE.Mesh | undefined;
         if (!source) return [];
-        const material = family === 'rock' ? stone : leafy(u, { to: reach, fade: FADE, part, low: true, plain: !kind.startsWith('shrub') }, tex, surfaces);
+        const material = family === 'rock' ? stone : family === 'log' ? fallen : leafy(u, { to: reach, fade: FADE, part, low: true, plain: !kind.startsWith('shrub') }, tex, surfaces);
         const mesh = new THREE.InstancedMesh(source.geometry, material, spots.length);
         mesh.frustumCulled = false;
         mesh.receiveShadow = true;
@@ -56,7 +56,7 @@ export class Undergrowth {
         this.group.add(mesh);
         return [mesh];
       });
-      this.batches.push({ kind, spots, places: placesOf(spots, (x, z) => groundHeight(x, z) - 0.02), near: [], reach, meshes, casters });
+      this.batches.push({ kind, spots, places: family === 'log' ? layDown(spots) : placesOf(spots, (x, z) => groundHeight(x, z) - 0.02), near: [], reach, meshes, casters });
     }
   }
 
@@ -104,6 +104,44 @@ export function placesOf(spots: { x: number; z: number; yaw: number; scale: numb
   const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
   spots.forEach((t, i) => m.compose(p.set(t.x, y(t.x, t.z, i), t.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.yaw), s.setScalar(t.scale)).toArray(out, i * 16));
   return out;
+}
+
+/** Fallen trunks lie along the slope, both ends on the ground. */
+function layDown(spots: PlantSpot[]): Float32Array {
+  const half = 1.25; const end = (t: PlantSpot, side: number): number => groundHeight(t.x + Math.cos(t.yaw) * half * t.scale * side, t.z - Math.sin(t.yaw) * half * t.scale * side);
+  const out = placesOf(spots, (x, z, i) => Math.min(groundHeight(x, z), (end(spots[i], -1) + end(spots[i], 1)) / 2)); const m = new THREE.Matrix4(); const tip = new THREE.Matrix4();
+  spots.forEach((t, i) => m.fromArray(out, i * 16).multiply(tip.makeRotationZ(Math.atan2(end(t, 1) - end(t, -1), 2 * half * t.scale))).toArray(out, i * 16));
+  return out;
+}
+
+/** A trunk that has lain for years. blender/plants.py `log` says in the corners' colours what is what: red the brackets of a fungus, green bare wood, blue how deep in a crack. */
+function logMaterial(u: OutdoorUniforms, noise: THREE.Texture, surfaces: Surfaces): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: surfaces.texture('bark', 'color'), normalMap: surfaces.texture('bark', 'normal'), normalScale: new THREE.Vector2(1, -1), vertexColors: true, roughness: 0.95, envMapIntensity: 0.5 });
+  m.onBeforeCompile = (s) => {
+    bindGround(s, u); bindSeason(s); s.uniforms.patches = { value: noise };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vOwn; varying float vUpward;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (instanceMatrix * vec4(position, 1.0)).xyz; vOwn = position;\nvUpward = normalize(mat3(instanceMatrix) * normal).y;');
+    s.fragmentShader = groundLit(s.fragmentShader, 'vAt')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vAt; varying vec3 vOwn; varying float vUpward; uniform sampler2D patches;\n${GROUND_LIGHT_GLSL}\n${SETTLE_GLSL}`)
+      .replace('#include <color_fragment>', `
+        float wide = texture2D(patches, vAt.xz / 1.7 + vAt.y * 0.4).b; float close_ = texture2D(patches, vec2(vAt.x + vAt.z, vAt.y + vAt.x * 0.4) / 0.33).b; float along = texture2D(patches, vec2(vOwn.x / 1.9, (vOwn.y + vOwn.z) / 0.11)).b;
+        // Weathered grey on the outside, brown and fibrous where the bark is gone.
+        float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey) * vec3(1.02, 0.95, 0.86), 0.55) * 0.86;
+        float bare = smoothstep(0.35, 0.65, vColor.g + 0.5 * (close_ - 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.085, 0.052, 0.030), vec3(0.27, 0.19, 0.115), smoothstep(0.25, 0.8, along)), bare);
+        diffuseColor.rgb *= vColor.b;
+        // Moss on its back and down one flank, dead leaves' brown and earth where it meets the ground.
+        float tuft = texture2D(patches, vec2(vAt.x - vAt.z, vAt.y + vAt.z * 0.6) / 0.12).b;
+        float moss = smoothstep(0.56, 0.80, vUpward * 0.36 + wide * 0.70 + 0.50 * (close_ - 0.5) + 0.25 * (tuft - 0.5) + 0.10 * vOwn.z / 0.17) * (1.0 - 0.75 * bare);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.030, 0.046, 0.010), vec3(0.105, 0.125, 0.030), tuft * 0.6 + close_ * 0.4) * (0.7 + 0.5 * wide), moss * 0.92);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.060, 0.046, 0.030), 0.75 * (1.0 - smoothstep(0.0, 0.085, vOwn.y + 0.05 * (wide - 0.5))));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.36, 0.22), vec3(0.24, 0.13, 0.065), smoothstep(0.3, 0.7, close_)) * vColor.b, vColor.r);
+        diffuseColor.rgb *= 1.0 - 0.42 * wet;
+        float capped = settle(vUpward, wide * 0.5 + close_ * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR} * (0.94 + 0.12 * close_), capped);`)
+      .replace('#include <normal_fragment_maps>', `vec3 smooth_ = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(normal, smooth_, max(max(0.55 * moss, capped), max(0.6 * bare, vColor.r))) + (viewMatrix * vec4((close_ - 0.5) * 0.5 * moss, 0.0, (tuft - 0.5) * 0.8 * moss, 0.0)).xyz);`);
+  };
+  m.customProgramCacheKey = () => 'log';
+  return m;
 }
 
 /** Grey field stone: mottled, mossy on top in the woods, dark and wet at the waterline. */

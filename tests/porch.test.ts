@@ -56,7 +56,7 @@ describe('the gate and the ways to it', () => {
 
   it('leads on by a footpath to the path round the lake, clear of trees and walls, and no tree has moved unnoticed', () => {
     const trees = treeSpots();
-    expect(`${trees.length} ${[...JSON.stringify(trees)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`).toBe('1048 218340162');
+    expect(`${trees.length} ${[...JSON.stringify(trees)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`).toBe('1047 304623957');
     FOOTPATH.forEach(([x, z], i) => {
       expect(pathMask(x, z)).toBeCloseTo(1); expect(Math.hypot(x, z - 25)).toBeLessThan(GROUNDS.play.radius - 0.5); expect(Math.min(...trees.map((t) => Math.hypot(t.x - x, t.z - z))), `${x} ${z}`).toBeGreaterThan(1.2);
       expect(wallDistance(x, z)).toBeGreaterThan(0.6); expect(rectDistance([G.x0, G.z0, G.x1, G.z1], x, z)).toBeGreaterThan(1.5);

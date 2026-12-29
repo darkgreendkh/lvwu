@@ -7,6 +7,7 @@ import {
   approachVelocity,
   desiredHorizontalVelocity,
   integrateVertical,
+  JUMP_SPEED,
   smoothAngle,
   type MoveInput,
 } from './movement';
@@ -18,6 +19,12 @@ export interface SpawnPoint { position: THREE.Vector3; yaw: number }
 const CENTER_OFFSET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
 const SIT_TRANSITION_TIME = 0.65;
 const STAND_TRANSITION_TIME = 0.5;
+/** Seconds a jump may be asked for before the feet touch down, and after they have left an edge. */
+const EARLY = 0.13;
+const LATE = 0.1;
+/** Knees give way on landing: how long, and how far at the speed of a jump on the level. */
+const LAND_TIME = 0.28;
+const LAND_DIP = 0.055;
 const SEATED_YAW_LIMIT = (110 * Math.PI) / 180;
 const SEATED_PITCH_MIN = (-45 * Math.PI) / 180;
 const SEATED_PITCH_MAX = (75 * Math.PI) / 180;
@@ -50,6 +57,17 @@ export class PlayerController {
   /** What somebody else has them do besides, for one step. */
   private readonly pushed = { x: 0, z: 0 };
   private grounded = false;
+  /** Seconds a jump asked for is still waiting. */
+  private wish = 0;
+  /** In a jump, from leaving the ground to touching it again. */
+  private leaping = false;
+  /** Seconds without ground under the feet. */
+  private aloft = 0;
+  /** Seconds since landing from a jump, and how hard it was. */
+  private landed = LAND_TIME;
+  private blow = 0;
+  /** How far the eyes still lag behind feet that an edge has lifted. */
+  private lag = 0;
   private readonly foot = new THREE.Vector3();
   private spawn: SpawnPoint = { position: new THREE.Vector3(), yaw: 0 };
 
@@ -66,6 +84,8 @@ export class PlayerController {
 
   /** Hook for sound and HUD. */
   onSitChange?: (e: SitEvent) => void;
+  /** The feet leave the ground in a jump. */
+  onJump?: () => void;
 
   private physics: PhysicsWorld | null = null;
   private body: RAPIER.RigidBody | null = null;
@@ -108,6 +128,9 @@ export class PlayerController {
   /** Has them step aside this fast (m/s) during the next update, as far as there is room. */
   nudge(x: number, z: number): void { this.pushed.x = x; this.pushed.z = z; }
 
+  /** Both feet off the ground, now or as soon as they are on it again. */
+  jump(): void { if (this.sitPhase === 'standing') this.wish = EARLY; }
+
   /** Gently lowers the player onto `seat`. Moving stands back up. */
   sit(seat: SeatSpec): void {
     if (this.sitting) return;
@@ -117,6 +140,7 @@ export class PlayerController {
     this.vx = 0;
     this.vz = 0;
     this.vy = 0;
+    this.settle();
 
     this.fromEye.copy(this.camera.position);
     const eyeOff = seat.eyeOffset ?? DEFAULT_SEAT_EYE_OFFSET;
@@ -163,9 +187,8 @@ export class PlayerController {
     // Ground probes (castRayDown) must never see the player's own capsule.
     physics.excludeFromRays(this.collider);
     const c = world.createCharacterController(0.01);
-    c.enableAutostep(PLAYER.stepHeight, 0.2, true);
     c.setMaxSlopeClimbAngle((PLAYER.maxSlopeDeg * Math.PI) / 180);
-    c.enableSnapToGround(0.3);
+    this.gait(c);
     this.controller = c;
   }
 
@@ -207,7 +230,9 @@ export class PlayerController {
     }
 
     if (enabled) {
-      const next = approachVelocity({ x: this.vx, z: this.vz }, { x: desiredX, z: desiredZ }, dt);
+      // In a jump there is nothing to push off from: one keeps going much as one was.
+      const next = this.leaping ? approachVelocity({ x: this.vx, z: this.vz }, { x: desiredX, z: desiredZ }, dt, PLAYER.airTime, PLAYER.airTime)
+        : approachVelocity({ x: this.vx, z: this.vz }, { x: desiredX, z: desiredZ }, dt);
       this.vx = next.x;
       this.vz = next.z;
     } else {
@@ -215,14 +240,35 @@ export class PlayerController {
       this.vz = 0;
     }
 
+    if (!enabled) this.wish = 0;
+    const was = this.vy;
     this.vy = integrateVertical(this.vy, this.grounded, dt);
-
-    const wantY = this.vy * dt;
+    let wantY = this.vy * dt;
+    if (this.wish > 0 && !this.leaping && (this.grounded || this.aloft < LATE)) this.leap(controller);
+    this.wish = Math.max(0, this.wish - dt);
+    if (this.leaping) {
+      // Reckoned over the whole step, so that slow pictures jump as high as fast ones.
+      const from = this.aloft === 0 ? JUMP_SPEED : was;
+      this.vy = from + PLAYER.gravity * dt;
+      wantY = ((from + this.vy) / 2) * dt;
+    }
     controller.computeColliderMovement(collider, { x: (this.vx + this.pushed.x) * dt, y: wantY, z: (this.vz + this.pushed.z) * dt });
     this.pushed.x = this.pushed.z = 0;
     const m = controller.computedMovement();
-    this.grounded = controller.computedGrounded();
+    // Rapier also calls it ground when one brushes past something upright. Whoever falls has landed only where the fall was stopped (or the ground caught the feet).
+    const caught = m.y - wantY > 0.1 * Math.abs(wantY) || m.y < wantY - 1e-4;
+    this.grounded = controller.computedGrounded() && (wantY === 0 || caught);
     if (this.vy > 0 && m.y < wantY - 1e-4) this.vy = 0; // bumped a ceiling
+    if (this.leaping) {
+      this.lag += Math.max(0, m.y - Math.max(0, wantY));
+      if (this.vy > 0) this.grounded = false;
+    }
+    if (this.grounded) {
+      if (this.leaping) this.touchDown(controller);
+      this.aloft = 0;
+    } else this.aloft += dt;
+    this.landed += dt;
+    this.lag *= Math.exp(-dt / 0.06);
 
     this.foot.x += m.x;
     this.foot.y += m.y;
@@ -231,6 +277,38 @@ export class PlayerController {
 
     if (this.foot.y < PLAYER.fallResetY) this.respawn();
     this.syncCamera();
+  }
+
+  private leap(controller: RAPIER.KinematicCharacterController): void {
+    this.wish = 0;
+    this.leaping = true;
+    this.aloft = 0;
+    this.grounded = false;
+    // The ground would hold on to the feet, and any ledge at knee height would do for a step.
+    controller.disableSnapToGround();
+    controller.enableAutostep(PLAYER.airStep, 0.1, true);
+    this.onJump?.();
+  }
+
+  private touchDown(controller: RAPIER.KinematicCharacterController): void {
+    this.leaping = false;
+    this.blow = Math.min(1.6, -this.vy / JUMP_SPEED);
+    this.landed = 0;
+    this.gait(controller);
+  }
+
+  /** How the feet take steps and slopes while walking. */
+  private gait(controller: RAPIER.KinematicCharacterController): void {
+    controller.enableAutostep(PLAYER.stepHeight, 0.2, true);
+    controller.enableSnapToGround(0.3);
+  }
+
+  /** Whatever is left of a jump is over. */
+  private settle(): void {
+    if (this.leaping && this.controller) this.gait(this.controller);
+    this.leaping = false;
+    this.wish = this.aloft = this.lag = 0;
+    this.landed = LAND_TIME;
   }
 
   private updateSeated(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean): void {
@@ -326,13 +404,15 @@ export class PlayerController {
     this.vz = 0;
     this.vy = 0;
     this.grounded = false;
+    this.settle();
     const c = { x: p.x, y: p.y + CENTER_OFFSET, z: p.z };
     this.body?.setTranslation(c, true);
     this.body?.setNextKinematicTranslation(c);
   }
 
   private syncCamera(): void {
-    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight, this.foot.z);
+    const dip = this.landed < LAND_TIME ? LAND_DIP * this.blow * Math.sin(Math.PI * Math.sqrt(this.landed / LAND_TIME)) : 0;
+    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight - dip - this.lag, this.foot.z);
     this.camera.rotation.set(this.camPitch, this.camYaw, 0, 'YXZ');
   }
 }

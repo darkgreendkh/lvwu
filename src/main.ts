@@ -136,6 +136,8 @@ async function start(): Promise<void> {
     sound.step(surface, soft, weight);
     if (surface === 'snow') world.household?.step(player.position, player.yaw);
   });
+  // Pushing off sounds like a light step; landing is heard by `steps` itself.
+  player.onJump = () => { const { surface, soft } = surfaceAt(player.position, rugs, world.snowAt(player.position)); sound.step(surface, soft, 0.6); };
   const photo = new Photo(camera, hud, () => settings.fov);
   let shutter = false;
   // The radio: the user's own folder of music, or the pieces it came with.
@@ -168,6 +170,7 @@ async function start(): Promise<void> {
       if (!book.open) hud.setHint(null);
       return true;
     }
+    if (code === 'Space') { player.jump(); return true; }
     if (code === 'KeyP') { photo.toggle(); return true; }
     if (photo.on) { if (code === 'Mouse0' || code === 'KeyE') shutter = true; return code === 'Mouse0' || code === 'KeyE'; }
     if (home?.boat.aboard && (code === 'KeyE' || code === 'Mouse0')) {

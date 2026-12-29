@@ -12,6 +12,8 @@ const GROUND_SAMPLES = 201;
 /** Invisible walls: how far past the waterline, and how high. */
 const SHORE_GUARD = 0.35;
 const GUARD_HEIGHT = 3;
+/** Furniture lower than this could be jumped onto. */
+const LOW = 1;
 
 function addSolid(physics: PhysicsWorld, s: Solid): void {
   if (!s.collide) return;
@@ -20,6 +22,8 @@ function addSolid(physics: PhysicsWorld, s: Solid): void {
     { x: s.size[0] / 2, y: s.size[1] / 2, z: s.size[2] / 2 }, s.rotY, 0,
     // A piece of furniture is one box around legs, arms and air, and so is a stair rail: it stops the player, not the crosshair.
     { guard: s.kind === 'furniture' || s.kind === 'handrail' });
+  // For the same reason nobody jumps onto it: they would stand on air.
+  if (s.kind === 'furniture' && s.size[1] < LOW) physics.addBox({ x: s.center[0], y: s.center[1] + LOW / 2, z: s.center[2] }, { x: s.size[0] / 2, y: (s.size[1] + LOW) / 2, z: s.size[2] / 2 }, s.rotY, 0, { guard: true });
 }
 
 function addRamp(physics: PhysicsWorld, r: Ramp): void {

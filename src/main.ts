@@ -42,6 +42,8 @@ async function start(): Promise<void> {
   // Reading every program's log makes the card's driver finish them one by one; only worth it while working on them.
   renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
+  // The card forgot everything (its driver started afresh): pictures and light are not kept in memory, so begin again.
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
   const settings = loadSettings();

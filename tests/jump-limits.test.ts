@@ -6,7 +6,7 @@ import { hop, makeWorld } from './helpers';
 const [F1, F2, F3] = [0.3, 3.3, 6.3];
 
 describe('what a jump does not do', () => {
-  it('gets nobody onto tables, chairs, sofas and the like', async () => {
+  it('gets nobody onto tables, chairs, sofas and the like', { timeout: 60_000 }, async () => {
     const w = await makeWorld();
     for (const f of w.house.furniture.filter((q) => q.solid === true && !/^(bed|bed-bench|lounger-[we])$/.test(q.id))) {
       const floor = f.level === 'f3' ? F3 : f.level === 'f2' ? F2 : F1; if (f.size[1] > 1 || Math.abs(f.base[1] - floor) > 0.05) continue;

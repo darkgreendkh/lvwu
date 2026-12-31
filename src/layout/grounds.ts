@@ -1,4 +1,5 @@
 import data from '../../layout/grounds.json';
+import house from '../../layout/house.json';
 import { HILL_FROM, hillCover, hillHeight, setHillGround } from './hill';
 import { courtHeight } from './court';
 import type { SeatPlace, Solid, Vec3 } from './types';
@@ -167,6 +168,12 @@ function onFootpath(x: number, z: number): number {
   const { halfWidth } = data.footpath; return 1 - smoothstep(halfWidth - 0.2, halfWidth + 0.15, lineDistance(FOOTPATH, x, z));
 }
 
+/** Under the gate's little roof, where no rain falls and no snow: gravel, not grass. */
+function byGate(x: number, z: number): number {
+  const { at, turn, roof } = house.porch.gate; const [dx, dz] = [x - at[0], z - at[1]]; const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  const out = Math.max(Math.abs(dx * c - dz * s) - roof.long / 2, Math.abs(dx * s + dz * c) - roof.wide / 2); return 1 - smoothstep(0.1, 0.4, out);
+}
+
 /** 1 on a gravel path, fading to 0 at its edges. */
 export function pathMask(x: number, z: number): number {
   const loop = 1 - smoothstep(data.loop.halfWidth - 0.25, data.loop.halfWidth + 0.15, pathDistance(x, z));
@@ -175,7 +182,7 @@ export function pathMask(x: number, z: number): number {
   const dz = to[1] - from[1];
   const t = Math.min(1, Math.max(0, ((x - from[0]) * dx + (z - from[1]) * dz) / (dx * dx + dz * dz)));
   const d = Math.hypot(x - from[0] - dx * t, z - from[1] - dz * t);
-  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z), z < HILL_FROM ? hillCover(x, z).path : 0);
+  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z), z < HILL_FROM ? Math.max(hillCover(x, z).path, byGate(x, z)) : 0);
 }
 
 function roll(x: number, z: number): number {

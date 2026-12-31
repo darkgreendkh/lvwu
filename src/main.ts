@@ -305,7 +305,7 @@ async function start(): Promise<void> {
   async function lookRound(): Promise<void> {
     await compileAll(renderer, world.scene, camera);
     if (still || plan) return;
-    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'gate', 'porch', 'glasshouse', 'bamboo', 'tea', 'spring', 'steps', 'court'];
+    const spots = ['lakeside', 'deck', 'living', 'kitchen', 'stairs', 'bedroom', 'bath', 'terrace', 'north', 'gate', 'porch', 'yard', 'yard-table', 'glasshouse', 'bamboo', 'tea', 'spring', 'steps', 'court'];
     for (const id of spots) { still = [...VIEWS, ...STILLS].find((v) => v.id === id)!; first = true; frame(0); }
     still = undefined;
     world.update(0, player.position);

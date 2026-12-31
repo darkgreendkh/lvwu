@@ -130,7 +130,7 @@ async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?
     if (stamp === undefined || stamp !== stamps[part === 'ground' ? 'outside' : part === 'hill' ? 'tea' : part]) throw new Error(`灯光 glow-${part} 和模型不是同一次生成的，请重新运行 npm run assets bake`);
     let got = glowing.get(part);
     if (!got) {
-      glowing.set(part, got = Promise.all(GLOW_PICTURES.map(async (p) => (ON_HILL.has(part) && p !== 'f' ? dark : loadLight(`/assets/house/glow-${part}-${p}.exr?${stamp}`, manager)))));
+      glowing.set(part, got = Promise.all(GLOW_PICTURES.map(async (p) => (ON_HILL.has(part) && p !== 'f' && !(part === 'hill' && p === 'c') ? dark : loadLight(`/assets/house/glow-${part}-${p}.exr?${stamp}`, manager)))));
       got.catch(() => glowing.delete(part));
     }
     return got;

@@ -118,7 +118,16 @@ def bowl():
     return o
 
 
-def build(): return [paving(), moss(), bench(), table(), bowl()]
+def topped(o, mat, heights):
+    """What one sits on and eats from, as an object of its own: it takes its light as seen from above, since boards this narrow would each have to make do with a texel or two."""
+    names = [m.name for m in o.data.materials]; up = [f.normal.z > .9 and names[f.material_index].split('.')[0] == mat and any(abs(f.center.z - h) < .02 for h in heights) for f in o.data.polygons]; assert any(up)
+    top = o.copy(); top.data = o.data.copy(); top.name = o.name + '-top'; bpy.context.scene.collection.objects.link(top)
+    for q, gone in ((o, True), (top, False)):
+        bm = bmesh.new(); bm.from_mesh(q.data); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[i] for i, u in enumerate(up) if u == gone], context='FACES'); bm.to_mesh(q.data); bm.free()
+    return [o, top]
+
+
+def build(): return [paving(), moss(), *topped(bench(), 'bench-teak', [Y + C['bench']['top']]), *topped(table(), 'table-cedar', [Y + C['table']['top'], Y + C['table']['seat']]), bowl()]
 
 
 if __name__ == '__main__':

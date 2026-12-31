@@ -38,6 +38,8 @@ if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
 HILLSIDE = len(args) > 2 and args[2].split(',')[0] in ('tea', 'temple', 'hill')
 if HILLSIDE: scene.PAPER = [((-6, 20.05, -91.6), 9.2, 1.7)]      # inside the hall's doors
 if HILLSIDE: SIZE = {'tea': 2048, 'temple': 2048}
+# PASS=-c with `glow`: only that one of the lamps' pictures, when only a lamp of its circuits has moved.
+only_part = lambda passes: [p for p in passes if os.environ.get('PASS', p[0]) == p[0]]
 makes = lambda group: not LIGHT and not MEND and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
 only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'glasshouse', 'court', 'ground'] if SPILT else [*SIZE, 'ground']
 OUT = path('public/assets/house')
@@ -94,11 +96,16 @@ def unwrap(obs, size):
 
 
 def unwrap_court(obs, size):
-    """The paving, a few thousand stones that lie all but flat, as one piece seen from above, over the lower five eighths; all else in what is left above."""
-    paving = next(o for o in obs if o.name == 'court-paving'); rest = [o for o in obs if o is not paving]; unwrap(rest, size); part = .60; uv = lambda o: o.data.uv_layers['Lightmap'].data
-    for o in rest: t = np.empty(len(o.data.loops) * 2, np.float32); uv(o).foreach_get('uv', t); t = t.reshape(-1, 2); t[:, 1] = part + .005 + t[:, 1] * (1 - part - .005); uv(o).foreach_set('uv', t.ravel())
-    me = paving.data; me.uv_layers.new(name='Lightmap'); co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:, :2]; li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); low, wide = co.min(0), np.ptp(co, 0); k = min(.99 / wide[0], (part - .015) / wide[1]); print('court: a texel is', round(1000 / size / k), 'mm of paving')
-    uv(paving).foreach_set('uv', ((co[li] - low) * k + .005).astype(np.float32).ravel()); me.uv_layers.active = me.uv_layers['Lightmap']
+    """What is all but flat, a few thousand stones and the boards of bench and table, each as one piece seen from above: the paving over the lower three fifths, the boards at the left of the rest, all else beside them."""
+    # In shares of the picture: from the left, from below, how wide, how tall.
+    places = {'court-paving': (0, 0, 1, .60), 'court-bench-top': (0, .60, .37, .40), 'court-table-top': (.37, .60, .27, .40)}; rest = [o for o in obs if o.name not in places]; unwrap(rest, size); uv = lambda o: o.data.uv_layers['Lightmap'].data
+    for o in rest: t = np.empty(len(o.data.loops) * 2, np.float32); uv(o).foreach_get('uv', t); t = t.reshape(-1, 2) * (.355, .395) + (.645, .605); uv(o).foreach_set('uv', t.astype(np.float32).ravel())
+    for o in obs:
+        if o.name not in places: continue
+        me = o.data; me.uv_layers.new(name='Lightmap'); co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:, :2]; li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li)
+        if o.name == 'court-table-top': co = min((co @ np.array(((math.cos(a), -math.sin(a)), (math.sin(a), math.cos(a))), np.float32) for a in np.radians(range(0, 180, 5))), key=lambda c: float(np.prod(np.ptp(c, 0))) if np.ptp(c, 0)[0] < np.ptp(c, 0)[1] else 1e9)
+        x, y, w, h = places[o.name]; low, wide = co.min(0), np.ptp(co, 0); k = min((w - .01) / wide[0], (h - .01) / wide[1]); print(o.name, 'a texel is', round(1000 / size / k), 'mm')
+        uv(o).foreach_set('uv', ((co[li] - low) * k + (x + .005, y + .005)).astype(np.float32).ravel()); me.uv_layers.active = me.uv_layers['Lightmap']
 
 
 def unwrap_flat(ob, size):
@@ -367,8 +374,8 @@ def bake_ground(ground, *water):
     ground.data.uv_layers.active = uv
     n = ground.data.materials[0].node_tree.nodes; t = n.new('ShaderNodeTexImage'); n.active = t
     for o in water: o.hide_render = True
-    # Between its stones the ground shows: it takes the light of open ground, not of the dark beneath them.
-    for o in made.get('court', []): o.hide_render |= o.name == 'court-paving'
+    # Between its stones the ground shows: it takes the light of open ground, not of the dark beneath them; so do the ferns in the moss.
+    for o in made.get('court', []): o.hide_render |= o.name in ('court-paving', 'court-bed')
 
     def pass_(size, sky, sun, passes, samples):
         img = bpy.data.images.new(f'bake-ground-{size}', size, size, float_buffer=True); img.colorspace_settings.name = 'Non-Color'
@@ -379,7 +386,8 @@ def bake_ground(ground, *water):
         return img, a
 
     if SPILT:
-        for part, circuits in fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES:
+        # The lamps of court and gate shine across onto the foot of the hill.
+        for part, circuits in only_part([('-c', {'porch': fixtures.RGB[0]}), *fixtures.HILL_PASSES] if HILLSIDE else fixtures.GLOW_PASSES):
             kindle(circuits)
             img, spilt = pass_(1024, False, False, {'DIRECT', 'INDIRECT'}, 256); clear_stones(spilt, 1024, x0, z0, g['size']); img.pixels.foreach_set(spilt); img.update()
             denoise(img, path(OUT, f'glow-{name}{part}.exr')); say('ground', part)
@@ -531,7 +539,7 @@ for g in only:
         for o in groups[g]: o['build'] = stamp[g]
         # Kept as unwrapped, before `rescue` moves the smallest faces: in every later bake they must still cover the texels others now borrow from them.
         keep_layout(g, groups[g])
-    for part, circuits in fixtures.PASSES[g] if LAMPS else (fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES) if SPILT else (('', None),):
+    for part, circuits in fixtures.PASSES[g] if LAMPS else only_part(fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES) if SPILT else (('', None),):
         if LAMPS or SPILT: kindle(circuits)
         snow = bare_boards() if g in ('terrace', 'outside') and made.get('snow') else None
         bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else f'glow-{g}{part}' if SPILT else None)

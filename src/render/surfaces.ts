@@ -430,7 +430,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('void main() {', `${SETTLE_GLSL}\nvoid main() {`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (snow > 0.5) {
           vec3 lying = inverseTransformDirection(nonPerturbedNormal, viewMatrix); float lumps = 0.65 * texture2D(patches, vProbeWorld.xz / 2.3).b + 0.35 * texture2D(patches, vProbeWorld.zx / 0.61).b;
-          float low = 1.0 - smoothstep(0.12, 0.2, vProbeWorld.y); float way = low * (1.0 - smoothstep(0.35, 0.85, abs(vProbeWorld.x + 1.4 + 0.12 * max(0.0, -14.0 - vProbeWorld.z) * max(0.0, -14.0 - vProbeWorld.z)) + 0.7 * (lumps - 0.5)));
+          float low = 1.0 - smoothstep(0.12, 0.2, vProbeWorld.y); float way = low * (1.0 - smoothstep(0.35, 0.85, abs(vProbeWorld.x + 1.4 + 0.092 * max(0.0, -14.0 - vProbeWorld.z) * max(0.0, -14.0 - vProbeWorld.z)) + 0.7 * (lumps - 0.5)));
           float white = settle(lying.y - 0.75 * way - 0.10 * low * smoothstep(0.9, 1.0, lying.y), lumps);
           diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, white * 0.96); roughnessFactor = mix(roughnessFactor, 0.85, white); metalnessFactor *= 1.0 - white; normal = normalize(mix(normal, nonPerturbedNormal, 0.75 * white));
         }`);

@@ -21,7 +21,8 @@ import { material } from './palette';
 import { castsWithin } from '../outdoors/forest';
 import { Outdoors } from '../outdoors/Outdoors';
 import { groundCover } from '../outdoors/terrain';
-import { LATER, Reflections, breath, type Assets, type Group, type Rest, type SceneAssets } from '../render/assets';
+import { breath } from '../render/photos';
+import { LATER, Reflections, type Assets, type Group, type Rest, type SceneAssets } from '../render/assets';
 import { compileAll } from '../render/twins';
 import { buildMirror } from '../render/mirror';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
@@ -239,7 +240,13 @@ export class World {
     this.survey([this.scene]); this.north = northOf([models.outside, models.glass, models.court]).filter((n) => !this.small.some((s) => s.mesh === n.mesh));
     this.blinds = new Blinds();
     this.scene.add(this.blinds.mesh);
-    this.enter(first, renderer);
+    this.enter(first, renderer, true);
+  }
+
+  /** Ends what `dress` or a bare `enter` began: with all programs made ready side by side, the rooms are photographed. Without that each of them would be waited for in turn, half the time it takes to get here. */
+  async prime(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
+    await compileAll(renderer, this.scene, camera);
+    this.photographAll(renderer);
   }
 
   /** Things to use keep an object each; all the rest already stands merged in the models. */
@@ -313,7 +320,7 @@ export class World {
       this.storeys.first.push(mirror);
     }
     this.setQuality(this.quality);
-    this.scene.updateMatrixWorld(true); mapUphill(renderer, this.scene, [models.tea, models.temple]); this.uphill.add([models.tea, models.temple]);
+    await breath(); this.scene.updateMatrixWorld(true); mapUphill(renderer, this.scene, [models.tea, models.temple]); this.uphill.add([models.tea, models.temple]);
     this.survey([models.room, models.suite, models.tea, models.temple, ...this.items.values()]); this.circuits.stale = true;
     this.household = household; this.storeys.ground.push(household.fridge.group);
     household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
@@ -327,6 +334,7 @@ export class World {
     this.dimmed = '';
     reflections.queue(Object.keys(ROOMS) as RoomId[]);
     this.shadowsStale = true;
+    await breath();
     this.photographPools(renderer);
     this.blinds?.raise();
   }
@@ -373,8 +381,8 @@ export class World {
     this.toSun.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
   }
 
-  /** Changes season and weather: sky, sun, baked light, air, what falls. The player stays where they are. */
-  enter(next: SceneAssets, renderer: THREE.WebGLRenderer): void {
+  /** Changes season and weather: sky, sun, baked light, air, what falls. The player stays where they are. `bare`: the rooms' reflections come later, with `prime`. */
+  enter(next: SceneAssets, renderer: THREE.WebGLRenderer, bare = false): void {
     const { assets, outdoors } = this;
     if (!assets || !outdoors) return;
     const before = this.current; const { spec } = next;
@@ -430,19 +438,26 @@ export class World {
     this.paintLamps();
     this.awning.settle();
 
-    const feet = this.feet.clone();
-    this.update(0, new THREE.Vector3(0, 0.3, 0));
-    renderer.shadowMap.needsUpdate = true;
-    outdoors.shade(true);
     if (!spec.wet) this.reflections?.dryDeck();
-    this.photograph(Object.keys(ROOMS) as RoomId[], spec.wet > 0);
-    if (this.household) this.photographPools(renderer);
+    if (bare) this.reflections?.bare(Object.keys(ROOMS) as RoomId[], spec.wet > 0); else this.photographAll(renderer);
     this.rain.group.visible = rains;
     this.flakes.group.visible = snows;
     outdoors.fireflies.visible = night && spec.plants === 'summer' && !spec.fall;
     this.panes.wears = spec.snow ? 'snow' : rains ? 'rain' : null;
     this.roofWater.update();
     before?.dispose(next);
+    this.shadowsStale = true;
+    this.update(0, this.feet.clone());
+  }
+
+  /** What every room mirrors, in the scene as it is now. */
+  private photographAll(renderer: THREE.WebGLRenderer): void {
+    const feet = this.feet.clone();
+    this.update(0, new THREE.Vector3(0, 0.3, 0));
+    renderer.shadowMap.needsUpdate = true;
+    this.outdoors!.shade(true);
+    this.photograph(Object.keys(ROOMS) as RoomId[], this.current!.spec.wet > 0);
+    if (this.household) this.photographPools(renderer);
     this.shadowsStale = true;
     this.update(0, feet);
   }

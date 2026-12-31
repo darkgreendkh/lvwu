@@ -1,3 +1,4 @@
+import { Photos } from './photos';
 import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
@@ -79,10 +80,10 @@ float boards(float z, float up) {
 export class Surfaces {
   private readonly cache = new Map<string, THREE.Texture>();
   private readonly arriving = new Map<string, Promise<unknown>>();
-  private readonly loader: THREE.TextureLoader;
+  readonly photos: Photos;
 
-  constructor(manager: THREE.LoadingManager, private readonly anisotropy: number) {
-    this.loader = new THREE.TextureLoader(manager);
+  constructor(renderer: THREE.WebGLRenderer, manager: THREE.LoadingManager, private readonly anisotropy: number) {
+    this.photos = new Photos(renderer, manager);
   }
 
   /** `flipped`: the mesh has glTF texture coordinates (v downward). */
@@ -91,7 +92,7 @@ export class Surfaces {
     let t = this.cache.get(key);
     if (!t) {
       const url = `/assets/textures/${name}_${kind}.webp`;
-      const arrived = new Promise((resolve, reject) => { t = this.loader.load(url, resolve, undefined, () => reject(new Error(`${url} 没能加载`))); });
+      const arrived = new Promise((resolve, reject) => { t = this.photos.load(url, resolve, undefined, () => reject(new Error(`${url} 没能加载`))); });
       // Whoever wants to know asks `ready`; otherwise the loading manager keeps count.
       arrived.catch(() => this.cache.delete(key));
       this.arriving.set(key, arrived);

@@ -93,4 +93,9 @@ describe('what keeps the rain off', () => {
     const open = withoutNarrow(y, n, 3);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) expect(open[j * n + i], `${i},${j}`).toBe(i >= 20 && j >= 10 ? 3 : 0);
   });
+  it('is found as looking at every spot round each would find it', () => {
+    const n = 23; let s = 5; const y = Float32Array.from({ length: n * n }, () => (s = (s * 16807) % 2147483647) % 50);
+    const slow = (from: Float32Array, r: number, pick: (...v: number[]) => number): Float32Array => from.map((_, k) => { const near: number[] = []; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const [x, z] = [(k % n) + i, Math.floor(k / n) + j]; if (x >= 0 && z >= 0 && x < n && z < n) near.push(from[z * n + x]); } return pick(...near); });
+    for (const r of [0, 1, 3, 9, 30]) expect([...withoutNarrow(y, n, r)], `${r}`).toEqual([...slow(slow(y, r, Math.min), r, Math.max)]);
+  });
 });

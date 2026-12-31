@@ -13,6 +13,7 @@ import { loadAssets, loadScene, type Assets, type Loaded } from './render/assets
 import { expose, installSkyFog, installToneMapping } from './render/tone';
 import { installSoftShadows } from './render/shadows';
 import { Finish } from './render/post';
+import { Photos } from './render/photos';
 import { compileAll } from './render/twins';
 import { Pace, isWeak } from './render/pace';
 import { Footsteps } from './audio/Footsteps';
@@ -38,6 +39,8 @@ async function start(): Promise<void> {
   await initPhysics();
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // Reading every program's log makes the card's driver finish them one by one; only worth it while working on them.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -93,7 +96,8 @@ async function start(): Promise<void> {
       await new Promise((r) => setTimeout(r, 30));
       if (mine !== order) { next.dispose(world.sceneAssets); return; }
       getting = true;
-      world.enter(next, renderer);
+      world.enter(next, renderer, true);
+      await world.prime(renderer, camera);
       await lookRound();
       Object.assign(settings, wish);
       saveSettings(settings);
@@ -230,6 +234,7 @@ async function start(): Promise<void> {
       installSkyFog();
       installSoftShadows();
       world.dress(got.assets, got.scene, renderer);
+      await world.prime(renderer, camera);
       assets = got.assets;
       furnish = got.rest;
       world.setQuality(settings.quality);
@@ -328,7 +333,7 @@ async function start(): Promise<void> {
     }
   }
   if (assets) await lookRound();
-  hud.setLoading(null);
+  hud.setLoading(null); Photos.gently = true;
   const settled = furnish ? moveIn(furnish) : Promise.resolve();
   // A fixed picture shows the finished house or nothing.
   if (still) { await settled; world.unveil(); }

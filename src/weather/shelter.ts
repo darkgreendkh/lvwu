@@ -14,15 +14,18 @@ const NARROW = 0.2;
 const LAYER = 5;
 const NOTHING = -100;
 
-/** Smallest (or largest) value within `r` cells along rows, then along columns. */
-function spread(src: Float32Array, n: number, r: number, pick: (a: number, b: number) => number): Float32Array {
-  let from = src;
+/** Smallest (or largest) value within `r` cells along rows, then along columns. Each line is cut into blocks as long as the reach is wide: any reach is the end of one block and the start of the next,
+ *  so that it takes two looks however wide it is. */
+function spread(src: Float32Array, n: number, r: number, largest: boolean): Float32Array {
+  const wide = 2 * r + 1; const long = n + 2 * r; const none = largest ? -Infinity : Infinity;
+  const line = new Float32Array(long).fill(none); const fore = new Float32Array(long); const back = new Float32Array(long); let from = src;
   for (const [along, across] of [[1, n], [n, 1]]) {
     const to = new Float32Array(n * n);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      let v = from[j * across + i * along];
-      for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) v = pick(v, from[j * across + k * along]);
-      to[j * across + i * along] = v;
+    for (let j = 0; j < n; j++) {
+      for (let i = 0, p = j * across; i < n; i++, p += along) line[i + r] = from[p];
+      for (let i = 0; i < long; i++) { const v = line[i]; const b = i % wide === 0 ? none : fore[i - 1]; fore[i] = largest === v > b ? v : b; }
+      for (let i = long - 1; i >= 0; i--) { const v = line[i]; const b = (i + 1) % wide === 0 || i === long - 1 ? none : back[i + 1]; back[i] = largest === v > b ? v : b; }
+      for (let i = 0, p = j * across; i < n; i++, p += along) { const a = back[i]; const b = fore[i + wide - 1]; to[p] = largest === a > b ? a : b; }
     }
     from = to;
   }
@@ -31,7 +34,7 @@ function spread(src: Float32Array, n: number, r: number, pick: (a: number, b: nu
 
 /** Heights seen from above, without whatever is narrower than about 2r cells; broad roofs keep their exact edges. */
 export function withoutNarrow(heights: Float32Array, n: number, r: number): Float32Array {
-  return spread(spread(heights, n, r, Math.min), n, r, Math.max);
+  return spread(spread(heights, n, r, false), n, r, true);
 }
 
 /** Puts the glass roofs of the arbour and the porch on the map of heights: worked out, since their thin bars and panes would not all come through `withoutNarrow`. */

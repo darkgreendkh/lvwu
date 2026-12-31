@@ -30,5 +30,5 @@ function strips(b: ArrayBuffer, from: number): { geometry: THREE.BufferGeometry;
 }
 
 export function catLocks(b: ArrayBuffer, map: THREE.Texture): Locks {
-  map.flipY = false; map.anisotropy = 8; const asleep = strips(b, 0); const awake = strips(b, asleep.end); return { asleep: asleep.geometry, awake: awake.geometry, map };
+  const asleep = strips(b, 0); const awake = strips(b, asleep.end); return { asleep: asleep.geometry, awake: awake.geometry, map };
 }

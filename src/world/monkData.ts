@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Photos } from '../render/photos';
 import { inflate } from '../render/unpack';
 
 /** One of his motions: which pictures of him it is made of, and how fast it carries him on. */
@@ -19,9 +20,8 @@ export function openMonk(raw: Uint8Array<ArrayBuffer>): Pick<MonkData, 'meta' | 
   return { meta, get<T>(name: string): T { const [type, from, count] = meta.arrays[name]; return new TYPES[type as keyof typeof TYPES](raw.buffer, base + from, count) as T; } };
 }
 
-export async function fetchMonk(manager: THREE.LoadingManager): Promise<MonkData> {
-  const at = '/assets/monk/'; const loader = new THREE.TextureLoader(manager);
-  const [raw, skin, relief, eye] = await Promise.all([fetch(`${at}monk.bin`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：monk.bin'); return r.arrayBuffer(); }).then(inflate), ...['skin_color', 'skin_normal', 'eye_color'].map((n) => loader.loadAsync(`${at}${n}.webp`))]);
-  for (const t of [skin, eye]) t.colorSpace = THREE.SRGBColorSpace; for (const t of [skin, relief]) t.anisotropy = 8;
+export async function fetchMonk(photos: Photos): Promise<MonkData> {
+  const at = '/assets/monk/';
+  const [raw, skin, relief, eye] = await Promise.all([fetch(`${at}monk.bin`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：monk.bin'); return r.arrayBuffer(); }).then(inflate), ...['skin_color', 'skin_normal', 'eye_color'].map((n) => photos.get(`${at}${n}.webp`, (t) => { if (n.endsWith('color')) t.colorSpace = THREE.SRGBColorSpace; if (n.startsWith('skin')) t.anisotropy = 8; }))]);
   return { ...openMonk(raw), skin, relief, eye };
 }

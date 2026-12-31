@@ -37,13 +37,20 @@ class Trail {
   }
   /** How far off, and how high the line is where it comes nearest. Beyond `reach` nobody needs to know exactly. */
   at(x: number, z: number, reach = this.half + this.soft): { d: number; y: number } {
-    const [x0, z0, x1, z1] = this.box; const off = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (off > reach) return { d: off, y: 0 };
+    const { box: b } = this; const u = Math.max(b[0] - x, 0, x - b[2]); const v = Math.max(b[1] - z, 0, z - b[3]); const off = Math.sqrt(u * u + v * v); if (off > reach) return { d: off, y: 0 };
+    const { last } = this; if (last.x === x && last.z === z) return last.found;
+    last.x = x; last.z = z; return last.found = this.find(x, z);
+  }
+
+  /** The last answer: whoever asks about a spot mostly asks several times. */
+  private readonly last = { x: NaN, z: NaN, found: { d: 0, y: 0 } };
+  private find(x: number, z: number): { d: number; y: number } {
     let d = Infinity; let y = 0; const { points: p } = this;
     for (let i = 1; i < p.length; i++) {
       const [ax, az, ay] = p[i - 1]; const dx = p[i][0] - ax; const dz = p[i][1] - az; const l = dx * dx + dz * dz; if (l < 1e-9) continue;
-      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l)); const e = Math.hypot(ax + dx * t - x, az + dz * t - z); if (e < d) { d = e; y = ay + (p[i][2] - ay) * t; }
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l)); const u = ax + dx * t - x; const v = az + dz * t - z; const e = u * u + v * v; if (e < d) { d = e; y = ay + (p[i][2] - ay) * t; }
     }
-    return { d, y };
+    return { d: Math.sqrt(d), y };
   }
 }
 const SX = data.stair.x;

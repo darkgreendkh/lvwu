@@ -90,8 +90,15 @@ class Ring {
     return inside;
   }
 
+  /** The last answer: whoever asks about a spot mostly asks several times. */
+  private readonly last = { x: NaN, z: NaN, d: 0 };
   /** Metres from the curve, negative inside it. */
   distance(x: number, z: number): number {
+    const { last } = this; if (last.x === x && last.z === z) return last.d;
+    last.x = x; last.z = z; return last.d = this.find(x, z);
+  }
+
+  private find(x: number, z: number): number {
     const i = Math.floor((x - this.x0) / CELL); const j = Math.floor((z - this.z0) / CELL);
     if (i < 0 || j < 0 || i >= this.across || j >= this.down) return Math.sqrt(this.pieces.least(x, z));
     const cell = this.cells[j * this.across + i] ?? this.cell(i, j);
@@ -180,8 +187,9 @@ export const beach = (x: number, z: number): number => data.lake.beaches.reduce(
 export const headland = (x: number, z: number): number => patch(data.lake.headland, x, z);
 
 /** Metres from a rectangle [x0, z0, x1, z1]; 0 inside it. */
-export function rectDistance([x0, z0, x1, z1]: number[], x: number, z: number): number {
-  return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+export function rectDistance(r: readonly number[], x: number, z: number): number {
+  const u = Math.max(r[0] - x, 0, x - r[2]); const v = Math.max(r[1] - z, 0, z - r[3]);
+  return u === 0 ? v : v === 0 ? u : Math.sqrt(u * u + v * v);
 }
 
 export const houseDistance = (x: number, z: number): number => rectDistance(data.housePad, x, z);

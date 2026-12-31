@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WEATHER } from '../weather/state';
-import { MOON_SIZE, buildMoon } from './moon';
+import { MOON_SIZE, buildMoon, faceMoon } from './moon';
 
 const STARS = 3600;
 
@@ -98,7 +98,7 @@ export class NightSky {
   /** `sky`: the painted sky behind, and how strongly it is shown; null when there is nothing to see: by day and under cloud. */
   show(sky: THREE.Texture | null, glow = 1): void {
     this.glow.value = glow;
-    this.group.visible = sky !== null;
+    this.group.visible = sky !== null; if (sky) faceMoon(this.moon);
     this.stars.material.uniforms.sky.value = sky;
   }
 }

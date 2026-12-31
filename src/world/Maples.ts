@@ -13,7 +13,7 @@ type Kind = MapleSpot['kind'];
 export interface Grown { at: Float32Array; uv: Float32Array; index: Uint32Array; /** How far the index goes for the trunk and the boughs alone. */ boughs: number; sprays: Float32Array; size: [reach: number, low: number, high: number] }
 export type MapleData = Record<Kind, Grown>;
 
-/** Reads public/assets/house/maples.bin. */
+/** Reads public/assets/house/maples.binz, unpacked (`openFields`). */
 export function readMaples(file: ArrayBuffer): MapleData {
   const bytes = new Uint8Array(file); const end = bytes.indexOf(10) + 1;
   const head = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end))) as { reach: number; bark: number; kinds: Record<Kind, { at: [number, number]; uv: [number, number]; index: [number, number]; boughs: number; sprays: [number, number]; size: [number, number, number] }> };

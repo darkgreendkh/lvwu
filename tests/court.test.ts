@@ -9,9 +9,10 @@ import { OUTDOOR_LIGHTS, bulbsOf } from '../src/layout/house';
 import { GATE, WAY, gatePoint, inGate } from '../src/layout/porch';
 import { treeSpots } from '../src/layout/trees';
 import { maplespray, readMaples, strewn, tonesOf } from '../src/world/Maples';
+import { openFields } from '../src/render/unpack';
 import { makeWorld, type Point } from './helpers';
 
-const maples = readMaples((() => { const b = readFileSync('public/assets/house/maples.bin') as Uint8Array<ArrayBuffer>; return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); })());
+const maples = readMaples(await (() => { const b = readFileSync('public/assets/house/maples.binz') as Uint8Array<ArrayBuffer>; return openFields(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); })());
 const UP = TRAILS.main.points.filter(([, z, y]) => z < -18.6 && y < 6.2);
 
 describe('the court between the front door and the hill', () => {

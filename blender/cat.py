@@ -1,5 +1,5 @@
 """The house cat, a Ragdoll after two photographs the owner gave: black-brown mask and ears, a white blaze, a grey-brown coat, white below. Once curled up asleep, once on its feet with its skin tied to bones. blender/extras.py puts both into extras.glb.
-Its coat is painted dot by dot into public/assets/house/coat-<which>.webp, all following the way the hair lies; the long hair of ruff, britches, belly and tail goes as single locks into cat-locks.bin (src/world/catLocks.ts makes strips of them).
+Its coat is painted dot by dot into public/assets/house/coat-<which>.webp, all following the way the hair lies; the long hair of ruff, britches, belly and tail goes as single locks into cat-locks.binz (src/world/catLocks.ts makes strips of them).
 In the corners of the skin: which way the hair lies (red, green, blue) and how long it is (where opacity would be); `_JOINTS` and `_WEIGHTS`: the bones each hangs on.
 blender -b --factory-startup -P blender/cat.py -- look <cat-awake|cat-asleep|face> <picture.jpg> [eye x,y,z] [aim height] [far]"""
 import sys; sys.path.insert(0, __file__.replace('\\', '/').rsplit('/', 1)[0])
@@ -315,10 +315,13 @@ def locks(P, N, F, long, part, j, w, tri, own, frame, body_colour):
 
 def write_locks(file='public/assets/house/cat-locks.bin'):
     """For asleep, then awake: how many, then each field of all of them."""
+    sys.path.insert(0, path('scripts')); import pack; sys.path.pop(0); how = []
     with open(path(file), 'wb') as f:
         for name in ('asleep', 'awake'):
-            f.write(np.array([len(LOCKS[name][0])], '<u4').tobytes())
-            for x in LOCKS[name]: f.write(np.ascontiguousarray(x).tobytes())
+            f.write(np.array([len(LOCKS[name][0])], '<u4').tobytes()); how.append([4, 4, 4])
+            # The places along a lock follow each other: from one to the next is a small step.
+            for i, x in enumerate(LOCKS[name]): b = np.ascontiguousarray(x); f.write(b.tobytes()); how.append([b.nbytes, 6 if not i else b.nbytes // len(b), b.itemsize])
+    pack.pack_fields(path(file), how)
     print('locks', {k: len(v[0]) for k, v in LOCKS.items()})
 
 

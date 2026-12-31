@@ -1,4 +1,4 @@
-"""Grows the maples of the court, several stems each, toward flat pads of leaves (space colonisation).   python scripts/grow_maples.py   -> public/assets/house/maples.bin
+"""Grows the maples of the court, several stems each, toward flat pads of leaves (space colonisation).   python scripts/grow_maples.py   -> public/assets/house/maples.binz
 The page draws them from that file (src/world/Maples.ts), blender/maples.py lets them shade the baked light. Layout axes: x east, y up, z south; the foot of the tree at the origin.
 The file: a line of JSON, padded to 4 bytes, then for every kind its bark (corners and picture coordinates, 16 bits each; triangles, the stoutest boughs first) and its sprays of leaves."""
 import json, math, time, zlib, numpy as np
@@ -119,5 +119,14 @@ for name, c in KINDS.items():
     tri = np.concatenate([F[:, [0, 2, 1]], F[:, [0, 3, 2]]], 1).reshape(-1, 3)
     head[name] = {'at': put(np.round(V / REACH * 32767), np.int16), 'uv': put(np.round(np.clip(U / 16, -1, 1) * 32767), np.int16), 'index': put(tri, np.uint32), 'stout': int((T > .018).sum()) * 6, 'boughs': int((T > .0075).sum()) * 6, 'sprays': put(np.round(np.concatenate([at / REACH, to], 1) * 32767), np.int16), 'size': [c['R'], c['low'], c['high']]}
     print(name, 'bark', len(tri), 'triangles, stout', head[name]['stout'] // 3, 'sprays', len(at), round(time.time() - t, 1), 's')
+def close(file, to='public/assets/house/maples.bin'):
+    """Writes it, packed (scripts/pack.py): every field of every tree on its own."""
+    import pack
+    i = file.index(b'\n') + 1; at, how = 0, [[i, 1, 1]]
+    for h in json.loads(file[:i])['kinds'].values():
+        for n, numbers, size in (('at', 3, 2), ('uv', 2, 2), ('index', 3, 4), ('sprays', 6, 2)): how += [[h[n][0] - at, 1, 1], [h[n][1] * size, numbers * size, size]]; at = h[n][0] + h[n][1] * size
+    open(to, 'wb').write(file); print(to, *pack.pack_fields(to, how))
+
+
 line = json.dumps({'reach': REACH, 'bark': 16.0, 'kinds': head}, separators=(',', ':')); line += ' ' * (-(len(line) + 1) % 4) + '\n'
-file = line.encode() + b''.join(whole); open('public/assets/house/maples.bin', 'wb').write(file); m = json.load(open('public/assets/house/manifest.json')); m['maples'] = zlib.crc32(file); json.dump(m, open('public/assets/house/manifest.json', 'w')); print('maples.bin', round((len(line) + at_) / 1e6, 2), 'MB')
+file = line.encode() + b''.join(whole); close(file); m = json.load(open('public/assets/house/manifest.json')); m['maples'] = zlib.crc32(file); json.dump(m, open('public/assets/house/manifest.json', 'w')); print('maples, unpacked', round((len(line) + at_) / 1e6, 2), 'MB')

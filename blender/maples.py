@@ -1,4 +1,4 @@
-"""The maples of the court as the page draws them (src/world/Maples.ts), from the same file, public/assets/house/maples.bin (scripts/grow_maples.py). They are only here to throw their shade into the baked light, and the great one's boughs to be snowed on."""
+"""The maples of the court as the page draws them (src/world/Maples.ts), from the same file, public/assets/house/maples.binz (scripts/grow_maples.py). They are only here to throw their shade into the baked light, and the great one's boughs to be snowed on."""
 from lib import *
 from lanterns import ground_at
 
@@ -9,7 +9,7 @@ _file = None
 
 def grown(kind):
     global _file
-    if _file is None: raw = open(path('public/assets/house/maples.bin'), 'rb').read(); i = raw.index(b'\n') + 1; _file = json.loads(raw[:i]), raw[i:]
+    if _file is None: sys.path.insert(0, path('scripts')); import pack; sys.path.pop(0); raw = pack.open_fields(path('public/assets/house/maples.binz')); i = raw.index(b'\n') + 1; _file = json.loads(raw[:i]), raw[i:]
     head, raw = _file; k = head['kinds'][kind]; part = lambda n, t: np.frombuffer(raw, t, k[n][1], k[n][0]); sprays = part('sprays', np.int16).reshape(-1, 6) / 32767; sprays[:, :3] *= head['reach']
     return part('at', np.int16).reshape(-1, 3) / 32767 * head['reach'], part('index', np.uint32), k['stout'], sprays
 

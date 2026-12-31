@@ -36,6 +36,9 @@ describe('changes to three\'s shaders', () => {
     expect(THREE.ShaderChunk.colorspace_pars_fragment).toContain('vec4 sRGBTransferEOTF(');
     const wet = wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt');
     expect(wet).toContain('openSky(vAt');
+    // Wet moss darkens, but does not gleam like stone.
+    expect(wet).toContain('min(roughnessFactor, 0.22)'); expect(wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt', false, '0.5', true)).toContain('min(roughnessFactor, 0.92)');
+    expect(familyOf('moss-cushion')).toBeNull();
     // The house's own wall stays dry under the arbour, whose floor gets wet along its open sides.
     expect(wet).toContain('max(1.0 - underGlass(vAt + facing * 0.1), blown)'); expect(wet).toContain('max(under, 0.85 * blown)');
     // The porch and the gate keep it off too, the gate beyond the edge of the map.

@@ -177,7 +177,7 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family, doorway);
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family, doorway, name.startsWith('moss'));
     return m;
   }
 }
@@ -189,7 +189,7 @@ const TINT_MAX = 1.5;
  *  Null for those that shine, let light through or have rules of their own. */
 export function familyOf(name: string): string | null {
   const d = DEFS[name];
-  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow'].includes(name)) return null;
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow', 'moss-cushion'].includes(name)) return null;
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
@@ -262,7 +262,7 @@ vec3 inTheHall(vec3 at, vec3 ray, vec3 seen) {
 }`;
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway, moss = false): void {
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
   const outdoors = baked && !probe; const uphill = !!light?.uphill; const settles = !!light?.settles;
@@ -411,7 +411,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
-    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
+    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : moss ? '0.5' : '0.0', moss); }
     if (uphill) {
       s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', `#include <common>\nuniform float gateLamp;\n${HALL_GLSL}`);
       // Snow on roofs, walls, steps and stones; the monk keeps the way up and across the court swept.
@@ -448,5 +448,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${uphill}-${settles}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${uphill}-${settles}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}-${moss}`;
 }

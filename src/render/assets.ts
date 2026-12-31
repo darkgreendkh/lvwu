@@ -11,6 +11,7 @@ import { readMaples, type MapleData } from '../world/Maples';
 import { merging } from './merge';
 import { withTwins } from './twins';
 import { loadLight, loadModel } from './decode';
+import { openFields } from './unpack';
 import { GLOW_PICTURES, ON_HILL, type GlowMaps, type GlowPart } from './glow';
 import { stacked, stackedPhotos } from './atlas';
 import { DECK, LANDING, Surfaces, familyOf, tint, underCloth, type BakedLight, type Doorway, type LeafLight } from './surfaces';
@@ -246,7 +247,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     loadModel(`/assets/plants/plants.glbz?${manifest.plants ?? 0}`, manager),
     Promise.all(soon.map((n) => fetchModel(n))),
     loadScene(id, manifest, surfaces, null, manager, LATER),
-    new THREE.FileLoader(manager).setResponseType('arraybuffer').loadAsync(`/assets/house/maples.bin?${manifest.maples ?? 0}`).then((b) => readMaples(b as ArrayBuffer)),
+    new THREE.FileLoader(manager).setResponseType('arraybuffer').loadAsync(`/assets/house/maples.binz?${manifest.maples ?? 0}`).then((b) => openFields(b as ArrayBuffer)).then(readMaples),
     loadGlowing('shell', manager), ...LAMPLIT.filter((g) => g !== 'shell' && !isLater(g)).map((g) => loadLamp(g, manager)),
   ]);
 
@@ -311,7 +312,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
   const rest = async (): Promise<Rest> => {
     const seen = new Set(surfaces.all); const quiet = new THREE.LoadingManager();
     const photos = surfaces.photos.under(quiet); const coat = (pose: string): Promise<THREE.Texture> => photos.get(`/assets/house/coat-${pose}.webp?${manifest.extras}`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; });
-    const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.bin?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.bin'); return r.arrayBuffer(); }), photos.get(`/assets/house/cat-hair.webp?${manifest.extras}`, (t) => { t.flipY = false; t.anisotropy = 8; })]); return catLocks(b, map); };
+    const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.binz?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.binz'); return r.arrayBuffer(); }), photos.get(`/assets/house/cat-hair.webp?${manifest.extras}`, (t) => { t.flipY = false; t.anisotropy = 8; })]); return catLocks(await openFields(b), map); };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
     const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake, locks, monk] = await Promise.all([
       fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(), fetchMonk(photos),

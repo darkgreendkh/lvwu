@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** The cat's long hair, lock by lock, as blender/cat.py left it in cat-locks.bin. */
+/** The cat's long hair, lock by lock, as blender/cat.py left it in cat-locks.binz (`openFields`). */
 export interface Locks { asleep: THREE.BufferGeometry; awake: THREE.BufferGeometry; map: THREE.Texture }
 
 /** Places along a lock from root to tip; how it widens and narrows there. */

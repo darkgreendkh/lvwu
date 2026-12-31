@@ -6,6 +6,7 @@ import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, lamplit, type SceneId, type SceneSpec } from '../scenes';
 import { MIRRORED, ROOMS, insideness, roomAt, type Mirrored, type RoomId } from '../world/rooms';
 import { LAMPLIGHT, LAMP_EASE, ON_DOORS, SPILL } from '../world/Circuit';
+import { readMaples, type MapleData } from '../world/Maples';
 import { merging } from './merge';
 import { withTwins } from './twins';
 import { loadLight, loadModel } from './decode';
@@ -14,7 +15,7 @@ import { stacked, stackedPhotos } from './atlas';
 import { DECK, LANDING, Surfaces, familyOf, tint, underCloth, type BakedLight, type Doorway, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the plants of the terrace and the glasshouse. */
-const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace', 'glasshouse', 'tea', 'temple'] as const;
+const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace', 'glasshouse', 'court', 'tea', 'temple'] as const;
 const PLAIN = ['glass', 'doors', 'green', 'garden', 'lanterns'] as const;
 export type Group = (typeof GROUPS)[number];
 /** What stands in the rooms, and all that is built on the hill: brought in while one already walks about outside. */
@@ -51,6 +52,8 @@ export interface Assets {
   extras: Record<string, THREE.Object3D>;
   /** The painted coat of the cat, asleep and awake. */
   coats: { asleep: THREE.Texture; awake: THREE.Texture };
+  /** The trees of the court, as they grew. */
+  maples: MapleData;
   /** Its long hair. */
   locks: Locks;
   /** Which build of the models this is; every scene's light must belong to the same one. */
@@ -121,7 +124,7 @@ const glowing = new Map<GlowPart | 'hill', Promise<THREE.Texture[]>>();
 /** For the pictures the hill does not have. */
 const dark = new THREE.DataTexture(new Uint8Array(4), 1, 1); dark.needsUpdate = true;
 async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<GlowMaps> {
-  const parts: (GlowPart | 'hill')[] = ['outside', 'terrace', 'glasshouse', 'ground', 'tea', 'temple', 'hill', ...(snowy ? ['snow'] as const : [])];
+  const parts: (GlowPart | 'hill')[] = ['outside', 'terrace', 'glasshouse', 'court', 'ground', 'tea', 'temple', 'hill', ...(snowy ? ['snow'] as const : [])];
   const maps = await Promise.all(parts.map((part) => {
     const stamp = stamps[`glow-${part}`];
     if (stamp === undefined || stamp !== stamps[part === 'ground' ? 'outside' : part === 'hill' ? 'tea' : part]) throw new Error(`灯光 glow-${part} 和模型不是同一次生成的，请重新运行 npm run assets bake`);
@@ -241,10 +244,11 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const hearth = fire[n]; const lit = lamps[n];
     if (hearth && lit) { tuck(hearth as THREE.DataTexture, 3, lit.last, 2); lit.last = undefined; }
   };
-  const [plants, models, scene] = await Promise.all([
+  const [plants, models, scene, maples] = await Promise.all([
     loadModel(`/assets/plants/plants.glbz?${manifest.plants ?? 0}`, manager),
     Promise.all(soon.map((n) => fetchModel(n))),
     loadScene(id, manifest, surfaces, null, manager, LATER),
+    new THREE.FileLoader(manager).setResponseType('arraybuffer').loadAsync(`/assets/house/maples.bin?${manifest.maples ?? 0}`).then((b) => readMaples(b as ArrayBuffer)),
     loadGlowing('shell', manager), ...LAMPLIT.filter((g) => g !== 'shell' && !isLater(g)).map((g) => loadLamp(g, manager)),
   ]);
 
@@ -253,7 +257,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants, tex: scene.plants },
     models: { ...Object.fromEntries(soon.map((n, i) => [n, models[i]])), ...Object.fromEntries(LATER.map((n) => [n, new THREE.Group()])) } as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() }, locks: { asleep: new THREE.BufferGeometry(), awake: new THREE.BufferGeometry(), map: new THREE.Texture() },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], court: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() }, maples, locks: { asleep: new THREE.BufferGeometry(), awake: new THREE.BufferGeometry(), map: new THREE.Texture() },
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
   const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
@@ -275,7 +279,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const key = `${item}/${room}/${name}`;
       let m = cache.get(key);
       if (!m) {
-        const light: BakedLight | undefined = baked ? { map: baked, uphill: n === 'tea' || n === 'temple', probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
+        const light: BakedLight | undefined = baked ? { map: baked, uphill: n === 'tea' || n === 'temple', settles: n === 'court', probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? (room ? 'indoors' : undefined) : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;

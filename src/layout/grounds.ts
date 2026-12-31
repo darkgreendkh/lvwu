@@ -1,5 +1,6 @@
 import data from '../../layout/grounds.json';
 import { HILL_FROM, hillCover, hillHeight, setHillGround } from './hill';
+import { courtHeight } from './court';
 import type { SeatPlace, Solid, Vec3 } from './types';
 
 export const GROUNDS = data;
@@ -191,7 +192,9 @@ function lakeBed(x: number, z: number, d: number): number {
 }
 
 /** Bare ground, without decks: flat round the house, down to the lake, up into the woods, then hills; behind the gate the way up to the temple is cut into them. */
-export const groundHeight = (x: number, z: number): number => hillHeight(x, z, wildHeight(x, z));
+export const groundHeight = (x: number, z: number): number => courtHeight(x, z, () => bareHeight(x, z));
+/** The same before the court was laid out at the foot of the hill: scripts/shape_court.py starts from it. */
+export const bareHeight = (x: number, z: number): number => hillHeight(x, z, wildHeight(x, z));
 setHillGround(groundHeight);
 
 function wildHeight(x: number, z: number): number {

@@ -12,7 +12,7 @@ export const VIEWS: View[] = [
   { id: 'bath', name: '卫生间', feet: [1.0, 3.3, -1.5], yaw: 318, pitch: -14 },
   { id: 'terrace', name: '露台', feet: [4.6, 6.3, 1.6], yaw: 112, pitch: -8 },
   { id: 'glasshouse', name: '花廊', feet: [-6.95, 0.3, 2.0], yaw: 140, pitch: 4 },
-  { id: 'gate', name: '院门', feet: [-7.42, 1.09, -15.03], yaw: 211, pitch: -9 },
+  { id: 'gate', name: '院门', feet: [-4.22, 0.33, -20.04], yaw: 211, pitch: -4 },
 ];
 
 /** Extra spots used only by `?view=`. */
@@ -52,7 +52,13 @@ export const STILLS: View[] = [
   { id: 'porch', name: '门廊', feet: [-0.75, 0.3, -7.45], yaw: 160, pitch: -8 },
   { id: 'swing', name: '秋千椅', feet: [-1.9, 0.3, -7.25], yaw: 112, pitch: -9 },
   { id: 'swing-sat', name: '秋千椅上', feet: [-4.31, -0.12, -6.3], yaw: 6, pitch: -2 },
-  { id: 'gate-in', name: '门里看院门', feet: [-3.9, 0.09, -10.6], yaw: 41, pitch: 2 },
+  { id: 'gate-in', name: '门里看院门', feet: [-1.4, 0.06, -14.2], yaw: 28, pitch: 4 },
+  { id: 'yard', name: '大树石院', feet: [-1.2, 0.3, -7.3], yaw: 338, pitch: -4 },
+  { id: 'yard-bench', name: '树下长凳', feet: [0.2, 0.06, -9.6], yaw: 317, pitch: -8 },
+  { id: 'yard-table', name: '弧形长桌', feet: [10.2, 0.06, -18.6], yaw: 128, pitch: -8 },
+  { id: 'yard-over', name: '露台看石院', feet: [-1.6, 6.3, -4.3], yaw: 335, pitch: -38 },
+  { id: 'yard-way', name: '院门外的山路', feet: [-3.1, 0.06, -17.6], yaw: 25, pitch: 8 },
+  { id: 'yard-back', name: '山路上回头', feet: [-6.6, 1.15, -21.8], yaw: 222, pitch: -10 },
   { id: 'trail', name: '林边小路', feet: [-13.4, 0.52, -3.4], yaw: 338, pitch: -5 },
   { id: 'north-stones', name: '踏石', feet: [-6.3, 0.15, -6.35], yaw: 187, pitch: -12 },
   { id: 'ledge', name: '走廊搁板', feet: [2.4, 3.3, -0.55], yaw: 228, pitch: -6 },

@@ -188,7 +188,7 @@ export function hillSolids(): Solid[] {
 /** Lanterns of stone along the way; `s`: how large. blender/hill.py sets them down where the ground is. */
 export const LANTERNS: readonly { x: number; z: number; s: number }[] = [
   ...[[-8.35, -48.9], [-3.65, -48.9], [-8.4, -58.2], [-3.6, -58.2], [-8.4, -66.8], [-3.6, -66.8]].map(([x, z]) => ({ x, z, s: 1.15 })),
-  ...[[-7.9, -26.2], [-2.4, -30.2], [-6.7, -36.6], [-4.9, -42.4], [-13, -46.8], [-8.9, -16.7], [-8.1, -22.6]].map(([x, z]) => ({ x, z, s: 0.62 })),
+  ...[[-8.75, -27.35], [-2.4, -30.2], [-6.7, -36.6], [-4.9, -42.4], [-13, -46.8], [-5.0, -17.9], [-6.55, -20.55], [-11.15, -23.6]].map(([x, z]) => ({ x, z, s: 0.62 })),
   { x: 3, z: -30.6, s: 0.95 }, { x: -18.9, z: -45.2, s: 1 }, { x: -19.6, z: -51.7, s: 1 }, { x: -27.8, z: -45.4, s: 1 },
 ];
 let heightAt: (x: number, z: number) => number = () => 0;

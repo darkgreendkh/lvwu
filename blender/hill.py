@@ -1,4 +1,4 @@
-"""Behind the gate, up to the temple's door: rough steps up the bank, flags through the bamboo, the hot spring and the long stairs; the tea house by its pond and the hut one changes in are blender/huts.py. Light-map group `tea`.
+"""Behind the gate, up to the temple's door: flags through the bamboo (below it the way is trodden earth), the hot spring and the long stairs; the tea house by its pond and the hut one changes in are blender/huts.py. Light-map group `tea`.
 Places come from layout/hill.json, as in src/layout/hill.ts; what grows, the water and the rocks round it are drawn by the page."""
 from hillkit import *
 from huts import hut, ladle, tea_house
@@ -6,18 +6,6 @@ from huts import hut, ladle, tea_house
 r = random.Random(5)
 SPRING = HILL['spring']
 main, to_tea, to_spring, to_hut = (smooth_line(HILL[k], 24) for k in ('main', 'toTea', 'toSpring', 'toHut'))
-
-
-def bank():
-    """Broad rough steps, two stones each."""
-    p, rise = [], 0.98
-    for i in range(2, len(main) - 1):
-        x, z, y = main[i]
-        if y < rise + .165: continue
-        if y > HILL['bank']: break
-        d = Vector((main[i + 1][0] - x, 0, main[i + 1][1] - z)).normalized(); rise = y; s = Vector((-d.z, 0, d.x)); w = r.uniform(1.30, 1.62); c = Vector((x, 0, z)) + d * .20 + s * r.uniform(-.07, .07); a = r.uniform(.40, .58)
-        for w_, off in ((w * a - .02, -w * (1 - a) / 2), (w * (1 - a) - .02, w * a / 2)): p.append(chunk((w_, .30, r.uniform(.49, .53)), (c.x + s.x * off, y - .13, c.z + s.z * off), s, r, 'old-stone'))
-    return p
 
 
 def paths():
@@ -67,4 +55,4 @@ def build():
     house, tiles = tea_house(); shed, tiles_ = hut()
     stones = []
     for q_ in LAYOUT['hillLanterns']: stones += stone_lantern('tea', q_['x'], q_['z'], q_['s'], watts=8 if q_['s'] < .7 else 14)
-    return [join('hill-ways', bank() + paths()), join('hill-stair', stair()), join('hill-tea', house + basin()), join('hill-tea-roof', tiles), join('hill-spring', spring() + shed), join('hill-hut-roof', tiles_), join('hill-lanterns', stones)]
+    return [join('hill-ways', paths()), join('hill-stair', stair()), join('hill-tea', house + basin()), join('hill-tea-roof', tiles), join('hill-spring', spring() + shed), join('hill-hut-roof', tiles_), join('hill-lanterns', stones)]

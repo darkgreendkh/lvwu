@@ -21,5 +21,7 @@
   "bark":        { "src": "jolcham_oak_bark_01", "size": [1.0, 2.0], "res": 1024 },
   "zellige":     { "size": 0.84 },
   "stone-tile":  { "size": 1.8 },
-  "ivy":         { "size": 1 }
+  "ivy":         { "size": 1 },
+  "granite": { "size": 0.9 },
+  "moss-cushion": { "size": 1.1 }
 }

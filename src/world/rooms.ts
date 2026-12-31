@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import house from '../../layout/house.json';
 import { inGlasshouse } from '../layout/glasshouse';
 import { HUT, INNER, OUTER, type Rect } from '../layout/house';
-import { GATE, PORCH } from '../layout/porch';
+import { PORCH } from '../layout/porch';
 
 export type RoomId = 'hall' | 'bed' | 'bath' | 'study' | 'landing';
 
@@ -69,7 +69,7 @@ export function facingShade(p: THREE.Vector3, south: number, east = 0): number {
 export function inPorchShade(p: THREE.Vector3, south: number): number {
   if (p.y > 2.4) return 0;
   const { smoothstep } = THREE.MathUtils; const beyond = (r: { x0: number; z0: number; x1: number; z1: number }): number => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.z0 - p.z, 0, p.z - r.z1));
-  return Math.max((1 - smoothstep(beyond(PORCH), 0, 1)) * (2 - smoothstep(-south, -0.2, 0.7)), 0.7 * (1 - smoothstep(beyond({ x0: GATE.x - 1, z0: GATE.z + 0.5, x1: PORCH.x1, z1: PORCH.z0 }), 0, 3)) * smoothstep(-south, 0, 0.6));
+  return (1 - smoothstep(beyond(PORCH), 0, 1)) * (2 - smoothstep(-south, -0.2, 0.7));
 }
 
 /** What eyes make of a lamp-lit room at night, away from the south windows and towards them: with nothing brighter outside, lamps are let look like lamps, not like day. */

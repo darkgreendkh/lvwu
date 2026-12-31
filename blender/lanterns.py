@@ -32,9 +32,10 @@ def hang(f):
 def bulbs(f):
     """Where the light comes from: the same points as `bulbsOf` in src/layout/house.ts."""
     if f['type'] == 'string': return [p - Vector((0, 0.075, 0)) for p in hang(f)]
+    if f['type'] == 'strip': (x, z), (a, b) = f['at'], f['arc']; return [Vector((x + f['r'] * math.cos(t), f['base'] - 0.02, z + f['r'] * math.sin(t))) for t in (math.radians(a + (b - a) * (i + 0.5) / f['bulbs']) for i in range(f['bulbs']))]
     (x, z), y = f['at'], foot(f); fx, fz = f.get('face', (0, 0))
     if f['type'] == 'lantern': return [Vector((x + fx * OUT, y, z + fz * OUT))]
-    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0, 'pendant': 0.0, 'woven': 0.0, 'eaves': 0.0}[f['type']], z))]
+    return [Vector((x, y + {'post': POST - 0.075, 'downlight': 0.0, 'candle': 0.0, 'pendant': 0.0, 'woven': 0.0, 'eaves': 0.0, 'paper': 0.0}[f['type']], z))]
 
 
 def lantern(glow):
@@ -74,6 +75,24 @@ def eaves(glow):
     return [lathe([(.026, .095), (.05, .075), (.078, -.005), (.081, -.025), (.075, -.025), (.045, .06), (0, .085)], (0, 0, 0), 'black-metal', segs=28), lathe([(0, -.03), (.03, -.026), (.050, -.008), (.045, .025), (0, .045)], (0, 0, 0), f'lamp@{glow}', segs=24)]
 
 
+def paper(glow, r, up):
+    """A paper lantern in the maple: a slightly flat ball on thin hoops, open above, on a cord from the bough."""
+    ball = lambda t: r * math.sin(t) ** .92; n = 14; skin = []
+    for i in range(n + 1):          # the paper sinks in a little between the hoops
+        t = .22 + (math.pi - .36) * i / n; skin.append((ball(t), .90 * r * math.cos(t)))
+        if i < n: u = t + (math.pi - .36) / n / 2; skin.append((ball(u) * .985, .90 * r * math.cos(u)))
+    return [lathe(skin[::-1], (0, 0, 0), f'lamp-paper@{glow}', segs=40), lathe([(ball(.22) + .004, .90 * r * math.cos(.22) - .004), (ball(.22) + .004, .90 * r * math.cos(.22) + .008), (0, .90 * r * math.cos(.22) + .008)], (0, 0, 0), 'black-metal', segs=24), tube([(0, .88 * r, 0), (0, up, 0)], .0028, 'black-metal', segs=5)]
+
+
+def strip(f, glow):
+    """A flat line of light on the underside of the bench."""
+    (x, z), (a, b) = f['at'], f['arc']; bm = bmesh.new(); layer = bm.loops.layers.uv.new('UVMap'); n = 72; rows = [[bm.verts.new((x + r * math.cos(t), f['base'], z + r * math.sin(t))) for t in np.radians(np.linspace(a, b, n + 1))] for r in (f['r'] - .012, f['r'] + .012)]
+    for i in range(n): bm.faces.new((rows[0][i], rows[1][i], rows[1][i + 1], rows[0][i + 1]))
+    bm.normal_update()
+    if next(iter(bm.faces)).normal.y > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    return [finish(bm, 'strip', f'lamp@{glow}', uv=True, smooth=False)]
+
+
 def string(f, glow):
     a, b = Vector(f['from']), Vector(f['to'])
     line = [tuple(a.lerp(b, t) + Vector((0, -4 * f['sag'] * t * (1 - t), 0))) for t in np.linspace(0, 1, 40)]
@@ -95,11 +114,13 @@ def build():
         for f in g['fixtures']:
             t = f['type']
             if t == 'string': lamps += string(f, g['id']); continue
+            if t == 'strip': lamps += strip(f, g['id']); continue
             at = (f['at'][0], foot(f), f['at'][1])
             if t == 'lantern': lamps += [move(o, at, fixtures.turned(f['face'])) for o in lantern(g['id'])]
             elif t == 'post': lamps += [move(o, at) for o in post(g['id'])]
             elif t == 'pendant': lamps += [move(o, at) for o in pendant(g['id'], glass_above(at[0]) - 0.105 - at[1])]
             elif t == 'woven': r = RAW['porch']['roof']; lamps += [move(o, at) for o in woven(g['id'], r['wall'] - (r['wall'] - r['eave']) * (r['rect'][3] - at[2]) / (r['rect'][3] - r['rect'][1]) - 0.03 - at[1])]
+            elif t == 'paper': lamps += [move(o, at) for o in paper(g['id'], f['size'], f['from'] - at[1])]
             elif t == 'eaves': lamps += [move(o, at) for o in eaves(g['id'])]
             elif t == 'downlight': lamps.append(box((0.046, 0.004, 0.046), at, f"lamp@{g['id']}", bevel=0.001))      # the lens under the box that hangs there already (blender/house.py)
             else: lamps.append(lathe([(0, -0.014), (0.0055, -0.008), (0.007, 0.0), (0.004, 0.012), (0, 0.022)], at, f"lamp@{g['id']}", segs=12))
@@ -111,7 +132,7 @@ def build():
 
 
 # Watts and radius of one bulb.
-SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01), 'pendant': (24, 0.03), 'woven': (12, 0.045), 'eaves': (6, 0.04)}
+SHINE = {'lantern': (11, 0.045), 'post': (4, 0.036), 'string': (1.5, 0.028), 'downlight': (9, 0.022), 'candle': (2.5, 0.01), 'pendant': (24, 0.03), 'woven': (12, 0.045), 'eaves': (6, 0.04), 'paper': (13, 0.12), 'strip': (1.7, 0.03)}
 
 
 def shine(circuits):
@@ -120,6 +141,7 @@ def shine(circuits):
         if g['id'] not in circuits: continue
         for f in g['fixtures']:
             watts, r = SHINE[f['type']]
+            if f['type'] == 'paper': watts, r = watts * (f['size'] / .16) ** 1.2, f['size'] * .9
             for k, p in enumerate(bulbs(f)):
                 down = f['type'] == 'downlight'
                 d = bpy.data.lights.new(f"Lamp-{g['id']}-{k}", 'AREA' if down else 'SPOT' if f['type'] == 'pendant' else 'POINT'); d.energy = watts; d.color = circuits[g['id']]

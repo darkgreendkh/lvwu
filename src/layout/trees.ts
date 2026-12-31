@@ -1,3 +1,4 @@
+import { roomByCourt } from './court';
 import { HILL, onTemple, roomForTree } from './hill';
 import { GROUNDS, groundHeight, houseDistance, pathDistance, rectDistance, shoreDistance } from './grounds';
 
@@ -60,7 +61,7 @@ export function treeSpots(): TreeSpot[] {
   }
   // The house reaches a little farther now, and so does the lake: the trees in their way are gone, and those on the path. A few stand on the headland.
   // Behind the gate the clearings are bare, and what stands before the temple stays low enough to look over.
-  return [...out.filter((t) => houseDistance(t.x, t.z) > 5.4 && shoreDistance(t.x, t.z) > 1 && pathDistance(t.x, t.z) > GROUNDS.loop.halfWidth + 0.45)
+  return [...out.filter((t) => houseDistance(t.x, t.z) > 5.4 && shoreDistance(t.x, t.z) > 1 && pathDistance(t.x, t.z) > GROUNDS.loop.halfWidth + 0.45 && roomByCourt(t.x, t.z))
     .flatMap((t) => { const room = roomForTree(t.x, t.z, groundHeight(t.x, t.z)); return room > 0 ? [room < t.height ? { ...t, height: room } : t] : []; }),
     ...PLANTED,
     ...GROUNDS.headlandTrees.map((t) => ({ ...t, ...speciesAt(t.x, t.z, t.conifer) }))];

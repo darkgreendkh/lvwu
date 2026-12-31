@@ -33,6 +33,9 @@ export const LIGHTS = data.lights as unknown as LightGroup[];
 /** A lamp out of doors (blender/lanterns.py): on a wall or a table, under the arbour's roof, on the ground, on boards at height `base`, or a string of `bulbs` between two hooks. */
 export type OutdoorFixture = { type: 'lantern' | 'downlight' | 'candle' | 'pendant' | /** Of wicker, over the swing. */ 'woven' | /** Small, under the roof of the gate. */ 'eaves'; level: LevelId; at: [number, number]; y: number; face?: [number, number] }
   | { type: 'post'; at: [number, number]; ground?: boolean; base?: number }
+  | /** A paper lantern on a cord from a bough at height `from`; its middle at height `base`. */ { type: 'paper'; at: [number, number]; base: number; size: number; from: number }
+  | { type: 'candle'; at: [number, number]; base: number }
+  | /** A bent line of light under the bench round the tree, `r` from its middle, from one angle to the other. */ { type: 'strip'; at: [number, number]; base: number; r: number; arc: [number, number]; bulbs: number }
   | { type: 'string'; from: Vec3; to: Vec3; sag: number; bulbs: number };
 export interface OutdoorGroup { id: 'porch' | 'garden' | 'roof' | 'glasshouse'; name: string; rooms: string[]; on: boolean; fixtures: OutdoorFixture[]; switches: SwitchPlace[] }
 /** They have a model of their own, so the house and the light baked for it stay as they are. */
@@ -45,6 +48,9 @@ export function bulbsOf(f: OutdoorFixture, groundAt: (x: number, z: number) => n
     return [at(0), at(1) - 4 * f.sag * t * (1 - t) - 0.075, at(2)];
   });
   if (f.type === 'post') return [[f.at[0], (f.ground ? groundAt(...f.at) : f.base ?? 0) + 0.485, f.at[1]]];
+  if (f.type === 'strip') return Array.from({ length: f.bulbs }, (_, i) => { const a = (f.arc[0] + (f.arc[1] - f.arc[0]) * (i + 0.5) / f.bulbs) * Math.PI / 180; return [f.at[0] + f.r * Math.cos(a), f.base - 0.02, f.at[1] + f.r * Math.sin(a)]; });
+  if (f.type === 'paper' || f.type === 'candle' && 'base' in f) return [[f.at[0], f.base, f.at[1]]];
+  if (!('level' in f)) return [];
   const [fx, fz] = f.face ?? [0, 0]; const y = (data.levels as Record<LevelId, number>)[f.level] + f.y;
   return [[f.at[0] + fx * 0.13, y, f.at[1] + fz * 0.13]];
 }

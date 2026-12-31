@@ -21,7 +21,8 @@ import { material } from './palette';
 import { castsWithin } from '../outdoors/forest';
 import { Outdoors } from '../outdoors/Outdoors';
 import { groundCover } from '../outdoors/terrain';
-import { LATER, Reflections, breath, type Assets, type Group, type Rest, type SceneAssets } from '../render/assets';
+import { breath } from '../render/photos';
+import { LATER, Reflections, type Assets, type Group, type Rest, type SceneAssets } from '../render/assets';
 import { compileAll } from '../render/twins';
 import { buildMirror } from '../render/mirror';
 import { MOON_INDOORS, SHADOW_CENTRE } from '../render/shadows';
@@ -40,6 +41,7 @@ import { WEATHER } from '../weather/state';
 import { Fire } from './Fire';
 import { Halos } from './Halos';
 import { Household } from './Household';
+import { courtSeats } from '../layout/court';
 import { HILL_FROM, SPRING } from '../layout/hill';
 import { HillLife } from './HillLife';
 import { Monk } from './Monk';
@@ -50,6 +52,7 @@ import { Uphill, byHallLamps, lakeBehindBank, shadeUphill } from './Uphill';
 import { Border } from './Border';
 import { Creeper } from './Creeper';
 import { Wisteria } from './Wisteria';
+import { Maples } from './Maples';
 import { GLOW_PARTS, GlowMixer, type GlowPart, type GlowSource } from '../render/glow';
 import { setNearLamps } from '../render/warmth';
 import { hideNorth, northOf, type Northern } from './north';
@@ -111,6 +114,7 @@ export class World {
   private creeper: Creeper | null = null;
   private wisteria: Wisteria | null = null;
   private border: Border | null = null;
+  private maples: Maples | null = null;
   private readonly uphill = new Uphill();
   private garden: Border | null = null;
   /** Tea, bell, incense and the hot spring. */
@@ -181,6 +185,7 @@ export class World {
     this.scene.add(cushion);
     for (const s of house.seats) this.addSeat(s, items.get(s.id)!, hooks);
     for (const s of hillSeats()) { const box = s.id === 'spring-soak' ? hitbox([2.6, 0.16, 3.2], new THREE.Vector3(s.position[0] - 0.2, SPRING.y, s.position[2])) : hitbox([0.7, 0.24, 0.6], new THREE.Vector3(...s.position), s.yaw); this.addSeat(s, box, hooks, s.id === 'spring-soak' ? '泡一会儿温泉' : undefined); this.scene.add(box); }
+    for (const s of courtSeats()) { const box = hitbox([0.7, 0.24, 0.6], new THREE.Vector3(...s.position), s.yaw); this.scene.add(box); this.addSeat(s, box, hooks); }
     this.addSeat(end, cushion, hooks);
   }
 
@@ -216,13 +221,13 @@ export class World {
     this.storeys = { ground: [models.room, ...level(0)], first: [models.suite, ...level(1)], roof: [models.terrace, models.green, ...level(2)] };
     this.surroundings.clear();
     this.outdoors = new Outdoors(assets.outdoors, { light: first.groundLight, sun: first.groundSun }, assets.surfaces, this.toSun, this.sunlight, this.sun.target.position,
-      () => [models.room, models.suite, ...this.uphill.nodes, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.doors.filter((d) => d.id !== 'slider').map((d) => d.object), ...this.items.values(), ...this.falling(), ...(this.wisteria ? [this.wisteria.fallen] : []), ...(this.household?.unmirrored ?? [])]);
+      () => [models.room, models.suite, ...this.uphill.nodes, models.glasshouse.getObjectByName('glasshouse-things')!, ...this.doors.filter((d) => d.id !== 'slider').map((d) => d.object), ...this.items.values(), ...this.falling(), ...(this.wisteria ? [this.wisteria.fallen] : []), ...(this.maples ? [this.maples.fallen] : []), ...(this.household?.unmirrored ?? [])]);
     this.surroundings.add(this.outdoors.group);
     this.creeper = new Creeper(assets.surfaces);
     this.wisteria = new Wisteria(assets.surfaces);
-    this.border = new Border(this.outdoors.uniforms);
+    this.border = new Border(this.outdoors.uniforms); this.maples = new Maples(assets.surfaces, assets.maples);
     this.garden = new Border(this.outdoors.uniforms, hillGarden(), 40);
-    this.scene.add(this.creeper.group, this.wisteria.group, this.border.group, this.garden.group);
+    this.scene.add(this.creeper.group, this.wisteria.group, this.border.group, this.garden.group, this.maples.group);
     const clear = (m: THREE.Mesh): boolean => (m.material as THREE.Material).name === 'glass';
     // Windows reach this far into their frames (FRAME in src/layout/house.ts).
     for (const o of models.glass.children) if (o.name !== 'glasshouse-roof' && o.name !== 'porch-glass') this.panes.cover(o, clear, 0.056);
@@ -232,10 +237,16 @@ export class World {
     this.interactables.push(this.fire);
     this.scene.updateMatrixWorld(true);
     WEATHER.shelterMap.value = mapShelter(renderer, this.scene, [models.shell, models.outside, models.upper, models.terrace, ...level(2).filter((o) => o !== this.awning.object)]);
-    this.survey([this.scene]); this.north = northOf([models.outside, models.glass]).filter((n) => !this.small.some((s) => s.mesh === n.mesh));
+    this.survey([this.scene]); this.north = northOf([models.outside, models.glass, models.court]).filter((n) => !this.small.some((s) => s.mesh === n.mesh));
     this.blinds = new Blinds();
     this.scene.add(this.blinds.mesh);
-    this.enter(first, renderer);
+    this.enter(first, renderer, true);
+  }
+
+  /** Ends what `dress` or a bare `enter` began: with all programs made ready side by side, the rooms are photographed. Without that each of them would be waited for in turn, half the time it takes to get here. */
+  async prime(renderer: THREE.WebGLRenderer, camera: THREE.Camera): Promise<void> {
+    await compileAll(renderer, this.scene, camera);
+    this.photographAll(renderer);
   }
 
   /** Things to use keep an object each; all the rest already stands merged in the models. */
@@ -309,7 +320,7 @@ export class World {
       this.storeys.first.push(mirror);
     }
     this.setQuality(this.quality);
-    this.scene.updateMatrixWorld(true); mapUphill(renderer, this.scene, [models.tea, models.temple]); this.uphill.add([models.tea, models.temple]);
+    await breath(); this.scene.updateMatrixWorld(true); mapUphill(renderer, this.scene, [models.tea, models.temple]); this.uphill.add([models.tea, models.temple]);
     this.survey([models.room, models.suite, models.tea, models.temple, ...this.items.values()]); this.circuits.stale = true;
     this.household = household; this.storeys.ground.push(household.fridge.group);
     household.fridge.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) this.indoors.push(m); });
@@ -323,6 +334,7 @@ export class World {
     this.dimmed = '';
     reflections.queue(Object.keys(ROOMS) as RoomId[]);
     this.shadowsStale = true;
+    await breath();
     this.photographPools(renderer);
     this.blinds?.raise();
   }
@@ -369,8 +381,8 @@ export class World {
     this.toSun.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
   }
 
-  /** Changes season and weather: sky, sun, baked light, air, what falls. The player stays where they are. */
-  enter(next: SceneAssets, renderer: THREE.WebGLRenderer): void {
+  /** Changes season and weather: sky, sun, baked light, air, what falls. The player stays where they are. `bare`: the rooms' reflections come later, with `prime`. */
+  enter(next: SceneAssets, renderer: THREE.WebGLRenderer, bare = false): void {
     const { assets, outdoors } = this;
     if (!assets || !outdoors) return;
     const before = this.current; const { spec } = next;
@@ -413,7 +425,7 @@ export class World {
     const moss = assets.models.garden.getObjectByName('moss'); if (moss) moss.visible = !spec.snow;
     // The tender ones go indoors for the winter, and hardy ones take their pots.
     for (const o of assets.models.garden.children) if (o.name !== 'moss') o.visible = (o.name === 'glasshouse-winter') === (spec.plants === 'winter');
-    if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); this.wisteria!.wear(spec.plants); this.border!.wear(spec.plants); this.garden!.wear(spec.plants); }
+    if (before?.plants !== next.plants) { outdoors.wear(next.plants, spec.plants); this.creeper!.wear(spec.plants); this.wisteria!.wear(spec.plants); this.border!.wear(spec.plants); this.maples!.wear(spec.plants); this.garden!.wear(spec.plants); }
     outdoors.forest.casts = castsWithin(lit ? spec.sun.elevationDeg : 35); outdoors.forest.sun.set(this.toSun.x, this.toSun.z).normalize();
     WEATHER.wet.value = spec.wet;
     WEATHER.rain.value = rains ? spec.drops ?? 1 : 0;
@@ -426,19 +438,26 @@ export class World {
     this.paintLamps();
     this.awning.settle();
 
-    const feet = this.feet.clone();
-    this.update(0, new THREE.Vector3(0, 0.3, 0));
-    renderer.shadowMap.needsUpdate = true;
-    outdoors.shade(true);
     if (!spec.wet) this.reflections?.dryDeck();
-    this.photograph(Object.keys(ROOMS) as RoomId[], spec.wet > 0);
-    if (this.household) this.photographPools(renderer);
+    if (bare) this.reflections?.bare(Object.keys(ROOMS) as RoomId[], spec.wet > 0); else this.photographAll(renderer);
     this.rain.group.visible = rains;
     this.flakes.group.visible = snows;
     outdoors.fireflies.visible = night && spec.plants === 'summer' && !spec.fall;
     this.panes.wears = spec.snow ? 'snow' : rains ? 'rain' : null;
     this.roofWater.update();
     before?.dispose(next);
+    this.shadowsStale = true;
+    this.update(0, this.feet.clone());
+  }
+
+  /** What every room mirrors, in the scene as it is now. */
+  private photographAll(renderer: THREE.WebGLRenderer): void {
+    const feet = this.feet.clone();
+    this.update(0, new THREE.Vector3(0, 0.3, 0));
+    renderer.shadowMap.needsUpdate = true;
+    this.outdoors!.shade(true);
+    this.photograph(Object.keys(ROOMS) as RoomId[], this.current!.spec.wet > 0);
+    if (this.household) this.photographPools(renderer);
     this.shadowsStale = true;
     this.update(0, feet);
   }
@@ -481,7 +500,7 @@ export class World {
     if (!current.glow) return;
     const there = night ? OUT_THERE : OUT_THERE * AT_DUSK;
     const power = (id: string): number => level(id) * LAMP_TUNING[id].power * there;
-    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, glasshouse: current.light.glasshouse, tea: current.light.tea, temple: current.light.temple, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
+    this.mixer.paint(current.glow, { outside: current.light.outside, terrace: current.light.terrace, glasshouse: current.light.glasshouse, court: current.light.court, tea: current.light.tea, temple: current.light.temple, ground: current.groundLight, snow: current.snowLight ?? undefined }, (id: GlowSource) =>
       // Two pairs share a picture.
       (id === 'fire' ? fire * there : id === 'stairs' ? (power('stairs') + power('corridor')) / 2 : id === 'bath' ? Math.max(power('bath'), power('vanity') / 2) : power(id)), night ? KEEP : 1);
   }
@@ -632,7 +651,7 @@ export class World {
     let moving = this.household?.update(dt, camera, { eye: camera?.position ?? feet, feet, seen, exposure: this.exposure, lit: (room) => this.circuits.lampLit(room), dark: this.current?.spec.night ?? false, fire: this.fire.glow, ways: { slider: this.openFor('slider'), glasshouse: this.openFor('glasshouse') }, outside: !camera || !this.lakeHidden(feet) }) ?? false;
     if (this.household) { this.dim(); for (const r of this.household.changed) if (!changed.includes(r)) changed.push(r); }
     this.paintLamps();
-    if (this.nearLampsAt.distanceToSquared(feet) > 0.25) { this.nearLampsAt.copy(feet); setNearLamps(this.lampLevel, feet.z < -19 ? feet : null); }
+    if (this.nearLampsAt.distanceToSquared(feet) > 0.25) { this.nearLampsAt.copy(feet); setNearLamps(this.lampLevel, feet.z < -21 ? feet : null); }
     if (this.hill?.update(dt, feet, (this.current?.spec.night ? 0.05 + 0.3 * this.circuits.get('tea').level : 1.0) * (this.current?.spec.lamps ? 0.6 : 1) / Math.max(this.exposure, 0.4), camera)) moving = true;
     if (this.blinds) {
       this.blinds.shine(this.circuits.lampLit('hall'), this.exposure);
@@ -652,7 +671,7 @@ export class World {
     const cast = !camera || !farFromHouse(feet);
     if (cast !== this.casting) { this.casting = cast; for (const m of this.indoors) m.castShadow = cast; }
     this.skip(feet, camera); hideNorth(this.north, feet, !!camera, this.doorShut('entry'));
-    this.creeper?.thin(feet, this.quality); this.wisteria?.thin(feet, this.quality); this.border?.thin(feet, this.quality, !!camera, this.doorShut('entry')); this.garden?.thin(feet, this.quality, !!camera && feet.z > -13, this.doorShut('entry')); this.outdoors?.pools.show(feet, !!camera);
+    this.creeper?.thin(feet, this.quality); this.wisteria?.thin(feet, this.quality); this.border?.thin(feet, this.quality, !!camera, this.doorShut('entry')); this.maples?.thin(feet, this.quality, !!camera, this.doorShut('entry')); this.garden?.thin(feet, this.quality, !!camera && feet.z > -13, this.doorShut('entry')); this.outdoors?.pools.show(feet, !!camera);
     this.uphill.show(feet, !!camera); if (this.outdoors) this.outdoors.litter.gold.visible = feet.z < -52;
     if (this.outdoors) this.outdoors.water.visible = !camera || !this.lakeHidden(feet) && !lakeBehindBank(feet);
     const resorted = this.outdoors?.update(dt, feet, camera, camera ? gapsInSight(feet, this.doorShut) : null) ?? false;

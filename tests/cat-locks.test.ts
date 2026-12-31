@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BONES } from '../src/world/CatBody';
+import { openFields } from '../src/render/unpack';
 import { catLocks } from '../src/world/catLocks';
 
-const file = readFileSync('public/assets/house/cat-locks.bin');
-const locks = catLocks(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer, new THREE.Texture());
+const file = readFileSync('public/assets/house/cat-locks.binz');
+const locks = catLocks(await openFields(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer), new THREE.Texture());
 
 describe("the cat's long hair", () => {
   it('stays about the cat, both asleep and awake', () => {

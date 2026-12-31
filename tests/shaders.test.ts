@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Photos } from '../src/render/photos';
 import { describe, expect, it, vi } from 'vitest';
 import { groundLit, withFarSun } from '../src/outdoors/shared';
 import { installSoftShadows, withDarkRooms } from '../src/render/shadows';
@@ -35,6 +36,9 @@ describe('changes to three\'s shaders', () => {
     expect(THREE.ShaderChunk.colorspace_pars_fragment).toContain('vec4 sRGBTransferEOTF(');
     const wet = wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt');
     expect(wet).toContain('openSky(vAt');
+    // Wet moss darkens, but does not gleam like stone.
+    expect(wet).toContain('min(roughnessFactor, 0.22)'); expect(wetSurface(THREE.ShaderLib.physical.fragmentShader, 'vAt', false, '0.5', true)).toContain('min(roughnessFactor, 0.92)');
+    expect(familyOf('moss-cushion')).toBeNull();
     // The house's own wall stays dry under the arbour, whose floor gets wet along its open sides.
     expect(wet).toContain('max(1.0 - underGlass(vAt + facing * 0.1), blown)'); expect(wet).toContain('max(under, 0.85 * blown)');
     // The porch and the gate keep it off too, the gate beyond the edge of the map.
@@ -59,7 +63,7 @@ describe('changes to three\'s shaders', () => {
   });
 
   it('still finds where the creeper lays its leaves, their pictures and their shadows', () => {
-    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
+    const surfaces = new Surfaces({} as THREE.WebGLRenderer, new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
     const leaves = new Creeper(surfaces).group.children[0] as THREE.InstancedMesh;
     for (const [m, lib] of [[leaves.material as THREE.Material, THREE.ShaderLib.physical], [leaves.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
       const s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader };
@@ -82,7 +86,7 @@ describe('changes to three\'s shaders', () => {
     expect(g.getAttribute('tint').getW(1)).toBeCloseTo(0.3, 3);
     expect(g.getAttribute('gloss').getX(1)).toBe(1);
     expect(g.hasAttribute('uv')).toBe(false);
-    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
+    const surfaces = new Surfaces({} as THREE.WebGLRenderer, new THREE.LoadingManager(), 1); vi.spyOn(surfaces, 'texture').mockReturnValue(new THREE.Texture());
     const s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
     surfaces.make(familyOf('sofa')!, { map: new THREE.Texture() }).onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     expect(s.vertexShader).toContain('vGloss = gloss.xyz;');
@@ -92,7 +96,7 @@ describe('changes to three\'s shaders', () => {
   });
 
   it('still finds where lamp light, the cloth\'s shade and melting snow go in', () => {
-    const surfaces = new Surfaces(new THREE.LoadingManager(), 1); const map = new THREE.Texture();
+    const surfaces = new Surfaces({} as THREE.WebGLRenderer, new THREE.LoadingManager(), 1); const map = new THREE.Texture();
     const compiled = (name: string, light: BakedLight): { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string } => {
       const s = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
       surfaces.make(name, light).onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
@@ -147,14 +151,14 @@ describe('changes to three\'s shaders', () => {
   it('lets the sky through the cloth overhead', () => {
     const s = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
     // No pictures outside a browser.
-    const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture());
-    new Surfaces(new THREE.LoadingManager(), 1).make('awning').onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    const load = vi.spyOn(Photos.prototype, 'load').mockImplementation(() => new THREE.Texture());
+    new Surfaces({} as THREE.WebGLRenderer, new THREE.LoadingManager(), 1).make('awning').onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     load.mockRestore();
     expect(s.fragmentShader).toContain('getIBLIrradiance(-geometryNormal)');
   });
 
   it('lights milk glass by its circuit only', () => {
-    const m = new Surfaces(new THREE.LoadingManager(), 1).make('lamp@living');
+    const m = new Surfaces({} as THREE.WebGLRenderer, new THREE.LoadingManager(), 1).make('lamp@living');
     expect(m.name).toBe('lamp@living'); expect(m.emissive.r).toBeGreaterThan(0); expect(m.emissiveIntensity).toBe(0);
   });
 

@@ -1,5 +1,7 @@
 import data from '../../layout/grounds.json';
+import house from '../../layout/house.json';
 import { HILL_FROM, hillCover, hillHeight, setHillGround } from './hill';
+import { courtHeight } from './court';
 import type { SeatPlace, Solid, Vec3 } from './types';
 
 export const GROUNDS = data;
@@ -14,55 +16,94 @@ export function smoothstep(a: number, b: number, v: number): number {
 const CELL = 2;
 const ROOM = 24;
 
+/** So many pieces of a line are looked at together: a circle round them tells whether any can matter. */
+const RUN = 12;
+/** The pieces of a line, laid out so that asking for the nearest is quick: this is asked some millions of times while a scene is put together. */
+class Pieces {
+  readonly count: number;
+  private readonly at: Float64Array;
+  /** Middle and radius of the circle round each run of pieces. */
+  private readonly runs: Float64Array;
+
+  constructor(points: readonly (readonly [number, number])[], closed: boolean) {
+    const n = this.count = closed ? points.length : points.length - 1; const at = this.at = new Float64Array(n * 5);
+    for (let k = 0; k < n; k++) { const [ax, az] = points[k]; const [bx, bz] = points[(k + 1) % points.length]; const dx = bx - ax; const dz = bz - az; at.set([ax, az, dx, dz, dx * dx + dz * dz], k * 5); }
+    this.runs = new Float64Array(Math.ceil(n / RUN) * 3);
+    for (let r = 0; r * RUN < n; r++) {
+      const some = Array.from({ length: Math.min(n, (r + 1) * RUN) - r * RUN }, (_, i) => r * RUN + i).flatMap((k) => [points[k], points[(k + 1) % points.length]]);
+      const xs = some.map((p) => p[0]); const zs = some.map((p) => p[1]); const x = (Math.min(...xs) + Math.max(...xs)) / 2; const z = (Math.min(...zs) + Math.max(...zs)) / 2;
+      this.runs.set([x, z, Math.max(...some.map((p) => Math.hypot(p[0] - x, p[1] - z)))], r * 3);
+    }
+  }
+
+  /** Metres from piece k, squared. */
+  square(k: number, x: number, z: number): number {
+    const { at } = this; const o = k * 5; const px = x - at[o]; const pz = z - at[o + 1]; const dx = at[o + 2]; const dz = at[o + 3];
+    let t = (px * dx + pz * dz) / at[o + 4]; t = t > 0 ? (t < 1 ? t : 1) : 0;
+    const u = px - dx * t; const v = pz - dz * t; return u * u + v * v;
+  }
+
+  /** Metres from the nearest of all, squared. */
+  least(x: number, z: number): number {
+    const { runs, count } = this; const n = runs.length / 3; let best = Infinity; let from = 0; let near = Infinity;
+    // From the run most likely to be the nearest, so that most of the others need no look.
+    for (let r = 0; r < n; r++) { const u = x - runs[r * 3]; const v = z - runs[r * 3 + 1]; const d = u * u + v * v; if (d < near) { near = d; from = r; } }
+    for (let i = 0; i < n; i++) {
+      const r = (from + i) % n; const u = x - runs[r * 3]; const v = z - runs[r * 3 + 1]; const reach = Math.sqrt(best) + runs[r * 3 + 2] + 1e-6;
+      if (u * u + v * v > reach * reach) continue;
+      const end = Math.min(count, (r + 1) * RUN); for (let k = r * RUN; k < end; k++) { const d = this.square(k, x, z); if (d < best) best = d; }
+    }
+    return best;
+  }
+}
+
 /** A closed curve on the ground plan. Asking how far away it is stays cheap: each square of ground knows the pieces that can be nearest to it. */
 class Ring {
   private readonly x0: number;
   private readonly z0: number;
   private readonly across: number;
   private readonly down: number;
-  private readonly cells: { near: number[]; /** Undefined where the curve runs through. */ inside?: boolean }[] = [];
+  private readonly pieces: Pieces;
+  /** Worked out when first asked for; most squares never are. */
+  private readonly cells: ({ near: number[]; /** Undefined where the curve runs through. */ inside?: boolean } | undefined)[] = [];
 
   constructor(readonly points: [number, number][]) {
     const xs = points.map((p) => p[0]); const zs = points.map((p) => p[1]);
     this.x0 = Math.min(...xs) - ROOM; this.z0 = Math.min(...zs) - ROOM;
     this.across = Math.ceil((Math.max(...xs) + ROOM - this.x0) / CELL); this.down = Math.ceil((Math.max(...zs) + ROOM - this.z0) / CELL);
-    const half = CELL * Math.SQRT1_2;
-    for (let j = 0; j < this.down; j++) for (let i = 0; i < this.across; i++) {
-      const x = this.x0 + (i + 0.5) * CELL; const z = this.z0 + (j + 0.5) * CELL;
-      const far = points.map((_, k) => this.toPiece(k, x, z));
-      const least = far.reduce((a, b) => Math.min(a, b));
-      const near = far.flatMap((d, k) => (d <= least + 2 * half ? [k] : []));
-      this.cells.push(least > half ? { near, inside: this.holds(x, z) } : { near });
-    }
+    this.pieces = new Pieces(points, true);
   }
 
-  private toPiece(k: number, x: number, z: number): number {
-    const [ax, az] = this.points[k]; const [bx, bz] = this.points[(k + 1) % this.points.length];
-    const dx = bx - ax; const dz = bz - az;
-    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    return Math.hypot(x - ax - dx * t, z - az - dz * t);
+  private cell(i: number, j: number): { near: number[]; inside?: boolean } {
+    const half = CELL * Math.SQRT1_2; const x = this.x0 + (i + 0.5) * CELL; const z = this.z0 + (j + 0.5) * CELL;
+    const least = Math.sqrt(this.pieces.least(x, z)); const most = (least + 2 * half + 1e-6) ** 2; const near: number[] = [];
+    for (let k = 0; k < this.pieces.count; k++) if (this.pieces.square(k, x, z) <= most) near.push(k);
+    return this.cells[j * this.across + i] = least > half ? { near, inside: this.holds(x, z) } : { near };
   }
 
   private holds(x: number, z: number): boolean {
-    let inside = false;
-    for (let k = 0, j = this.points.length - 1; k < this.points.length; j = k++) {
-      const [ax, az] = this.points[k]; const [bx, bz] = this.points[j];
-      if ((az > z) !== (bz > z) && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    let inside = false; const { points } = this;
+    for (let k = 0, j = points.length - 1; k < points.length; j = k++) {
+      const a = points[k]; const b = points[j];
+      if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
     }
     return inside;
   }
 
+  /** The last answer: whoever asks about a spot mostly asks several times. */
+  private readonly last = { x: NaN, z: NaN, d: 0 };
   /** Metres from the curve, negative inside it. */
   distance(x: number, z: number): number {
+    const { last } = this; if (last.x === x && last.z === z) return last.d;
+    last.x = x; last.z = z; return last.d = this.find(x, z);
+  }
+
+  private find(x: number, z: number): number {
     const i = Math.floor((x - this.x0) / CELL); const j = Math.floor((z - this.z0) / CELL);
-    let least = Infinity;
-    if (i < 0 || j < 0 || i >= this.across || j >= this.down) {
-      for (let k = 0; k < this.points.length; k++) least = Math.min(least, this.toPiece(k, x, z));
-      return least;
-    }
-    const cell = this.cells[j * this.across + i];
-    for (const k of cell.near) least = Math.min(least, this.toPiece(k, x, z));
-    return (cell.inside ?? this.holds(x, z)) ? -least : least;
+    if (i < 0 || j < 0 || i >= this.across || j >= this.down) return Math.sqrt(this.pieces.least(x, z));
+    const cell = this.cells[j * this.across + i] ?? this.cell(i, j);
+    let least = Infinity; for (const k of cell.near) { const d = this.pieces.square(k, x, z); if (d < least) least = d; }
+    return (cell.inside ?? this.holds(x, z)) ? -Math.sqrt(least) : Math.sqrt(least);
   }
 }
 
@@ -90,14 +131,11 @@ export function along(line: number[][], steps: number): [number, number][] {
   return [...out, line[line.length - 1] as [number, number]];
 }
 
+const lines = new WeakMap<readonly (readonly [number, number])[], Pieces>();
 /** Metres from an open line. */
 export function lineDistance(line: readonly (readonly [number, number])[], x: number, z: number): number {
-  let least = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const [ax, az] = line[i - 1]; const dx = line[i][0] - ax; const dz = line[i][1] - az; const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    least = Math.min(least, Math.hypot(x - ax - dx * t, z - az - dz * t));
-  }
-  return least;
+  let pieces = lines.get(line); if (!pieces) lines.set(line, pieces = new Pieces(line, false));
+  return Math.sqrt(pieces.least(x, z));
 }
 
 /** The way out of the curve at point k (the lines run clockwise as seen from above, north up). */
@@ -149,8 +187,9 @@ export const beach = (x: number, z: number): number => data.lake.beaches.reduce(
 export const headland = (x: number, z: number): number => patch(data.lake.headland, x, z);
 
 /** Metres from a rectangle [x0, z0, x1, z1]; 0 inside it. */
-export function rectDistance([x0, z0, x1, z1]: number[], x: number, z: number): number {
-  return Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+export function rectDistance(r: readonly number[], x: number, z: number): number {
+  const u = Math.max(r[0] - x, 0, x - r[2]); const v = Math.max(r[1] - z, 0, z - r[3]);
+  return u === 0 ? v : v === 0 ? u : Math.sqrt(u * u + v * v);
 }
 
 export const houseDistance = (x: number, z: number): number => rectDistance(data.housePad, x, z);
@@ -166,6 +205,12 @@ function onFootpath(x: number, z: number): number {
   const { halfWidth } = data.footpath; return 1 - smoothstep(halfWidth - 0.2, halfWidth + 0.15, lineDistance(FOOTPATH, x, z));
 }
 
+/** Under the gate's little roof, where no rain falls and no snow: gravel, not grass. */
+function byGate(x: number, z: number): number {
+  const { at, turn, roof } = house.porch.gate; const [dx, dz] = [x - at[0], z - at[1]]; const [c, s] = [Math.cos(turn), Math.sin(turn)];
+  const out = Math.max(Math.abs(dx * c - dz * s) - roof.long / 2, Math.abs(dx * s + dz * c) - roof.wide / 2); return 1 - smoothstep(0.1, 0.4, out);
+}
+
 /** 1 on a gravel path, fading to 0 at its edges. */
 export function pathMask(x: number, z: number): number {
   const loop = 1 - smoothstep(data.loop.halfWidth - 0.25, data.loop.halfWidth + 0.15, pathDistance(x, z));
@@ -174,7 +219,7 @@ export function pathMask(x: number, z: number): number {
   const dz = to[1] - from[1];
   const t = Math.min(1, Math.max(0, ((x - from[0]) * dx + (z - from[1]) * dz) / (dx * dx + dz * dz)));
   const d = Math.hypot(x - from[0] - dx * t, z - from[1] - dz * t);
-  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z), z < HILL_FROM ? hillCover(x, z).path : 0);
+  return Math.max(loop, 1 - smoothstep(halfWidth - 0.25, halfWidth + 0.15, d), onFootpath(x, z), z < HILL_FROM ? Math.max(hillCover(x, z).path, byGate(x, z)) : 0);
 }
 
 function roll(x: number, z: number): number {
@@ -191,7 +236,9 @@ function lakeBed(x: number, z: number, d: number): number {
 }
 
 /** Bare ground, without decks: flat round the house, down to the lake, up into the woods, then hills; behind the gate the way up to the temple is cut into them. */
-export const groundHeight = (x: number, z: number): number => hillHeight(x, z, wildHeight(x, z));
+export const groundHeight = (x: number, z: number): number => courtHeight(x, z, () => bareHeight(x, z));
+/** The same before the court was laid out at the foot of the hill: scripts/shape_court.py starts from it. */
+export const bareHeight = (x: number, z: number): number => hillHeight(x, z, wildHeight(x, z));
 setHillGround(groundHeight);
 
 function wildHeight(x: number, z: number): number {

@@ -33,7 +33,7 @@ def one(item):
         # (0.5 = average), with its ripples lit from one side.
         lum = color @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         lum = lum / lum.mean() * (1 + 0.9 * (normal[..., 0] - normal[..., 0].mean()) * 2)
-        save(np.concatenate([load(t['slope'], ['_nor_gl'], res)[..., :2], (lum * 0.5)[..., None]], -1), f'{name}_normal', 92)
+        save(np.concatenate([load(t['slope'], ['_nor_gl'], res)[..., :2], (lum * 0.5)[..., None]], -1), f'{name}_normal', t.get('fine', 92))
         return name
     arm = load(t['src'], ['_arm'], tuple(v // 2 for v in res))
     lum = (color @ np.array([0.2126, 0.7152, 0.0722], np.float32))[..., None]
@@ -55,7 +55,7 @@ def one(item):
         n = np.rot90(normal)
         normal = np.stack([1 - n[..., 1], n[..., 0], n[..., 2]], -1)
     save(to_srgb(np.clip(color, 0, 1)), f'{name}_color', 90)
-    save(normal, f'{name}_normal', 93)
+    save(normal, f'{name}_normal', t.get('fine', 93))
     save(arm, f'{name}_arm', 88)
     return name
 

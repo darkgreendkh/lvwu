@@ -33,6 +33,10 @@ export class Blades {
     put(0, 0, 0, 0.84); put(widest, -0.5, fold, 0.98); if (fine) put(widest + 0.04, 0, 0, 1); put(widest, 0.5, fold, 0.98); put(1, 0, -0.1, 1.14);
     this.index.push(...(fine ? [0, 2, 1, 0, 3, 2, 1, 2, 4, 2, 3, 4] : [0, 2, 1, 1, 2, 3]).map((i) => n + i));
   }
+  /** A many-cornered blade: triangles from its first corner to all the others in turn. */
+  fan(corners: THREE.Vector3[], c: number[], tone: (i: number) => number = () => 1): void {
+    const n = this.at.length / 3; corners.forEach((p, i) => { this.at.push(...p.toArray()); this.rgb.push(...c.map((v) => v * tone(i))); }); for (let i = 1; i + 1 < corners.length; i++) this.index.push(n, n + i + 1, n + i);
+  }
   strip(a: THREE.Vector3, b: THREE.Vector3, side: THREE.Vector3, wide: number, c: number[]): void {
     const n = this.at.length / 3; for (const p of [a, b]) for (const s of [-0.5, 0.5]) { this.at.push(...p.clone().addScaledVector(side, s * wide).toArray()); this.rgb.push(...c); }
     this.index.push(n, n + 1, n + 3, n, n + 3, n + 2);

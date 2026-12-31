@@ -7,6 +7,22 @@ export async function inflate(packed: ArrayBuffer): Promise<Uint8Array<ArrayBuff
 
 interface Doc { bufferViews: { byteOffset?: number; byteLength: number }[]; buffers: { byteLength: number }[] }
 
+/** `bytes` of `raw` from `at` on, columns of steps side by side, back into rows `stride` bytes long of numbers `width` bytes wide. */
+function fromColumns(raw: Uint8Array, at: number, bytes: number, stride: number, width: number, out: Uint8Array, to: number): void {
+  const rows = bytes / stride; const columns = stride / width; const n = rows * columns;
+  for (let c = 0; c < columns; c++) {
+    let last = 0;
+    for (let r = 0; r < rows; r++) {
+      const k = at + c * rows + r; let z = 0;
+      for (let b = 0; b < width; b++) z |= raw[k + b * n] << (8 * b);
+      // Back from steps, small ones of either sign near zero.
+      last = (last + ((z >>> 1) ^ -(z & 1))) | 0;
+      const p = to + r * stride + c * width;
+      for (let b = 0; b < width; b++) out[p + b] = last >> (8 * b);
+    }
+  }
+}
+
 /** A packed model as the plain .glb file it was. */
 export async function openModel(packed: ArrayBuffer): Promise<ArrayBuffer> {
   const raw = await inflate(packed); const head = new DataView(raw.buffer);
@@ -18,21 +34,17 @@ export async function openModel(packed: ArrayBuffer): Promise<ArrayBuffer> {
   [0x46546c67, 2, out.length, json, 0x4e4f534a].forEach((n, i) => v.setUint32(i * 4, n, true));
   out.set(text, 20); v.setUint32(20 + json, bin, true); v.setUint32(24 + json, 0x4e4942, true);
   let at = 8 + long;
-  doc.bufferViews.forEach(({ byteOffset = 0, byteLength }, i) => {
-    const [width, stride] = how[i]; const rows = byteLength / stride; const columns = stride / width; const n = rows * columns; const to = 28 + json + byteOffset;
-    for (let c = 0; c < columns; c++) {
-      let last = 0;
-      for (let r = 0; r < rows; r++) {
-        const k = at + c * rows + r; let z = 0;
-        for (let b = 0; b < width; b++) z |= raw[k + b * n] << (8 * b);
-        // Back from steps, small ones of either sign near zero.
-        last = (last + ((z >>> 1) ^ -(z & 1))) | 0;
-        const p = to + r * stride + c * width;
-        for (let b = 0; b < width; b++) out[p + b] = last >> (8 * b);
-      }
-    }
-    at += byteLength;
-  });
+  doc.bufferViews.forEach(({ byteOffset = 0, byteLength }, i) => { fromColumns(raw, at, byteLength, how[i][1], how[i][0], out, 28 + json + byteOffset); at += byteLength; });
+  return out.buffer;
+}
+
+/** A packed file of plain numbers (.binz) as it was. */
+export async function openFields(packed: ArrayBuffer): Promise<ArrayBuffer> {
+  const raw = await inflate(packed); const head = new DataView(raw.buffer);
+  if (head.getUint32(0, true) !== 0x3146564c) throw new Error('不是打包过的数据');
+  const long = head.getUint32(4, true); const how = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + long))) as [bytes: number, stride: number, width: number][];
+  const out = new Uint8Array(raw.length - 8 - long); let at = 0;
+  for (const [bytes, stride, width] of how) { fromColumns(raw, 8 + long + at, bytes, stride, width, out, at); at += bytes; }
   return out.buffer;
 }
 

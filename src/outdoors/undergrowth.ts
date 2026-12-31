@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mossUp } from '../layout/court';
 import { GROUNDS, groundHeight } from '../layout/grounds';
 import { undergrowth, type PlantSpot } from '../layout/undergrowth';
 import type { Surfaces } from '../render/surfaces';
@@ -56,7 +57,7 @@ export class Undergrowth {
         this.group.add(mesh);
         return [mesh];
       });
-      this.batches.push({ kind, spots, places: family === 'log' ? layDown(spots) : placesOf(spots, (x, z) => groundHeight(x, z) - 0.02), near: [], reach, meshes, casters });
+      this.batches.push({ kind, spots, places: family === 'log' ? layDown(spots) : placesOf(spots, (x, z) => groundHeight(x, z) + mossUp(x, z) - 0.02), near: [], reach, meshes, casters });
     }
   }
 

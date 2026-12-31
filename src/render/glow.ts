@@ -6,9 +6,9 @@ import { KEEP } from '../scenes';
 export const GLOW = [['living', 'dining-pendant', 'kitchen'], ['bedroom', 'study', 'stairs'], ['porch', 'garden', 'roof'], ['entry', 'bath', 'fire'], ['floor-lamp', 'bed-lamp', 'desk-lamp'], ['glasshouse', 'tea', 'temple']] as const;
 export const GLOW_PICTURES = ['a', 'b', 'c', 'd', 'e', 'f'] as const;
 export type GlowSource = (typeof GLOW)[number][number];
-export const GLOW_PARTS = ['outside', 'terrace', 'glasshouse', 'ground', 'snow', 'tea', 'temple'] as const;
+export const GLOW_PARTS = ['outside', 'terrace', 'glasshouse', 'court', 'ground', 'snow', 'tea', 'temple'] as const;
 export type GlowPart = (typeof GLOW_PARTS)[number];
-/** The hill's own lamps are all in the last picture; those of the house do not reach it. */
+/** The hill's own lamps are all in the last picture; those of the house do not reach it, but for those of court and gate, which light the ground at its foot. */
 export const ON_HILL: ReadonlySet<string> = new Set(['tea', 'temple', 'hill']);
 /** By part, the six pictures. Snow is only there in winter. `hill`: the ground behind the gate, the other half of the ground's picture. */
 export type GlowMaps = Partial<Record<GlowPart | 'hill', THREE.Texture[]>>;

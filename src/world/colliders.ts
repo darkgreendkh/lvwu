@@ -1,6 +1,7 @@
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { GROUNDS, JETTY, groundHeight, groundSolids, shoreDistance, shorePoint } from '../layout/grounds';
-import { POND, SPRING, FENCES, HILL, TRAILS, hillRamps, hillSolids } from '../layout/hill';
+import { courtSolids } from '../layout/court';
+import { POND, SPRING, FENCES, HILL, hillRamps, hillSolids } from '../layout/hill';
 import { furnitureSolids, rotate } from '../layout/house';
 import { treeSpots } from '../layout/trees';
 import { solidRocks } from '../layout/undergrowth';
@@ -81,9 +82,8 @@ const HILL_CENTRE = HILL.field.z0 + GROUND_SIZE / 2;
 function addHill(physics: PhysicsWorld): void {
   const heights = new Float32Array(GROUND_SAMPLES * GROUND_SAMPLES); const at = (i: number): number => -GROUND_SIZE / 2 + (i * GROUND_SIZE) / (GROUND_SAMPLES - 1);
   for (let i = 0; i < GROUND_SAMPLES; i++) for (let j = 0; j < GROUND_SAMPLES; j++) {
-    const x = at(i); const z = HILL_CENTRE + at(j); const bank = TRAILS.main.at(x, z);
-    // Up the bank one walks on the middle of its broad steps, not on the slope beneath them.
-    heights[i * GROUND_SAMPLES + j] = groundHeight(x, z) + (bank.d < 0.9 && bank.y > 1.4 && bank.y < HILL.bank ? 0.07 : 0);
+    const x = at(i); const z = HILL_CENTRE + at(j);
+    heights[i * GROUND_SAMPLES + j] = groundHeight(x, z);
   }
   physics.addHeightfield(heights, GROUND_SAMPLES, GROUND_SIZE, 0, HILL_CENTRE);
   for (const s of hillSolids()) addSolid(physics, s);
@@ -109,7 +109,7 @@ export function buildColliders(physics: PhysicsWorld, house: House): void {
     for (let j = 0; j < GROUND_SAMPLES; j++) heights[i * GROUND_SAMPLES + j] = groundHeight(cx + at(i), cz + at(j));
   }
   physics.addHeightfield(heights, GROUND_SAMPLES, GROUND_SIZE, cx, cz);
-  for (const s of [...house.solids, ...house.furniture.flatMap(furnitureSolids), ...groundSolids()]) addSolid(physics, s);
+  for (const s of [...house.solids, ...house.furniture.flatMap(furnitureSolids), ...groundSolids(), ...courtSolids(groundHeight)]) addSolid(physics, s);
   for (const r of house.ramps) addRamp(physics, r);
   addShoreGuards(physics);
   for (const t of treeSpots()) {

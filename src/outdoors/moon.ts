@@ -76,13 +76,18 @@ export const MOON_SIZE = 0.0165;
 /** The picture round it, in moon radii: its glow in the air. */
 const AROUND = 26;
 
+/** Paints the moon's face when it first rises: a quarter of a second nobody needs to wait for by day. */
+export function faceMoon(moon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>): void {
+  const { face } = moon.material.uniforms; if (face.value) return;
+  const size = 384; const t = new THREE.DataTexture(moonFace(size), size, size);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; face.value = t;
+}
+
 /** The moon in front of the painted night sky, two days before full. It only adds light: its dark edge is as blue as the sky before it. */
 export function buildMoon(toMoon: { value: THREE.Vector3 }, sky: { value: THREE.Texture | null }, glow: { value: number }, noise: THREE.Texture, clock: { value: number }): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
-  const size = 384; const face = new THREE.DataTexture(moonFace(size), size, size);
-  face.magFilter = THREE.LinearFilter; face.minFilter = THREE.LinearMipmapLinearFilter; face.generateMipmaps = true; face.needsUpdate = true;
   const moon = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { toMoon, sky, glow, noise: { value: noise }, face: { value: face }, clock },
+    uniforms: { toMoon, sky, glow, noise: { value: noise }, face: { value: null }, clock },
     vertexShader: /* glsl */`
       uniform vec3 toMoon; varying vec2 vAt; varying vec3 vWay;
       void main() {

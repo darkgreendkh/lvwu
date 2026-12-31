@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** The cat's long hair, lock by lock, as blender/cat.py left it in cat-locks.bin. */
+/** The cat's long hair, lock by lock, as blender/cat.py left it in cat-locks.binz (`openFields`). */
 export interface Locks { asleep: THREE.BufferGeometry; awake: THREE.BufferGeometry; map: THREE.Texture }
 
 /** Places along a lock from root to tip; how it widens and narrows there. */
@@ -30,5 +30,5 @@ function strips(b: ArrayBuffer, from: number): { geometry: THREE.BufferGeometry;
 }
 
 export function catLocks(b: ArrayBuffer, map: THREE.Texture): Locks {
-  map.flipY = false; map.anisotropy = 8; const asleep = strips(b, 0); const awake = strips(b, asleep.end); return { asleep: asleep.geometry, awake: awake.geometry, map };
+  const asleep = strips(b, 0); const awake = strips(b, asleep.end); return { asleep: asleep.geometry, awake: awake.geometry, map };
 }

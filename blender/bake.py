@@ -33,13 +33,15 @@ if SCENE == 'glow-snow': scene.NOW['scene'] = WINTER
 KEEP = 16 if not SHARED and scene.weather().get('night') else 1      # src/render/assets.ts divides by it
 SAMPLES = int(args[1]) if len(args) > 1 else 192
 # The hall's bare walls are few and large, and their light is smoothed over 10 cm anyway.
-SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048, 'glasshouse': 1024}
+SIZE = {'shell': 1024, 'room': 2048, 'outside': 2048, 'upper': 2048, 'suite': 2048, 'terrace': 2048, 'glasshouse': 1024, 'court': 1024}
 if (not SHARED or SPILT) and scene.weather()['snow']: SIZE['snow'] = 2048
 HILLSIDE = len(args) > 2 and args[2].split(',')[0] in ('tea', 'temple', 'hill')
 if HILLSIDE: scene.PAPER = [((-6, 20.05, -91.6), 9.2, 1.7)]      # inside the hall's doors
 if HILLSIDE: SIZE = {'tea': 2048, 'temple': 2048}
+# PASS=-c with `glow`: only that one of the lamps' pictures, when only a lamp of its circuits has moved.
+only_part = lambda passes: [p for p in passes if os.environ.get('PASS', p[0]) == p[0]]
 makes = lambda group: not LIGHT and not MEND and SCENE == (WINTER if group == 'snow' else BASE)      # this run makes the group's model
-only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'glasshouse', 'ground'] if SPILT else [*SIZE, 'ground']
+only = args[2].split(',') if len(args) > 2 else ['shell', 'room'] if FIRE else ['shell', 'room', 'upper', 'suite'] if LAMPS else ['snow'] if SCENE == 'glow-snow' else ['outside', 'terrace', 'glasshouse', 'court', 'ground'] if SPILT else [*SIZE, 'ground']
 OUT = path('public/assets/house')
 LIT = OUT if SHARED else path('public/assets/scenes', SCENE)
 for d in (OUT, LIT, path('build/uv')): os.makedirs(d, exist_ok=True)
@@ -91,6 +93,19 @@ def unwrap(obs, size):
     bpy.ops.object.mode_set(mode='OBJECT')
     for o in obs: o.data.polygons.foreach_set('hide', np.zeros(len(o.data.polygons), bool))
     borrow_light(obs)
+
+
+def unwrap_court(obs, size):
+    """What is all but flat, a few thousand stones and the boards of bench and table, each as one piece seen from above: the paving over the lower three fifths, the boards at the left of the rest, all else beside them."""
+    # In shares of the picture: from the left, from below, how wide, how tall.
+    places = {'court-paving': (0, 0, 1, .60), 'court-bench-top': (0, .60, .37, .40), 'court-table-top': (.37, .60, .27, .40)}; rest = [o for o in obs if o.name not in places]; unwrap(rest, size); uv = lambda o: o.data.uv_layers['Lightmap'].data
+    for o in rest: t = np.empty(len(o.data.loops) * 2, np.float32); uv(o).foreach_get('uv', t); t = t.reshape(-1, 2) * (.355, .395) + (.645, .605); uv(o).foreach_set('uv', t.astype(np.float32).ravel())
+    for o in obs:
+        if o.name not in places: continue
+        me = o.data; me.uv_layers.new(name='Lightmap'); co = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:, :2]; li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li)
+        if o.name == 'court-table-top': co = min((co @ np.array(((math.cos(a), -math.sin(a)), (math.sin(a), math.cos(a))), np.float32) for a in np.radians(range(0, 180, 5))), key=lambda c: float(np.prod(np.ptp(c, 0))) if np.ptp(c, 0)[0] < np.ptp(c, 0)[1] else 1e9)
+        x, y, w, h = places[o.name]; low, wide = co.min(0), np.ptp(co, 0); k = min((w - .01) / wide[0], (h - .01) / wide[1]); print(o.name, 'a texel is', round(1000 / size / k), 'mm')
+        uv(o).foreach_set('uv', ((co[li] - low) * k + (x + .005, y + .005)).astype(np.float32).ravel()); me.uv_layers.active = me.uv_layers['Lightmap']
 
 
 def unwrap_flat(ob, size):
@@ -317,7 +332,7 @@ def denoise(img, file):
 
 
 def clear_steps(a, size, x0, z0, metres):
-    """No light arrives beneath a stepping stone, and a texel is wide: left so, dark rims would show round each. The stones, and the flags before the front door, take the light of the open ground about them."""
+    """No light arrives beneath a stepping stone, and a texel is wide: left so, dark rims would show round each. The stones take the light of the open ground about them."""
     n = size; step = metres / n; x = x0 + (np.arange(n) + 0.5) * step; z = z0 + (np.arange(n) + 0.5) * step; px = a.reshape(n, n, 4)
     def within(s, grow):
         (cx, _, cz), (sx, _, sz) = s['center'], s['size']; return np.abs(z - cz)[:, None] < sz / 2 + grow, np.abs(x - cx)[None, :] < sx / 2 + grow
@@ -325,10 +340,6 @@ def clear_steps(a, size, x0, z0, metres):
     for s in stones: v, u = within(s, 0.16); dark |= v & u
     for s in HOUSE['solids']:
         if s['center'][1] - s['size'][1] / 2 < 0.7: v, u = within(s, 0.12); closed |= v & u
-    import porch
-    way = np.array([tuple(p) for p in porch.WAY]); jj, ii = np.nonzero((np.abs(z + 11) < 5)[:, None] & (np.abs(x + 4) < 5)[None, :]); q = np.stack([x[ii], z[jj]], 1); best = np.full(len(q), 9.0)
-    for a, b in zip(way, way[1:]): d = b - a; t = np.clip(((q - a) @ d) / (d @ d), 0, 1); best = np.minimum(best, np.linalg.norm(q - a - t[:, None] * d, axis=1))
-    dark[jj, ii] |= best < RAW['porch']['way']['wide'] / 2 + 0.12
     fill_in(px, dark, closed, step)
 
 
@@ -363,6 +374,8 @@ def bake_ground(ground, *water):
     ground.data.uv_layers.active = uv
     n = ground.data.materials[0].node_tree.nodes; t = n.new('ShaderNodeTexImage'); n.active = t
     for o in water: o.hide_render = True
+    # Between its stones the ground shows: it takes the light of open ground, not of the dark beneath them; so do the ferns in the moss.
+    for o in made.get('court', []): o.hide_render |= o.name in ('court-paving', 'court-bed')
 
     def pass_(size, sky, sun, passes, samples):
         img = bpy.data.images.new(f'bake-ground-{size}', size, size, float_buffer=True); img.colorspace_settings.name = 'Non-Color'
@@ -373,7 +386,8 @@ def bake_ground(ground, *water):
         return img, a
 
     if SPILT:
-        for part, circuits in fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES:
+        # The lamps of court and gate shine across onto the foot of the hill.
+        for part, circuits in only_part([('-c', {'porch': fixtures.RGB[0]}), *fixtures.HILL_PASSES] if HILLSIDE else fixtures.GLOW_PASSES):
             kindle(circuits)
             img, spilt = pass_(1024, False, False, {'DIRECT', 'INDIRECT'}, 256); clear_stones(spilt, 1024, x0, z0, g['size']); img.pixels.foreach_set(spilt); img.update()
             denoise(img, path(OUT, f'glow-{name}{part}.exr')); say('ground', part)
@@ -422,8 +436,8 @@ if SCENE == 'fridge':
     stamp['fridge'] = int(time.time())
     for o in obs: o['build'] = stamp['fridge']
     export('fridge', obs); json.dump(stamp, open(path(OUT, 'manifest.json'), 'w')); say('done'); sys.exit()
-made = scene.assemble(['hill']) if HILLSIDE else scene.assemble(['house', 'room', 'suite', 'terrace', 'glasshouse', 'creeper', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
-groups = {'tea': made['tea'], 'temple': made['temple']} if HILLSIDE else {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'glasshouse': made['glasshouse'], 'snow': made.get('snow')}
+made = scene.assemble(['hill']) if HILLSIDE else scene.assemble(['house', 'room', 'suite', 'terrace', 'glasshouse', 'creeper', 'court', 'ground', 'plants'] + (['snow'] if 'snow' in SIZE else []))
+groups = {'tea': made['tea'], 'temple': made['temple']} if HILLSIDE else {'shell': made['shell-f1'], 'room': made['fixed-f1'] + made['room'], 'outside': made['outside'], 'upper': made['upper'], 'suite': made['suite'], 'terrace': made['terrace'], 'glasshouse': made['glasshouse'], 'court': made['court'], 'snow': made.get('snow')}
 say('built')
 file, lit_file = path(OUT, 'manifest.json'), path(LIT, 'manifest.json')
 read = read_json
@@ -434,7 +448,7 @@ bpy.ops.object.select_all(action='DESELECT')
 light_ground = 'ground' in only or 'hill' in only
 only = [g for g in only if g not in ('ground', 'hill')]
 for g in only:
-    if makes(g): unwrap_flat(groups[g][0], SIZE[g]) if g == 'snow' else unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
+    if makes(g): unwrap_flat(groups[g][0], SIZE[g]) if g == 'snow' else unwrap_court(groups[g], SIZE[g]) if g == 'court' else unwrap(groups[g], SIZE[g]); say(g, 'unwrapped')
     else: use_layout(g, groups[g])
 # Bump maps are finer than the light texels: bake on the plain surface.
 for m in bpy.data.materials:
@@ -525,7 +539,7 @@ for g in only:
         for o in groups[g]: o['build'] = stamp[g]
         # Kept as unwrapped, before `rescue` moves the smallest faces: in every later bake they must still cover the texels others now borrow from them.
         keep_layout(g, groups[g])
-    for part, circuits in fixtures.PASSES[g] if LAMPS else (fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES) if SPILT else (('', None),):
+    for part, circuits in fixtures.PASSES[g] if LAMPS else only_part(fixtures.HILL_PASSES if HILLSIDE else fixtures.GLOW_PASSES) if SPILT else (('', None),):
         if LAMPS or SPILT: kindle(circuits)
         snow = bare_boards() if g in ('terrace', 'outside') and made.get('snow') else None
         bake(g, groups[g], f'lamps-{g}{part}' if LAMPS else f'glow-{g}{part}' if SPILT else None)

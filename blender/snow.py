@@ -155,6 +155,10 @@ def build(obs):
     for j, z in enumerate(Z):
         for i, x in enumerate(X): top[j, i], tilt[j, i] = down.hit(x, z, clear=True)
     first = top.copy()
+    # Where a look down slips through the crack between a wall and what stands on it, it lands on a floor indoors.
+    indoors = lambda x, z, y: OX0 + 0.2 < x < OX1 - 0.2 and OZ0 + 0.2 < z < OZ1 - 0.2 and 0 < y < 5.9
+    for j, i in zip(*np.nonzero(top > NOTHING)):
+        if indoors(X[i], Z[j], top[j, i]): top[j, i], tilt[j, i] = NOTHING, 0
     # Nothing gets past the glass roof, however narrow its bars.
     gx, gz = np.meshgrid(X, Z); glass = (gx > GX0) & (gx < GX1) & (gz > GZ0) & (gz < GZ1) & (top > ROOF['west'] - 0.02)
     layers = []
@@ -162,7 +166,9 @@ def build(obs):
         thin = (top - _open(top, round(NARROW / 2 / STEP)) > 0.03) & ~glass
         if not thin.any(): break
         layers.append((np.where(thin, top, NOTHING), np.where(thin, tilt, 0)))
-        for j, i in zip(*np.nonzero(thin)): top[j, i], tilt[j, i] = down.hit(X[i], Z[j], top[j, i] - 0.003)
+        for j, i in zip(*np.nonzero(thin)):
+            top[j, i], tilt[j, i] = down.hit(X[i], Z[j], top[j, i] - 0.003)
+            if indoors(X[i], Z[j], top[j, i]): top[j, i], tilt[j, i] = NOTHING, 0
     layers.append((top, tilt))
     vs, fs, n, free = [], [], 0, []
     for t, l in layers:

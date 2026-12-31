@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openSlope } from '../layout/court';
 import { leafFall } from '../layout/litter';
 import { glasshouseDistance } from '../layout/glasshouse';
 import { HILL_FROM, hillBuilt, hillCover, pondAt, springAt, trailAway } from '../layout/hill';
@@ -16,7 +17,7 @@ const [PX, PZ] = GROUNDS.play.center;
 /** x: woodland floor, y: gravel path, z: pebbly shore, w: sand and silt, the bed of the lake. The rest is grass. */
 export function groundCover(x: number, z: number): [number, number, number, number] {
   const d = shoreDistance(x, z);
-  const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z)) * (z < HILL_FROM ? hillCover(x, z).woods : 1);
+  const woods = smoothstep(7, 20, d) * smoothstep(5, 13, houseDistance(x, z)) * (z < HILL_FROM ? hillCover(x, z).woods : 1) * (z < -6 ? 1 - 0.9 * openSlope(x, z) : 1);
   // Pebbles lie on the beaches, a few between the headland's rocks, and stop just past the waterline.
   const pebbles = Math.max(beach(x, z), 0.6 * headland(x, z)) * (1 - smoothstep(0.25, 1.5, d)) * smoothstep(-1.5, -0.7, d);
   // The pond has a bed of silt, the spring one of pebbles.

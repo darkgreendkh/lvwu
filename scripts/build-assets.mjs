@@ -9,6 +9,8 @@ const SCENES = JSON.parse(readFileSync('layout/scenes.json', 'utf8'));
 const SEASONS = [...new Set(Object.values(SCENES).map((s) => s.plants))];
 const STEPS = {
   fetch: [['node', 'scripts/fetch-assets.mjs']],
+  // The ground of the court and of the slope behind it; needed again only when its plan changes.
+  court: [['node', 'scripts/export-layout.mjs', 'bare'], ['python', 'scripts/shape_court.py'], ['python', 'scripts/grow_maples.py']],
   layout: [['node', 'scripts/export-layout.mjs']],
   textures: [['python', 'scripts/prepare_textures.py'], ['python', 'scripts/make_tiles.py'], ['python', 'scripts/make_ivy.py'], ['python', 'scripts/make_fur.py']],
   sky: [blend('sky_air'), ['python', 'scripts/prepare_sky.py']],

@@ -45,9 +45,9 @@ describe('what the feet meet out there', () => {
 });
 
 describe('the lamps on the way home', () => {
-  const lamps = OUTDOOR_LIGHTS.find((g) => g.id === 'porch')!; const at = lamps.fixtures.flatMap((f) => bulbsOf(f, groundHeight));
-  it('are eight under one switch, where the design has them', () => {
-    expect(at).toHaveLength(8); expect(lamps.switches).toHaveLength(1);
+  const lamps = OUTDOOR_LIGHTS.find((g) => g.id === 'porch')!; const court = ['paper', 'candle', 'strip']; const at = lamps.fixtures.filter((f) => !court.includes(f.type)).flatMap((f) => bulbsOf(f, groundHeight));
+  it('are eight under one switch, where the design has them, and with them those of the court', () => {
+    expect(at).toHaveLength(8); expect(court.map((t) => lamps.fixtures.filter((f) => f.type === t).length)).toEqual([7, 2, 1]); expect(lamps.switches).toHaveLength(1);
     const near = (x: number, y: number, z: number): boolean => at.some((p) => Math.hypot(p[0] - x, p[1] - y, p[2] - z) < 0.05);
     for (const x of [-1.87, -0.33]) expect(near(x, 2.07, OUTER_Z - 0.175)).toBe(true); expect(near(-3.62, 2.56, -6.55)).toBe(true);
     const [gx, gz] = gatePoint(0.78, -0.23); expect(near(gx, GATE.y + 1.72, gz)).toBe(true); expect(near(GATE.x, GATE.y + 2.18, GATE.z)).toBe(true);

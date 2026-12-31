@@ -69,8 +69,8 @@ export function bindWet(s: THREE.WebGLProgramParametersWithUniforms): void {
 }
 
 /** Rain on built surfaces under the open sky: darker, glossier, with shallow water where the noise dips. `at` holds the world position;
- *  `pools`: water can stand on it (boards, not cushions). `sealed`: GLSL for how much its paint keeps out. */
-export function wetSurface(fragment: string, at: string, pools = true, sealed = '0.0'): string {
+ *  `pools`: water can stand on it (boards, not cushions). `sealed`: GLSL for how much its paint keeps out. `soft`: moss, which drinks the rain and never shines. */
+export function wetSurface(fragment: string, at: string, pools = true, sealed = '0.0', soft = false): string {
   return fragment.replace('#include <common>', `#include <common>\n${PARS}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (wet > 0.0) {
@@ -89,7 +89,7 @@ export function wetSurface(fragment: string, at: string, pools = true, sealed = 
         puddle = ${pools ? '1.0' : '0.0'} * wet * level * under * smoothstep(0.52, 0.64, dip);
         float porous = 1.0 - metalnessFactor;
         diffuseColor.rgb *= 1.0 - vec3(${SOAK.map((v) => v.toFixed(2)).join(', ')}) * soaked * porous * (1.0 - ${sealed});
-        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, ${pools ? '0.22' : '0.48'}), soaked * 0.9);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, ${soft ? '0.92' : pools ? '0.22' : '0.48'}), soaked * 0.9);
         roughnessFactor = mix(roughnessFactor, 0.05, puddle);
         normal = normalize(mix(normal, plain, max(soaked * 0.45, puddle)));
         float near = 1.0 - smoothstep(5.0, 13.0, length(vViewPosition));

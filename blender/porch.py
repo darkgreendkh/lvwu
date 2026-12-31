@@ -1,4 +1,4 @@
-"""Before the front door: a covered porch with a bench on ropes, the gate at the edge of the woods, dry stone walls beside it and flagstones between them.
+"""Before the front door: a covered porch with a bench on ropes, the gate at the foot of the hill and a bit of dry stone wall on either side. The slabs between them belong to the court (blender/court.py).
 Its sizes are layout/house.json "porch" and the platforms of layout/grounds.json, the same that src/layout/porch.ts reads. Its lamps are in blender/lanterns.py, its flowers in blender/border.py.
 Everything here gets the light of the house's outside. The bench and the two leaves of the gate move: objects of their own, their origin where they turn."""
 from furniture import *
@@ -99,42 +99,6 @@ def clip(poly, p, n):
 
 
 TILE = TEX['stone-tile']['size'] / 4
-
-
-def flags(wide, size=0.45, seed=3, lift=0.022, joint=0.022):
-    """Broken slabs along the way: every stone has the shape its neighbours leave it. They lie nearly level with the grass, so that feet stand on them."""
-    r = random.Random(seed); s = lengths(WAY); rows = round(s[-1] / (size * 0.86)); across = round(wide / size); sites = []; out = []
-    for i in range(rows + 1):
-        d = s[-1] * i / rows; k = min(len(s) - 2, max(j for j in range(len(s)) if s[j] <= d + 1e-9)); t = (WAY[k + 1] - WAY[k]).normalized(); p = WAY[k].lerp(WAY[k + 1], (d - s[k]) / (s[k + 1] - s[k])); n = Vector((-t.y, t.x))
-        for j in range(-1, across + 1):
-            u = (j + 0.5 + (0.25 if i % 2 else -0.25)) / across - 0.5
-            sites.append((p + n * (u * wide + r.uniform(-.09, .09)) + t * r.uniform(-.10, .10), 0 <= j < across and 0 < i < rows))
-    step = next(q for q in GROUNDS['platforms'] if q['id'] == 'porch-step')
-    for k, (c, real) in enumerate(sites):
-        if not real: continue
-        poly = [c + Vector(v) for v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        for m, (o, _) in enumerate(sites):
-            L = (o - c).length
-            if m != k and L < 1.6 and len(poly) > 2: poly = clip(poly, c + (o - c) / 2 - (o - c) / L * joint, (o - c) / L)
-        # Not into the step at its end.
-        poly = clip(poly, Vector((0, step['min'][2] - 0.015)), Vector((0, 1)))
-        if len(poly) < 3 or sum(a.x * b.y - b.x * a.y for a, b in zip(poly, poly[1:] + poly[:1])) < 0.03: continue
-        poly = [v for a, b in zip(poly, poly[1:] + poly[:1]) for v in (a.lerp(b, 0.16), a.lerp(b, 0.84))]       # corners worn off
-        mid = sum(poly, Vector((0, 0))) / len(poly); top = lift * r.uniform(0.8, 1.2); tilt = (r.uniform(-.012, .012), r.uniform(-.012, .012)); bm = bmesh.new(); rings = []
-        for dy, q in ((-0.07, 1.0), (top - 0.008, 1.0), (top, 0.955)):
-            rings.append([bm.verts.new((v.x, ground(v.x, v.y) + dy + (v.x - mid.x) * tilt[0] + (v.y - mid.y) * tilt[1], v.y)) for v in (mid + (w - mid) * q for w in poly)])
-        for a, b in zip(rings, rings[1:]):
-            for i in range(len(a)): bm.faces.new((a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i]))
-        # Open below, so that nothing but its top can tell which way is out.
-        lid = bm.faces.new(rings[-1]); outward(bm); bm.normal_update()
-        if lid.normal.y < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        layer = bm.loops.layers.uv.new('UVMap'); bm.normal_update(); a = r.uniform(0, 6.28); turned = lambda c: ((c.x - mid.x) * math.cos(a) - (c.z - mid.y) * math.sin(a), (c.x - mid.x) * math.sin(a) + (c.z - mid.y) * math.cos(a))
-        # Each slab is cut out of the middle of one of the picture's tiles, or their joints would run across it.
-        k = min(1, 0.45 * TILE / max(abs(v) for q in bm.verts for v in turned(q.co))); off = [(r.randrange(4) + 0.5) * TILE for _ in 'uv']
-        for f in bm.faces:
-            for lp in f.loops: u, v = turned(lp.vert.co); lp[layer].uv = (u * k + off[0], v * k + off[1])
-        out.append(finish(bm, 'flag', 'slate', uv=True, smooth=False))
-    return out
 
 
 def step(p):
@@ -284,7 +248,7 @@ def build():
     parts = {f.__name__: flat(f()) for f in (floor, timbers, cover, surround, firewood, things)}
     print({k: sum(len(q.vertices) - 2 for o in v for q in o.data.polygons) for k, v in parts.items()}, flush=True)
     porch = join('porch', flat(list(parts.values())))
-    ways = join('way', flat([flags(P['way']['wide']), rubble(line('east'), W['tall'], W['thick'], 5), rubble(line('west'), W['tall'], W['thick'], 6)]))
+    ways = join('way', flat([rubble(line('east'), W['tall'], W['thick'], 5), rubble(line('west'), W['tall'], W['thick'], 6)]))
     obs = [porch, ways, gate(), swing(), *leaves()]
     for o in obs: print(o.name, sum(len(q.vertices) - 2 for q in o.data.polygons), 'triangles', flush=True)
     return {'outside': obs, 'glass': glazing()}

@@ -1,4 +1,5 @@
 import data from '../../layout/house.json';
+import { onPaving, pavedDistance } from './court';
 import { GROUNDS, along, groundHeight, lineDistance, rectDistance } from './grounds';
 import type { DoorSpec, Solid, Vec3 } from './types';
 
@@ -45,15 +46,16 @@ export const NORTH_STONES = stones as unknown as readonly [x: number, z: number,
 export function onFlags({ x, y, z }: Point): boolean {
   if (NORTH_STONES.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + 0.05) && y < 0.32) return true;
   if (GROUNDS.platforms.some((p) => p.id.startsWith('porch-step') && rectDistance([p.min[0], p.min[2], p.max[0], p.max[2]], x, z) < 0.1 && Math.abs(y - p.max[1]) < 0.12)) return true;
+  if (onPaving(x, z) && y < groundHeight(x, z) + 0.3) return true;
   return wayDistance(x, z) < 0 && porchDistance(x, z) > 0 && y < groundHeight(x, z) + 0.3;
 }
 
 /** Metres from whatever has been laid or built here: no grass, bush or drift of snow comes closer than it should. */
 export const builtDistance = (x: number, z: number): number => {
   // Far off nobody needs to know exactly.
-  if (rectDistance([-10, -16.5, 1, -0.5], x, z) > 3) return 3;
+  if (rectDistance([-10, -20.5, 11, -0.5], x, z) > 3) return 3;
   const [gateX, gateZ] = inGate(x, z);
-  return Math.min(porchDistance(x, z), wayDistance(x, z), wallDistance(x, z), rectDistance([-gate.half, -0.2, gate.half, 0.2], gateX, gateZ), ...NORTH_STONES.map(([a, b, r]) => Math.hypot(x - a, z - b) - r));
+  return Math.min(porchDistance(x, z), wayDistance(x, z), pavedDistance(x, z), wallDistance(x, z), rectDistance([-gate.half, -0.2, gate.half, 0.2], gateX, gateZ), ...NORTH_STONES.map(([a, b, r]) => Math.hypot(x - a, z - b) - r));
 };
 
 export const SWING = { x: swing.at[0], z: swing.at[1], y: floor, width: swing.width, depth: swing.depth, seat: swing.seat, /** How far from its middle one sits, between the cushions. */ sit: swing.sit, /** How high its ropes are tied. */ top: porchRoofAt(swing.at[1]) - 0.1 };

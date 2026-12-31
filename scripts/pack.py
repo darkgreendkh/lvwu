@@ -1,5 +1,5 @@
 """Packs models (.glb -> .glbz) and skies (.hdr -> .hdrz) for the way to the browser, without losing a bit: neighbours are written as differences, bytes of a kind side by side, then deflated.
-src/render/unpack.ts takes them apart again. A packed model takes the plain one's place; a sky build/sky/<name>.hdr goes to public/assets/sky/<name>.hdrz.
+Files of plain numbers (.bin -> .binz) go the same way. src/render/unpack.ts takes them apart again. A packed model takes the plain one's place; a sky build/sky/<name>.hdr goes to public/assets/sky/<name>.hdrz.
 usage: python scripts/pack.py <file.glb|file.hdr>...   |   python scripts/pack.py --open <file.hdrz> <file.hdr>
        python scripts/pack.py --round <file.glbz>...: takes the noise out of the picture coordinates of models packed before slim_glb.py did so"""
 import json, os, struct, sys, zlib
@@ -34,6 +34,23 @@ def pack_model(file):
     with open(file + 'z', 'wb') as f: f.write(packed)
     os.remove(file)
     return len(data), len(packed)
+
+
+def pack_fields(file, how):
+    """`how`: [bytes, stride, width] for each stretch of the file, from its start; whatever is left at the end goes as it is."""
+    raw = open(file, 'rb').read(); left = len(raw) - sum(n for n, _, _ in how); how = [[int(n), s, w] for n, s, w in how if n] + ([[left, 1, 1]] if left else []); at, out = 0, []
+    for n, stride, width in how: out.append(_columns(raw[at:at + n], stride, width)); at += n
+    text = json.dumps(how, separators=(',', ':')).encode(); packed = zlib.compress(struct.pack('<4sI', b'LVF1', len(text)) + text + b''.join(out), 9)
+    with open(file + 'z', 'wb') as f: f.write(packed)
+    if open_fields(file + 'z') != raw: raise SystemExit(f'{file}: does not open as it was closed')
+    os.remove(file)
+    return len(raw), len(packed)
+
+
+def open_fields(file):
+    raw = zlib.decompress(open(file, 'rb').read()); n = struct.unpack('<I', raw[4:8])[0]; at, out = 8 + n, []
+    for size, stride, width in json.loads(raw[8:8 + n]): out.append(_from_columns(raw[at:at + size], stride, width)); at += size
+    return b''.join(out)
 
 
 def _from_columns(b, stride, width):

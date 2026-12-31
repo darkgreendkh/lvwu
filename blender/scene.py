@@ -100,16 +100,17 @@ def assemble(what):
     if 'glasshouse' in what:
         import glasshouse
         for k, obs in glasshouse.build(weather()['plants']).items(): out[k] = out.get(k, []) + obs
+    if 'court' in what: import court; out['court'] = court.build()
     if 'ground' in what: out['ground'] = terrain()
     if 'hill' in what:          # behind the gate, lit by itself: too far from the house to matter to it
-        import grove, hill, plants, temple; out['hill'] = terrain(LAYOUT['hill']); out['tea'], out['temple'] = hill.build(), temple.build(); out['plants'] = grove.build(); plants.SEASON['now'] = weather()['plants']; out['plants'] += plants.build(field='hill')
+        import grove, hill, plants, temple; out['hill'] = terrain(LAYOUT['hill']); out['tea'], out['temple'] = hill.build(), temple.build(); out['plants'] = grove.build(); plants.SEASON['now'] = weather()['plants']; out['plants'] += plants.build(field='hill'); import maples; out['plants'] += maples.build(weather()['plants'])
     if 'creeper' in what:
-        import border, creeper, wisteria; out['creeper'] = creeper.build(weather()['plants']) + wisteria.build(weather()['plants']) + border.build(weather()['plants'])
+        import border, creeper, maples, wisteria; out['creeper'] = maples.build(weather()['plants']) + creeper.build(weather()['plants']) + wisteria.build(weather()['plants']) + border.build(weather()['plants'])
     if 'plants' in what:
         import plants; plants.SEASON['now'] = weather()['plants']; out['plants'] = plants.build()
     if 'snow' in what:
         import snow
-        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'glasshouse', 'green', 'glass', 'creeper') for o in out.get(k, []) if (k != 'green' or not weather()['snow']) and (k != 'creeper' or o.name == 'wisteria-wood')])]
+        out['snow'] = [snow.build([o for k in ('outside', 'upper', 'shell-f1', 'terrace', 'glasshouse', 'green', 'glass', 'creeper') for o in out.get(k, []) if (k != 'green' or not weather()['snow']) and (k != 'creeper' or o.name in ('wisteria-wood', 'maple-wood'))])]
         # Lavender and vines die back: their boxes are filled with snow.
         for o in out.get('green', []): o.hide_render = True
     for k, obs in out.items():

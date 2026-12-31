@@ -1,3 +1,4 @@
+import { Photos } from './photos';
 import * as THREE from 'three';
 import materials from '../../layout/materials.json';
 import textures from '../../layout/textures.json';
@@ -25,6 +26,8 @@ export interface BakedLight {
   map: THREE.Texture;
   /** Built on the hill behind the gate: snow lies on it by reckoning, and eyes get used to the shade under its roofs. */
   uphill?: boolean;
+  /** Snow lies on it by reckoning, under the open sky. */
+  settles?: boolean;
   probe?: { texture: THREE.Texture; min: THREE.Vector3; max: THREE.Vector3 };
   /** The hearth's glow in the same layout, in the hall only; beside lamps its alpha holds the light from the glasshouse. */
   fire?: THREE.Texture;
@@ -77,10 +80,10 @@ float boards(float z, float up) {
 export class Surfaces {
   private readonly cache = new Map<string, THREE.Texture>();
   private readonly arriving = new Map<string, Promise<unknown>>();
-  private readonly loader: THREE.TextureLoader;
+  readonly photos: Photos;
 
-  constructor(manager: THREE.LoadingManager, private readonly anisotropy: number) {
-    this.loader = new THREE.TextureLoader(manager);
+  constructor(renderer: THREE.WebGLRenderer, manager: THREE.LoadingManager, private readonly anisotropy: number) {
+    this.photos = new Photos(renderer, manager);
   }
 
   /** `flipped`: the mesh has glTF texture coordinates (v downward). */
@@ -89,7 +92,7 @@ export class Surfaces {
     let t = this.cache.get(key);
     if (!t) {
       const url = `/assets/textures/${name}_${kind}.webp`;
-      const arrived = new Promise((resolve, reject) => { t = this.loader.load(url, resolve, undefined, () => reject(new Error(`${url} 没能加载`))); });
+      const arrived = new Promise((resolve, reject) => { t = this.photos.load(url, resolve, undefined, () => reject(new Error(`${url} 没能加载`))); });
       // Whoever wants to know asks `ready`; otherwise the loading manager keeps count.
       arrived.catch(() => this.cache.delete(key));
       this.arriving.set(key, arrived);
@@ -174,7 +177,7 @@ export class Surfaces {
     // The baked light already knows about corners; the photo's own shading only adds the finest cracks.
     if (light) { m.lightMap = light.map; m.lightMapIntensity = Math.PI; m.aoMapIntensity = 0.25; }
     if (light?.probe) m.envMap = light.probe.texture;
-    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family, doorway);
+    patch(m, light, d.translucent ?? 0, name === 'deck', leaf, name === 'snow', family, doorway, name.startsWith('moss'));
     return m;
   }
 }
@@ -186,7 +189,7 @@ const TINT_MAX = 1.5;
  *  Null for those that shine, let light through or have rules of their own. */
 export function familyOf(name: string): string | null {
   const d = DEFS[name];
-  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow'].includes(name)) return null;
+  if (!d || d.glass || d.glow || d.lamp || d.translucent || ['deck', 'snow', 'awning', 'mirror', 'fur', 'paper-glow', 'moss-cushion'].includes(name)) return null;
   return `family:${d.tex ?? ''}:${d.normal ?? 1}:${d.sheen ? 1 : 0}`;
 }
 
@@ -259,10 +262,10 @@ vec3 inTheHall(vec3 at, vec3 ray, vec3 seen) {
 }`;
 
 /** Baked light replaces sky light; reflections follow the room's walls and fade where it is dark; thin cloth lets sun through. */
-function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway): void {
+function patch(m: THREE.MeshStandardMaterial, light: BakedLight | undefined, translucent: number, boards: boolean, leaf?: LeafLight | 'indoors', sparkles = false, family = false, doorway?: Doorway, moss = false): void {
   const baked = light !== undefined;
   const { probe, fire, lamps } = light ?? {};
-  const outdoors = baked && !probe; const uphill = !!light?.uphill;
+  const outdoors = baked && !probe; const uphill = !!light?.uphill; const settles = !!light?.settles;
   const overhead = m.name === 'awning';
   m.onBeforeCompile = (s) => {
     if (sparkles) underCloth(s);
@@ -408,7 +411,7 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
       f = f.replace('#include <common>', `#include <common>\n${BOARDS_GLSL}`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.rgb *= boards(vProbeWorld.z, inverseTransformDirection(nonPerturbedNormal, viewMatrix).y);');
     }
-    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : '0.0'); }
+    if (outdoors) { s.uniforms.eyesAt = EYES_AT; f = f.replace('#include <common>', '#include <common>\nuniform float eyesAt;'); bindWet(s); f = wetSurface(f, 'vProbeWorld', boards, family ? 'vGloss.z' : moss ? '0.5' : '0.0', moss); }
     if (uphill) {
       s.uniforms.snow = WEATHER.snow; s.uniforms.gateLamp = GATE_LAMP.power; f = f.replace('#include <common>', `#include <common>\nuniform float gateLamp;\n${HALL_GLSL}`);
       // Snow on roofs, walls, steps and stones; the monk keeps the way up and across the court swept.
@@ -419,6 +422,17 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
           float swept = low * (1.0 - smoothstep(0.75, 1.35, abs(vProbeWorld.x - ${TEMPLE.x.toFixed(2)}) + 0.9 * (lumps - 0.5)));
           float trodden = step(${(TEMPLE.front + 0.5).toFixed(2)}, vProbeWorld.z) * step(vProbeWorld.z, -13.0) * 0.55;
           float white = settle(lying.y - 0.9 * swept - trodden * smoothstep(0.9, 1.0, lying.y) * 0.75, lumps) * openSky(vProbeWorld + vec3(0.0, 0.10, 0.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, white * 0.96); roughnessFactor = mix(roughnessFactor, 0.85, white); metalnessFactor *= 1.0 - white; normal = normalize(mix(normal, nonPerturbedNormal, 0.75 * white));
+        }`);
+    }
+    if (settles) {
+      s.uniforms.snow = WEATHER.snow;
+      // Snow on the court: trodden down along the slabs to the gate, and beaten thin on the rings by whoever goes round the tree.
+      f = f.replace('void main() {', `${SETTLE_GLSL}\nvoid main() {`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (snow > 0.5) {
+          vec3 lying = inverseTransformDirection(nonPerturbedNormal, viewMatrix); float lumps = 0.65 * texture2D(patches, vProbeWorld.xz / 2.3).b + 0.35 * texture2D(patches, vProbeWorld.zx / 0.61).b;
+          float low = 1.0 - smoothstep(0.12, 0.2, vProbeWorld.y); float way = low * (1.0 - smoothstep(0.35, 0.85, abs(vProbeWorld.x + 1.4 + 0.092 * max(0.0, -14.0 - vProbeWorld.z) * max(0.0, -14.0 - vProbeWorld.z)) + 0.7 * (lumps - 0.5)));
+          float white = settle(lying.y - 0.75 * way - 0.10 * low * smoothstep(0.9, 1.0, lying.y), lumps);
           diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_COLOR}, white * 0.96); roughnessFactor = mix(roughnessFactor, 0.85, white); metalnessFactor *= 1.0 - white; normal = normalize(mix(normal, nonPerturbedNormal, 0.75 * white));
         }`);
     }
@@ -434,5 +448,5 @@ ${outdoors ? '          lightMapIrradiance *= clothShade(vProbeWorld);' : ''}
     }
     s.fragmentShader = sparkles ? sparkle(f, 'vProbeWorld', '1.0') : f;
   };
-  m.customProgramCacheKey = () => `surface-${baked}-${uphill}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}`;
+  m.customProgramCacheKey = () => `surface-${baked}-${uphill}-${settles}-${!!probe}-${!!fire}-${lamps?.ease ?? 0}-${!!lamps?.spill}-${translucent}-${boards}-${overhead}-${leaf ? (leaf === 'indoors' ? 1 : 2) : 0}-${sparkles}-${family}-${!!doorway}-${moss}`;
 }

@@ -35,7 +35,7 @@ describe('the porch', () => {
   it('knows what lies under its roof and under that of the gate', () => {
     for (const [x, y, z, under] of [[-1.1, 0.3, -6, true], [-4.45, 1, -8, true], [-1.1, 0.3, -8.3, false], [-1.1, 3.4, -6, false], [1, 0.3, -6, false], [-1, 0.3, -4.5, false]] as const) expect(underPorch({ x, y, z }), `${x} ${y} ${z}`).toBe(under);
     const [mx, mz] = gatePoint(0, 0); expect(underGate({ x: mx, y: GATE.y, z: mz })).toBe(true); expect(underGate({ x: mx, y: GATE.y + 3.2, z: mz })).toBe(false);
-    const [ox, oz] = gatePoint(0, 1); expect(underGate({ x: ox, y: GATE.y, z: oz })).toBe(false); expect(inGate(ox, oz).map((v) => +v.toFixed(6))).toEqual([0, 1]);
+    const [ox, oz] = gatePoint(0, 1); expect(underGate({ x: ox, y: GATE.y, z: oz })).toBe(false); expect(inGate(ox, oz).map((v) => +v.toFixed(6) + 0)).toEqual([0, 1]);
     expect(gateRoofAt(0) - GATE.y).toBeCloseTo(2.98); expect(gateRoofAt(0.74) - GATE.y).toBeCloseTo(2.46);
   });
 });
@@ -49,14 +49,14 @@ describe('the gate and the ways to it', () => {
   });
 
   it('lays the flagstones through the gate up to the step', () => {
-    expect(wayDistance(GATE.x, GATE.z)).toBeCloseTo(-0.57); const [x, z] = WAY[WAY.length - 1]; expect(porchDistance(x, z)).toBeLessThan(0.05);
+    expect(wayDistance(GATE.x, GATE.z)).toBeCloseTo(-0.8); const [x, z] = WAY[WAY.length - 1]; expect(porchDistance(x, z)).toBeLessThan(0.05);
     // Nowhere steep.
     WAY.slice(1).forEach(([bx, bz], i) => { const [ax, az] = WAY[i]; expect(Math.abs(groundHeight(bx, bz) - groundHeight(ax, az)) / Math.hypot(bx - ax, bz - az)).toBeLessThan(0.35); });
   });
 
   it('leads on by a footpath to the path round the lake, clear of trees and walls, and no tree has moved unnoticed', () => {
     const trees = treeSpots();
-    expect(`${trees.length} ${[...JSON.stringify(trees)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`).toBe('1047 304623957');
+    expect(`${trees.length} ${[...JSON.stringify(trees)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`).toBe('1044 1132175035');
     FOOTPATH.forEach(([x, z], i) => {
       expect(pathMask(x, z)).toBeCloseTo(1); expect(Math.hypot(x, z - 25)).toBeLessThan(GROUNDS.play.radius - 0.5); expect(Math.min(...trees.map((t) => Math.hypot(t.x - x, t.z - z))), `${x} ${z}`).toBeGreaterThan(1.2);
       expect(wallDistance(x, z)).toBeGreaterThan(0.6); expect(rectDistance([G.x0, G.z0, G.x1, G.z1], x, z)).toBeGreaterThan(1.5);
@@ -68,8 +68,8 @@ describe('the gate and the ways to it', () => {
   });
 
   it('walls in a few metres on either side and no more', () => {
-    expect(WALLS.map((w) => w.length)).toEqual([3, 4]); const [x, z] = gatePoint(1.98, 0.05); expect(wallDistance(x, z)).toBeCloseTo(-0.2); expect(holds(x, groundHeight(x, z) + 0.5, z)).toMatch(/^gate-wall/);
-    const [fx, fz] = gatePoint(5.2, -0.6); expect(holds(fx, groundHeight(fx, fz) + 0.5, fz)).toBeUndefined();
+    expect(WALLS.map((w) => w.length)).toEqual([2, 2]); const [x, z] = gatePoint(1.5, 0.05); expect(wallDistance(x, z)).toBeCloseTo(-0.2, 1); expect(holds(x, groundHeight(x, z) + 0.5, z)).toMatch(/^gate-wall/);
+    const [fx, fz] = gatePoint(3.2, -0.6); expect(holds(fx, groundHeight(fx, fz) + 0.5, fz)).toBeUndefined();
   });
 
   it('goes round to the arbour over stones one step apart', () => {
@@ -84,10 +84,10 @@ describe('the gate and the ways to it', () => {
 });
 
 describe('eyes in the shade of the porch', () => {
-  it('open under its roof, whichever way one looks, and towards the woods from the way, but nowhere else', async () => {
+  it('open under its roof, whichever way one looks, but nowhere else, not in the open court either', async () => {
     const { Vector3 } = await import('three'); const { inPorchShade } = await import('../src/world/rooms');
     const at = (x: number, z: number, south: number, y = 0.3): number => inPorchShade(new Vector3(x, y, z), south);
-    expect(at(-4.45, -6.25, -1)).toBe(1); expect(at(-1.1, -5.6, 1)).toBe(2); expect(at(-1.9, -7.25, 0.37)).toBe(2); expect(at(-3.9, -10.6, -1)).toBeCloseTo(0.7); expect(at(-3.9, -10.6, 1)).toBeLessThan(0.05);
+    expect(at(-4.45, -6.25, -1)).toBe(1); expect(at(-1.1, -5.6, 1)).toBe(2); expect(at(-1.9, -7.25, 0.37)).toBe(2); expect(at(-3.9, -10.6, -1)).toBe(0); expect(at(-3.9, -10.6, 1)).toBe(0);
     expect(at(-15, 5, -1)).toBe(0); expect(at(0, 8, -1)).toBe(0); expect(at(-1, -4, -1, 3.3)).toBe(0);
     // Nothing jumps as one walks.
     for (let z = -16; z < -5; z += 0.1) expect(Math.abs(at(-3, z + 0.1, -1) - at(-3, z, -1))).toBeLessThan(0.17);

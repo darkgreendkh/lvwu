@@ -22,6 +22,8 @@ for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
 // The hill behind the gate, a square of its own.
 const hillCentre = [cx, hill.HILL.field.z0 + size / 2]; const hillHeights = [];
 for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hillHeights.push(+g.groundHeight(cx - size / 2 + (i * size) / (n - 1), hillCentre[1] - size / 2 + (j * size) / (n - 1)).toFixed(4));
+// The land about the court as it was before: what scripts/shape_court.py lays it into.
+if (process.argv.includes('bare')) { const c = { x0: -19, z0: -36, step: 0.5, nx: 77, nz: 60 }; await mkdir('build', { recursive: true }); await writeFile('build/bare.json', JSON.stringify({ ...c, heights: Array.from({ length: c.nx * c.nz }, (_, k) => +g.bareHeight(c.x0 + c.step * (k % c.nx), c.z0 + c.step * Math.floor(k / c.nx)).toFixed(4)), main: hill.TRAILS.main.points })); await vite.close(); console.log('build/bare.json'); process.exit(); }
 const fine = (_, v) => (typeof v === 'number' ? +v.toFixed(4) : v);
 await mkdir('build', { recursive: true });
 await writeFile('build/layout.json', JSON.stringify({

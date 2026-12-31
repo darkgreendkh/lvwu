@@ -1,3 +1,4 @@
+import { breath, type Photos } from './photos';
 import { type MonkData, fetchMonk } from '../world/monkData';
 import { catLocks, type Locks } from '../world/catLocks';
 import * as THREE from 'three';
@@ -6,15 +7,17 @@ import type { OutdoorAssets, PlantPictures } from '../outdoors/Outdoors';
 import { GROUND_COVER, SCENES, lamplit, type SceneId, type SceneSpec } from '../scenes';
 import { MIRRORED, ROOMS, insideness, roomAt, type Mirrored, type RoomId } from '../world/rooms';
 import { LAMPLIGHT, LAMP_EASE, ON_DOORS, SPILL } from '../world/Circuit';
+import { readMaples, type MapleData } from '../world/Maples';
 import { merging } from './merge';
 import { withTwins } from './twins';
 import { loadLight, loadModel } from './decode';
+import { openFields } from './unpack';
 import { GLOW_PICTURES, ON_HILL, type GlowMaps, type GlowPart } from './glow';
 import { stacked, stackedPhotos } from './atlas';
 import { DECK, LANDING, Surfaces, familyOf, tint, underCloth, type BakedLight, type Doorway, type LeafLight } from './surfaces';
 
 /** Model files with baked light, and those without: glass, doors, and the plants of the terrace and the glasshouse. */
-const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace', 'glasshouse', 'tea', 'temple'] as const;
+const GROUPS = ['shell', 'room', 'outside', 'upper', 'suite', 'terrace', 'glasshouse', 'court', 'tea', 'temple'] as const;
 const PLAIN = ['glass', 'doors', 'green', 'garden', 'lanterns'] as const;
 export type Group = (typeof GROUPS)[number];
 /** What stands in the rooms, and all that is built on the hill: brought in while one already walks about outside. */
@@ -51,6 +54,8 @@ export interface Assets {
   extras: Record<string, THREE.Object3D>;
   /** The painted coat of the cat, asleep and awake. */
   coats: { asleep: THREE.Texture; awake: THREE.Texture };
+  /** The trees of the court, as they grew. */
+  maples: MapleData;
   /** Its long hair. */
   locks: Locks;
   /** Which build of the models this is; every scene's light must belong to the same one. */
@@ -121,13 +126,13 @@ const glowing = new Map<GlowPart | 'hill', Promise<THREE.Texture[]>>();
 /** For the pictures the hill does not have. */
 const dark = new THREE.DataTexture(new Uint8Array(4), 1, 1); dark.needsUpdate = true;
 async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?: THREE.LoadingManager): Promise<GlowMaps> {
-  const parts: (GlowPart | 'hill')[] = ['outside', 'terrace', 'glasshouse', 'ground', 'tea', 'temple', 'hill', ...(snowy ? ['snow'] as const : [])];
+  const parts: (GlowPart | 'hill')[] = ['outside', 'terrace', 'glasshouse', 'court', 'ground', 'tea', 'temple', 'hill', ...(snowy ? ['snow'] as const : [])];
   const maps = await Promise.all(parts.map((part) => {
     const stamp = stamps[`glow-${part}`];
     if (stamp === undefined || stamp !== stamps[part === 'ground' ? 'outside' : part === 'hill' ? 'tea' : part]) throw new Error(`灯光 glow-${part} 和模型不是同一次生成的，请重新运行 npm run assets bake`);
     let got = glowing.get(part);
     if (!got) {
-      glowing.set(part, got = Promise.all(GLOW_PICTURES.map(async (p) => (ON_HILL.has(part) && p !== 'f' ? dark : loadLight(`/assets/house/glow-${part}-${p}.exr?${stamp}`, manager)))));
+      glowing.set(part, got = Promise.all(GLOW_PICTURES.map(async (p) => (ON_HILL.has(part) && p !== 'f' && !(part === 'hill' && p === 'c') ? dark : loadLight(`/assets/house/glow-${part}-${p}.exr?${stamp}`, manager)))));
       got.catch(() => glowing.delete(part));
     }
     return got;
@@ -135,16 +140,13 @@ async function loadGlow(snowy: boolean, stamps: Record<string, number>, manager?
   return Object.fromEntries(parts.map((p, i) => [p, maps[i]]));
 }
 
-export async function loadPlants(season: string, manager?: THREE.LoadingManager): Promise<PlantPictures> {
-  const loader = new THREE.TextureLoader(manager);
-  const [cardsColor, cardsNormal, farColor, farNormal] = await Promise.all(['cards_color', 'cards_normal', 'far_color', 'far_normal'].map(async (n) => {
-    const t = await loader.loadAsync(`/assets/plants/${season}/${n}.webp`);
+export async function loadPlants(season: string, photos: Photos): Promise<PlantPictures> {
+  const [cardsColor, cardsNormal, farColor, farNormal] = await Promise.all(['cards_color', 'cards_normal', 'far_color', 'far_normal'].map((n) => photos.get(`/assets/plants/${season}/${n}.webp`, (t) => {
     if (n.endsWith('color')) t.colorSpace = THREE.SRGBColorSpace;
     // The models' texture coordinates run top-down.
     if (n.startsWith('cards')) { t.repeat.y = -1; t.offset.y = 1; }
     t.anisotropy = 4;
-    return t;
-  }));
+  })));
   return { cardsColor, cardsNormal, farColor, farNormal };
 }
 
@@ -164,7 +166,7 @@ export async function loadScene(id: SceneId, stamps: Record<string, number>, sur
     loadLight(`${base}/hill.exr?${made.made}`, manager), shines ? new THREE.TextureLoader(manager).loadAsync(`${base}/hill_sun.png?${made.made}`) : Promise.resolve(new THREE.DataTexture(new Uint8Array(4), 1, 1)),
     ...[...groups, ...(spec.snow ? ['snow'] : [])].map((n) => loadLight(`${base}/${n}.exr?${made.made}`, manager)),
   ];
-  const wears = shown?.spec.plants === spec.plants ? Promise.resolve(shown.plants) : loadPlants(spec.plants, manager);
+  const wears = shown?.spec.plants === spec.plants ? Promise.resolve(shown.plants) : loadPlants(spec.plants, manager ? surfaces.photos.under(manager) : surfaces.photos);
   const cover = GROUND_COVER[spec.plants];
   const model = spec.snow ? loadModel(`/assets/house/snow.glbz?${stamps.snow}`, manager) : Promise.resolve(null);
   const lamps = lamplit(spec) ? loadGlow(spec.snow > 0, stamps, manager) : Promise.resolve(null);
@@ -230,7 +232,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
 
   const manifest = await readJson('/assets/house/manifest.json');
   const names = [...GROUPS, ...PLAIN] as const; const soon = names.filter((n) => !isLater(n));
-  const surfaces = new Surfaces(manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const surfaces = new Surfaces(renderer, manager, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const fetchModel = (n: string, from = manager): Promise<THREE.Group> => loadModel(`/assets/house/${n}.glbz?${manifest[n] ?? 0}`, from);
   const fire: Partial<Record<ModelName, THREE.Texture>> = {}; const lamps: Partial<Record<ModelName, LampLight>> = {};
   const loadFire = async (n: 'shell' | 'room', from: THREE.LoadingManager): Promise<void> => { const t = await loadLight(`/assets/house/fire-${n}.exr?${manifest[`fire-${n}`]}`, from); if (manifest[`fire-${n}`] === manifest[n]) fire[n] = asLight(t); };
@@ -241,10 +243,11 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     const hearth = fire[n]; const lit = lamps[n];
     if (hearth && lit) { tuck(hearth as THREE.DataTexture, 3, lit.last, 2); lit.last = undefined; }
   };
-  const [plants, models, scene] = await Promise.all([
+  const [plants, models, scene, maples] = await Promise.all([
     loadModel(`/assets/plants/plants.glbz?${manifest.plants ?? 0}`, manager),
     Promise.all(soon.map((n) => fetchModel(n))),
     loadScene(id, manifest, surfaces, null, manager, LATER),
+    new THREE.FileLoader(manager).setResponseType('arraybuffer').loadAsync(`/assets/house/maples.binz?${manifest.maples ?? 0}`).then((b) => openFields(b as ArrayBuffer)).then(readMaples),
     loadGlowing('shell', manager), ...LAMPLIT.filter((g) => g !== 'shell' && !isLater(g)).map((g) => loadLamp(g, manager)),
   ]);
 
@@ -253,7 +256,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
     surfaces, blank, stamps: manifest, outdoors: { plants, tex: scene.plants },
     models: { ...Object.fromEntries(soon.map((n, i) => [n, models[i]])), ...Object.fromEntries(LATER.map((n) => [n, new THREE.Group()])) } as unknown as Assets['models'],
     reflecting: { hall: [], bed: [], bath: [], study: [], landing: [] },
-    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() }, locks: { asleep: new THREE.BufferGeometry(), awake: new THREE.BufferGeometry(), map: new THREE.Texture() },
+    lit: { shell: [], room: [], outside: [], upper: [], suite: [], terrace: [], glasshouse: [], court: [], tea: [], temple: [] }, bulbs: [], extras: {}, coats: { asleep: new THREE.Texture(), awake: new THREE.Texture() }, maples, locks: { asleep: new THREE.BufferGeometry(), awake: new THREE.BufferGeometry(), map: new THREE.Texture() },
   };
   /** Gives one model its materials and joins up what stands still. Returns the materials. */
   const wear = function* (n: ModelName, root: THREE.Object3D): Generator<void, THREE.MeshStandardMaterial[]> {
@@ -275,7 +278,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
       const key = `${item}/${room}/${name}`;
       let m = cache.get(key);
       if (!m) {
-        const light: BakedLight | undefined = baked ? { map: baked, uphill: n === 'tea' || n === 'temple', probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
+        const light: BakedLight | undefined = baked ? { map: baked, uphill: n === 'tea' || n === 'temple', settles: n === 'court', probe: room ? { texture: blank, min: ROOMS[room].min, max: ROOMS[room].max } : undefined, fire: fire[n],
           lamps: room && lamps[n] ? { map: lamps[n].map, levels: LAMPLIGHT[room], ease: LAMP_EASE[room], spill: lamps[n].spill ? { map: lamps[n].spill, level: SPILL } : undefined } : undefined } : undefined;
         cache.set(key, m = surfaces.make(name, light, n === 'doors' ? LEAF[top.name] ?? (room ? 'indoors' : undefined) : n === 'lanterns' && room ? 'indoors' : undefined, n === 'doors' ? DOORWAY[top.name] : undefined));
         m.userData.room = room;
@@ -308,11 +311,11 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, apart: ReadonlyS
 
   const rest = async (): Promise<Rest> => {
     const seen = new Set(surfaces.all); const quiet = new THREE.LoadingManager();
-    const coat = async (pose: string): Promise<THREE.Texture> => { const t = await new THREE.TextureLoader(quiet).loadAsync(`/assets/house/coat-${pose}.webp?${manifest.extras}`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t; };
-    const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.bin?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.bin'); return r.arrayBuffer(); }), new THREE.TextureLoader(quiet).loadAsync(`/assets/house/cat-hair.webp?${manifest.extras}`)]); return catLocks(b, map); };
+    const photos = surfaces.photos.under(quiet); const coat = (pose: string): Promise<THREE.Texture> => photos.get(`/assets/house/coat-${pose}.webp?${manifest.extras}`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; });
+    const fetchLocks = async (): Promise<Locks> => { const [b, map] = await Promise.all([fetch(`/assets/house/cat-locks.binz?${manifest.extras}`).then((r) => { if (!r.ok) throw new Error('这些素材没能加载：cat-locks.binz'); return r.arrayBuffer(); }), photos.get(`/assets/house/cat-hair.webp?${manifest.extras}`, (t) => { t.flipY = false; t.anisotropy = 8; })]); return catLocks(await openFields(b), map); };
     const base = `/assets/scenes/${id}`; const { made } = await readJson(`${base}/manifest.json`);
     const [extras, room, suite, tea, temple, loose, inside, cold, asleep, awake, locks, monk] = await Promise.all([
-      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(), fetchMonk(quiet),
+      fetchModel('extras', quiet), fetchModel('room', quiet), fetchModel('suite', quiet), fetchModel('tea', quiet), fetchModel('temple', quiet), fetchModel('tea-things', quiet), fetchModel('fridge', quiet), loadLight(`/assets/house/fridge.exr?${manifest.fridge}`, quiet), coat('asleep'), coat('awake'), fetchLocks(), fetchMonk(photos),
       loadGlowing('room', quiet), loadLamp('suite', quiet),
       ...LATER.map(async (g) => { scene.bring(g, asLight(await loadLight(`${base}/${g}.exr?${made}`, quiet))); }),
     ]);
@@ -344,8 +347,6 @@ async function unhurried<T>(work: Generator<void, T>): Promise<T> {
   }
 }
 
-/** Until the next picture has been drawn; in a hidden page, a moment. */
-export const breath = (): Promise<void> => new Promise((resolve) => { const t = setTimeout(done, 120); function done(): void { clearTimeout(t); resolve(); } requestAnimationFrame(done); });
 
 /** Which of the extras stand in the hall; the others are out of doors. The cat goes where it likes: Household sees to its reflections. */
 const IN_HALL = ['kettle', 'cup'];
@@ -461,9 +462,17 @@ export class Reflections {
     this.taking = null;
   }
 
+  /** Takes the pictures out of the surfaces, so that no room is photographed with one already in it. Doors have no baked light: the sky stands in for it. Gives the deck's boards. */
+  bare(ids: Mirrored[], deck: boolean): THREE.MeshStandardMaterial[] {
+    const { assets } = this; const planks = assets.lit.outside.filter((m) => m.name === 'deck');
+    for (const id of ids) for (const m of this.showing(id)) { m.envMap = m.lightMap ? assets.blank : null; m.needsUpdate = true; }
+    if (deck) for (const m of planks) { m.envMap = null; m.needsUpdate = true; }
+    return planks;
+  }
+
   /** Photographs rooms at once from their middle and hands each picture to the surfaces in it; `deck` also does the deck. */
   take(ids: Mirrored[], deck: boolean): void {
-    const { renderer, assets } = this;
+    const { renderer } = this;
     for (const id of ids) this.waiting.delete(id);
     this.taking?.target.dispose();
     this.taking = null;
@@ -472,10 +481,7 @@ export class Reflections {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const tone = renderer.toneMapping;
     renderer.toneMapping = THREE.NoToneMapping;
-    const planks = assets.lit.outside.filter((m) => m.name === 'deck');
-    // So no room is photographed with a picture already in its surfaces. Doors have no baked light: the sky stands in for it.
-    for (const id of ids) for (const m of this.showing(id)) { m.envMap = m.lightMap ? assets.blank : null; m.needsUpdate = true; }
-    if (deck) for (const m of planks) { m.envMap = null; m.needsUpdate = true; }
+    const planks = this.bare(ids, deck);
     const take = (id: Mirrored | 'deck', at: THREE.Vector3): THREE.Texture => {
       cube.position.copy(at);
       withTwins(this.scene, () => cube.update(renderer, this.scene));

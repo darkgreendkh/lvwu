@@ -20,7 +20,7 @@ describe('undergrowth', () => {
   });
 
   it('has ferns by the flagstones and the gate, clear of what one walks on, but none under snow', () => {
-    const set = undergrowth().filter((p) => p.byHand && p.z > -20); expect(set.filter((p) => p.kind === 'fern')).toHaveLength(11); expect(set.filter((p) => p.kind.startsWith('rock'))).toHaveLength(3);
+    const set = undergrowth().filter((p) => p.byHand && p.z > -20); expect(set.filter((p) => p.kind === 'fern')).toHaveLength(24); expect(set.filter((p) => p.kind.startsWith('rock'))).toHaveLength(7);
     for (const p of set) { expect(porchDistance(p.x, p.z), `${p.x}`).toBeGreaterThan(0.5); expect(wayDistance(p.x, p.z), `${p.x} ${p.z}`).toBeGreaterThan(0.1); if (p.kind === 'fern') expect(wallDistance(p.x, p.z), `${p.x} ${p.z}`).toBeGreaterThan(0.1); }
     for (const p of spots) if (!p.byHand) expect(Math.min(porchDistance(p.x, p.z), wayDistance(p.x, p.z), wallDistance(p.x, p.z)), `${p.kind} ${p.x} ${p.z}`).toBeGreaterThan(0.1);
     expect(GONE.winter).toContain('fern');
